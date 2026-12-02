@@ -272,6 +272,7 @@ pub fn contracts(lib: &library::Library) -> library::Result<Value> {
 mod tests {
     use super::*;
     #[test]
+    #[ignore = "Needs the generated helper; run scripts/setup-m3-helper.ps1 first"]
     fn generated_collection_workflows() {
         let path = Path::new(env!("CARGO_MANIFEST_DIR"))
             .parent()

@@ -2,6 +2,8 @@
 
 No release has been published yet. These are development notes, newest first. "Not eyeballed" means the change was built and tested but not checked by hand in the running app.
 
+CI test fixes (2026-12-02): a folder watch now starts only once its first change request is queued (it waits up to 2 s, and returns None if Windows refuses it, so the root is retried later). Before, files written right after the watch started could be missed; on the slower CI runner, `watch_reports_new_music_and_ignores_other_files` failed this way. `generated_collection_workflows` is now `#[ignore]` like the other tests that need the helper from `scripts/setup-m3-helper.ps1`, which CI doesn't build. Verified: `npm run lint`, `npm test` (158 passed, 7 ignored). The race never reproduced locally; CI will confirm.
+
 User-oriented README (2026-12-02): the README now covers installing from GitHub Releases (installer, portable zip, SmartScreen, updates), getting started, features, privacy, data location, uninstalling and known limits. It is short and table-based, with a features table. Build-from-source steps, troubleshooting and the project layout moved to CONTRIBUTING. Verified: local links resolve.
 
 Format check fixed (2026-12-02): Prettier now accepts either line ending (`endOfLine: auto`), so CRLF checkouts on Windows runners pass, and the 13 files it flagged are reformatted (formatting only). Verified: `npm run format:check`, `npm run build` (0 errors, 0 warnings).
