@@ -2,6 +2,8 @@
 
 No release has been published yet. These are development notes, newest first. "Not eyeballed" means the change was built and tested but not checked by hand in the running app.
 
+User-oriented README (2026-12-02): the README now covers installing from GitHub Releases (installer, portable zip, SmartScreen, updates), getting started, features, privacy, data location, uninstalling and known limits. It is short and table-based, with a features table. Build-from-source steps, troubleshooting and the project layout moved to CONTRIBUTING. Verified: local links resolve.
+
 Format check fixed (2026-12-02): Prettier now accepts either line ending (`endOfLine: auto`), so CRLF checkouts on Windows runners pass, and the 13 files it flagged are reformatted (formatting only). Verified: `npm run format:check`, `npm run build` (0 errors, 0 warnings).
 
 CI PowerShell fix (2026-12-02): the first CI run on GitHub failed in `npm run setup` (`Get-FileHash` not found). Windows PowerShell launched from the runner's pwsh inherits pwsh's module path. The setup and portable-packaging steps now run with `shell: powershell` in `ci.yml` and `release.yml`. Still failing in CI and not changed here: `npm run format:check` (13 files need Prettier, and the rest fail only because Windows checkouts use CRLF).
