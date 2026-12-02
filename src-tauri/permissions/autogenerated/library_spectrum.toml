@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-library-spectrum"
+description = "Enables the library_spectrum command without any pre-configured scope."
+commands.allow = ["library_spectrum"]
+
+[[permission]]
+identifier = "deny-library-spectrum"
+description = "Denies the library_spectrum command without any pre-configured scope."
+commands.deny = ["library_spectrum"]

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-enqueue-library"
+description = "Enables the enqueue_library command without any pre-configured scope."
+commands.allow = ["enqueue_library"]
+
+[[permission]]
+identifier = "deny-enqueue-library"
+description = "Denies the enqueue_library command without any pre-configured scope."
+commands.deny = ["enqueue_library"]

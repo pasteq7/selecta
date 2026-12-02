@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-enqueue-track"
+description = "Enables the enqueue_track command without any pre-configured scope."
+commands.allow = ["enqueue_track"]
+
+[[permission]]
+identifier = "deny-enqueue-track"
+description = "Denies the enqueue_track command without any pre-configured scope."
+commands.deny = ["enqueue_track"]

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-m3-status"
+description = "Enables the m3_status command without any pre-configured scope."
+commands.allow = ["m3_status"]
+
+[[permission]]
+identifier = "deny-m3-status"
+description = "Denies the m3_status command without any pre-configured scope."
+commands.deny = ["m3_status"]

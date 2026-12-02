@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-m3-action"
+description = "Enables the m3_action command without any pre-configured scope."
+commands.allow = ["m3_action"]
+
+[[permission]]
+identifier = "deny-m3-action"
+description = "Denies the m3_action command without any pre-configured scope."
+commands.deny = ["m3_action"]

@@ -1,0 +1,49 @@
+{
+  "name": "selecta",
+  "description": "Selecta: a local-first music player and library manager for Windows.",
+  "license": "MIT",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "engines": {
+    "node": ">=22.12"
+  },
+  "scripts": {
+    "dev": "vite --host 127.0.0.1 --port 1420 --strictPort",
+    "check": "svelte-check --tsconfig ./tsconfig.json",
+    "doctor": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/doctor.ps1",
+    "setup": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/setup-mpv.ps1",
+    "clean": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/clean.ps1",
+    "build": "npm run check && vite build",
+    "lint": "cargo fmt --manifest-path src-tauri/Cargo.toml --check && cargo clippy --locked --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings && cargo clippy --locked --manifest-path src-tauri/Cargo.toml --all-targets --features harness -- -D warnings",
+    "test": "cargo test --locked --manifest-path src-tauri/Cargo.toml --features harness",
+    "tauri": "tauri",
+    "desktop:dev": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/dev.ps1",
+    "desktop:build": "tauri build --no-bundle -- --locked",
+    "desktop:installer": "tauri build --bundles nsis -- --locked",
+    "desktop:portable": "npm run desktop:build && powershell -NoProfile -ExecutionPolicy Bypass -File scripts/package-portable.ps1",
+    "harness:build": "node scripts/harness-build.mjs",
+    "desktop:run": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/run.ps1",
+    "format": "prettier --write \"src/**/*.{svelte,ts,css}\"",
+    "format:check": "prettier --check \"src/**/*.{svelte,ts,css}\""
+  },
+  "dependencies": {
+    "@fontsource-variable/inter": "5.3.0",
+    "@fontsource-variable/jetbrains-mono": "5.3.0",
+    "@fontsource-variable/manrope": "5.3.0",
+    "@fontsource-variable/source-serif-4": "5.3.1",
+    "@fontsource/atkinson-hyperlegible": "5.3.0",
+    "@fontsource/ibm-plex-sans": "5.3.0",
+    "@tauri-apps/api": "2.12.5",
+    "svelte": "5.57.3"
+  },
+  "devDependencies": {
+    "@sveltejs/vite-plugin-svelte": "7.3.1",
+    "@tauri-apps/cli": "2.12.5",
+    "prettier": "3.10.1",
+    "prettier-plugin-svelte": "4.2.0",
+    "svelte-check": "4.7.8",
+    "typescript": "6.0.3",
+    "vite": "8.3.8"
+  }
+}

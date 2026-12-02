@@ -1,0 +1,67 @@
+// Theater's remembered choices (background effect and its knobs, artwork blur, queue style), kept in localStorage.
+
+// Background effect and its tweaks, remembered between sessions; each effect keeps its own settings.
+export const EFFECTS = [
+  { id: 'none', label: 'None' },
+  { id: 'smoke', label: 'Smoke' },
+  { id: 'water', label: 'Water' },
+  { id: 'aurora', label: 'Aurora' },
+  { id: 'glow', label: 'Soft glow' },
+  { id: 'stars', label: 'Starfield' },
+] as const;
+export type EffectId = (typeof EFFECTS)[number]['id'];
+export type Tune = { speed: number; intensity: number; reactivity: number; scale: number };
+const BASE_TUNE: Tune = { speed: 1, intensity: 1, reactivity: 1, scale: 1 };
+// Smoke reads best slower and larger than the shader's raw values.
+export const defaultTune = (id: string): Tune =>
+  id === 'smoke' ? { ...BASE_TUNE, speed: 0.6, scale: 1.5 } : { ...BASE_TUNE };
+export const KNOBS = [
+  { key: 'speed', label: 'Speed', min: 0.2, max: 2.5 },
+  { key: 'intensity', label: 'Brightness', min: 0.3, max: 1.8 },
+  { key: 'reactivity', label: 'Music response', min: 0, max: 2 },
+  { key: 'scale', label: 'Size', min: 0.5, max: 2 },
+] as const;
+export function loadFx(): { effect: EffectId; tunes: Record<string, Tune> } {
+  try {
+    const saved = JSON.parse(localStorage.getItem('selecta.theaterFx2') ?? '{}');
+    const effect = EFFECTS.some((e) => e.id === saved.effect) ? (saved.effect as EffectId) : 'smoke';
+    const tunes: Record<string, Tune> = {};
+    for (const e of EFFECTS) {
+      const t = defaultTune(e.id);
+      for (const k of KNOBS) {
+        const v = Number(saved.tunes?.[e.id]?.[k.key]);
+        if (Number.isFinite(v)) t[k.key] = Math.min(k.max, Math.max(k.min, v));
+      }
+      tunes[e.id] = t;
+    }
+    return { effect, tunes };
+  } catch {
+    return { effect: 'smoke', tunes: Object.fromEntries(EFFECTS.map((e) => [e.id, defaultTune(e.id)])) };
+  }
+}
+
+// Blur of the artwork behind the effect (px before the 16x upscale); 0 is the sharp cover. Remembered between sessions.
+export const BLUR_MAX = 8;
+export function loadBlur(): number {
+  try {
+    const v = Number(JSON.parse(localStorage.getItem('selecta.theaterBlur') ?? 'null'));
+    return Number.isFinite(v) ? Math.min(BLUR_MAX, Math.max(0, v)) : 0.8;
+  } catch {
+    return 0.8;
+  }
+}
+
+// How the queue is offered. Remembered between sessions; an old saved 'off' falls back to On demand.
+export const QUEUES = [
+  { id: 'drawer', label: 'On demand' },
+  { id: 'docked', label: 'Always shown' },
+] as const;
+export type QueueMode = (typeof QUEUES)[number]['id'];
+export function loadQueueMode(): QueueMode {
+  try {
+    const saved = JSON.parse(localStorage.getItem('selecta.theaterLayout') ?? '{}');
+    return QUEUES.some((q) => q.id === saved.queueMode) ? saved.queueMode : 'drawer';
+  } catch {
+    return 'drawer';
+  }
+}

@@ -1,0 +1,799 @@
+<script lang="ts">
+  import { onMount, tick } from 'svelte';
+  import { invoke } from '@tauri-apps/api/core';
+  import { listen } from '@tauri-apps/api/event';
+  import AlbumGrid from './AlbumGrid.svelte';
+  import TrackTable from './TrackTable.svelte';
+  import PlayerBar from './PlayerBar.svelte';
+  import PlaybackSettings from './PlaybackSettings.svelte';
+  import LibrarySettings from './LibrarySettings.svelte';
+  import ContextMenu from './ContextMenu.svelte';
+  import ArtworkPicker from './ArtworkPicker.svelte';
+  import TrackDetails from './TrackDetails.svelte';
+  import Duplicates from './Duplicates.svelte';
+  import SplitAlbums from './SplitAlbums.svelte';
+  import AlbumMetadata from './AlbumMetadata.svelte';
+  import AlbumMatch from './AlbumMatch.svelte';
+  import Transfers from './Transfers.svelte';
+  import Discovery from './Discovery.svelte';
+  import Sidebar from './Sidebar.svelte';
+  import ViewPanel from './ViewPanel.svelte';
+  import PlaylistDialog from './PlaylistDialog.svelte';
+  import MixDialog from './MixDialog.svelte';
+  import SmartDialog from './SmartDialog.svelte';
+  import Recent from './Recent.svelte';
+  import Stats from './Stats.svelte';
+  import Recap, { type RecapPeriod } from './Recap.svelte';
+  import TitleBar from './TitleBar.svelte';
+  import StatusBanners from './StatusBanners.svelte';
+  import Toasts from './Toasts.svelte';
+  import { showToast } from './lib/toast.svelte';
+  import { announceUpdates } from './lib/updates';
+  import PlaylistHeader from './PlaylistHeader.svelte';
+  import PlaylistsScreen from './PlaylistsScreen.svelte';
+  import GroupList from './GroupList.svelte';
+  import LibraryEmpty from './LibraryEmpty.svelte';
+  import Diagnostics from './Diagnostics.svelte';
+  import SidebarResizer from './SidebarResizer.svelte';
+  import NowPill from './NowPill.svelte';
+  import { message, type Filter, type Playlist } from './lib/types';
+  import { lib } from './lib/library/store.svelte';
+  import {
+    changeDirection,
+    changeSort,
+    clearFilters,
+    findGenre,
+    openSettings,
+    playGenre,
+    resetFocus,
+    selectAlbum,
+    selectArtist,
+    setSidebar,
+    setView,
+    toggleTheater,
+    toggleLyrics,
+    sideAll,
+    showLibrary,
+    sidePick,
+    sidePlay,
+    windowAction,
+    setMissingArtwork,
+    setQuality,
+  } from './lib/library/navigation';
+  import {
+    browsing,
+    changed,
+    expand,
+    facets,
+    favorited,
+    genrePage,
+    lazyCollection,
+    load,
+    playing,
+    reveal,
+    saved,
+    scope,
+    toggle,
+  } from './lib/library/browse';
+  import { enqueue, like, play, playFilter, revealFolder } from './lib/library/playback';
+  import { LIBRARY_CHANGED, onPush, watchVisibility } from './lib/push';
+  import { shareLook } from './lib/look';
+  import { followThemeIcon } from './lib/taskbarIcon';
+  import {
+    addToPlaylist,
+    exportPlaylist,
+    freezeMix,
+    freezeSmart,
+    refreshSmart,
+    movePlaylistTrack,
+    openPlaylist,
+    showPlaylists,
+    refreshMix,
+    refreshPlaylists,
+    saveMix,
+    submitPlaylist,
+  } from './lib/library/playlists';
+  import { openContext, shortcut } from './lib/library/menus';
+  import {
+    addRoot,
+    cancelJob,
+    checkFoundation,
+    measure,
+    poll,
+    prepareImportFixtures,
+    refreshRoots,
+    resumeInterrupted,
+    startJob,
+    transferComplete,
+  } from './lib/library/jobs';
+
+  $effect(() => {
+    try {
+      localStorage.setItem('selecta.sidebarKind', lib.sidebarKind);
+    } catch {}
+  });
+
+  $effect(() => {
+    try {
+      localStorage.setItem(
+        'selecta.collection',
+        JSON.stringify({
+          genre: lib.genre,
+          artist: lib.artist,
+          composer: lib.composer,
+          conductor: lib.conductor,
+          view: lib.view,
+          sort: lib.sort,
+          descending: lib.descending,
+          playlistId: lib.playlistId,
+        })
+      );
+    } catch {}
+  });
+
+  $effect(() => {
+    if (!lib.notice) return;
+    showToast(lib.notice, 'info');
+    lib.notice = '';
+  });
+
+  $effect(() => {
+    if (!lib.error) return;
+    showToast(lib.error, 'warning');
+    // Keep the error only when there is no library view to fall back on (initial load failure).
+    if (lib.page) lib.error = '';
+  });
+
+  onMount(() => {
+    lib.active = true;
+    void (async () => {
+      try {
+        const info = await invoke<{ profile: string }>('foundation_info');
+        lib.profile = info.profile;
+        await refreshRoots();
+        await refreshPlaylists();
+        if (lib.playlistId !== null && !lib.playlists.some((p) => p.id === lib.playlistId)) {
+          lib.playlistId = null;
+          if (lib.sort === 'playlist') lib.sort = 'album';
+        } else if (lib.playlistId === null && lib.sort === 'playlist') lib.sort = 'album';
+        await facets('genre');
+        await facets('artist');
+        await load(true, 'initial view');
+        await poll();
+        await resumeInterrupted();
+      } catch (e) {
+        lib.error = message(e);
+        lib.loading = false;
+      }
+      await tick();
+      await new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => r())));
+      document.getElementById('app')?.classList.add('ready');
+      document.getElementById('splash')?.classList.add('gone');
+      try {
+        await invoke('app_ready');
+      } catch {}
+    })();
+    // Rust pings on job progress and library changes while the window is visible (nothing while
+    // hidden or minimized); showing the window reads once to catch up.
+    const unwatch = watchVisibility();
+    const unlook = shareLook();
+    const unicon = followThemeIcon();
+    const unupdates = announceUpdates();
+    const unpush = onPush(LIBRARY_CHANGED, () => void poll());
+    const shown = () => !document.hidden && void poll();
+    document.addEventListener('visibilitychange', shown);
+    const browseEvents = ['wheel', 'pointerdown', 'keydown', 'touchstart'] as const;
+    for (const name of browseEvents) window.addEventListener(name, browsing, { passive: true, capture: true });
+    const unlistenView = listen('global-hotkey-toggle-theater', toggleTheater).catch(() => undefined);
+    const unlistenLyrics = listen('global-hotkey-toggle-lyrics', toggleLyrics).catch(() => undefined);
+    return () => {
+      void unlistenView.then((off) => off?.());
+      void unlistenLyrics.then((off) => off?.());
+      lib.active = false;
+      unwatch();
+      unlook();
+      unicon();
+      unupdates();
+      unpush();
+      document.removeEventListener('visibilitychange', shown);
+      clearTimeout(lib.debounce);
+      for (const name of browseEvents) window.removeEventListener(name, browsing, { capture: true });
+    };
+  });
+  let recap = $state<RecapPeriod | null>(null);
+  // Mood mix dialog from the sidebar button: it offers what the Library is showing as a source.
+  function openMix() {
+    const context: { label: string; filter: Partial<Filter> } | null =
+      lib.playlistId !== null
+        ? { label: `Playlist: ${lib.openPlaylistRecord?.name ?? 'Playlist'}`, filter: { playlistId: lib.playlistId } }
+        : lib.genre
+          ? { label: `Genre: ${lib.genre}`, filter: { genre: lib.genre } }
+          : lib.artist
+            ? { label: `Artist: ${lib.artist}`, filter: { artist: lib.artist } }
+            : null;
+    lib.mixDialog = { context };
+  }
+  let results = $state<HTMLElement>();
+  const playTopTrack = (t: { id: number; title: string; albumKey: string | null }) =>
+    t.albumKey && void playFilter({ group: { kind: 'album', key: t.albumKey } }, t.title, { startId: t.id });
+  const saveTop = (ids: number[], name: string) =>
+    void addToPlaylist(null, { ids }, `${name} · ${new Date().toLocaleDateString()}`);
+</script>
+
+{#if lib.context}<ContextMenu
+    x={lib.context.x}
+    y={lib.context.y}
+    title={lib.context.title}
+    actions={lib.context.actions}
+    onclose={(restore) => {
+      const origin = lib.context?.origin;
+      lib.context = null;
+      if (restore) origin?.focus();
+    }}
+  />{/if}
+{#if recap}{#key recap.kind + recap.key}<Recap
+      period={recap}
+      disabled={!!lib.busy || !!lib.verifying}
+      onclose={() => (recap = null)}
+      onplaytrack={playTopTrack}
+      onsave={saveTop}
+    />{/key}{/if}
+{#if lib.mixDialog}<MixDialog
+    context={lib.mixDialog.context}
+    seed={lib.mixDialog.seed ?? null}
+    onclose={() => (lib.mixDialog = null)}
+  />{/if}
+{#if lib.smartDialog}<SmartDialog playlist={lib.smartDialog.playlist} onclose={() => (lib.smartDialog = null)} />{/if}
+{#if lib.playlistDialog}<PlaylistDialog
+    mode={lib.playlistDialog.mode}
+    name={lib.playlistDialog.playlist?.name ?? ''}
+    count={lib.playlistDialog.playlist?.count ?? 0}
+    onsubmit={(name) => void submitPlaylist(name)}
+    oncancel={() => (lib.playlistDialog = null)}
+  />{/if}
+{#if lib.artworkAlbum}<ArtworkPicker
+    album={lib.artworkAlbum}
+    onclose={() => (lib.artworkAlbum = null)}
+    onsaved={(note) => {
+      lib.artworkAlbum = null;
+      lib.playerToken++;
+      void load(true, 'artwork selected');
+      lib.notice = note || 'Artwork applied.';
+    }}
+  />{/if}
+{#if lib.editing !== null}<TrackDetails
+    id={lib.editing}
+    showLyrics={lib.editingLyrics}
+    onclose={() => ((lib.editing = null), (lib.editingLyrics = false))}
+    onsaved={() => void saved()}
+  />{/if}
+{#if lib.duplicatesOpen}<Duplicates
+    onclose={() => (lib.duplicatesOpen = false)}
+    onplay={(t) => void playFilter({ group: { kind: 'album', key: t.albumKey } }, t.album, { startId: t.id })}
+    onshow={(t) => {
+      lib.duplicatesOpen = false;
+      void reveal(t.id, true, true);
+    }}
+    onfolder={(id) => void revealFolder(id)}
+  />{/if}
+{#if lib.splitAlbumsOpen}<SplitAlbums
+    onclose={() => (lib.splitAlbumsOpen = false)}
+    onplay={(key, name) => void playFilter({ group: { kind: 'album', key } }, name)}
+    onsaved={() => {
+      lib.discoveryVersion++;
+      void saved();
+    }}
+  />{/if}
+{#if lib.matchingAlbum}<AlbumMatch
+    album={lib.matchingAlbum}
+    onclose={() => (lib.matchingAlbum = null)}
+    onsaved={() => {
+      lib.discoveryVersion++;
+      void saved();
+    }}
+  />{/if}
+{#if lib.editingAlbum}<AlbumMetadata
+    album={lib.editingAlbum}
+    onclose={() => (lib.editingAlbum = null)}
+    onsaved={() => {
+      lib.discoveryVersion++;
+      void saved();
+    }}
+  />{/if}
+<svelte:head><title>Selecta · Your collection</title></svelte:head>
+<svelte:window onkeydown={shortcut} oncontextmenu={openContext} />
+{#snippet viewPanel()}<ViewPanel
+    bind:artworkMode={lib.artworkMode}
+    bind:coverSize={lib.coverSize}
+    bind:artworkRadius={lib.artworkRadius}
+    bind:collectionPadding={lib.collectionPadding}
+    bind:summary={lib.sidebarButton}
+    view={lib.view}
+    sort={lib.sort}
+    descending={lib.descending}
+    playlistOpen={lib.playlistId !== null}
+    sidebarVisible={lib.sidebarVisible}
+    missingArtwork={lib.missingArtwork}
+    quality={lib.quality}
+    measuring={lib.measuring}
+    total={lib.playlistId === null && !lib.loading ? lib.page?.total : undefined}
+    onview={setView}
+    onsort={changeSort}
+    onreverse={changeDirection}
+    onsidebar={(visible) => void setSidebar(visible)}
+    onmissingartwork={setMissingArtwork}
+    onquality={setQuality}
+  />{/snippet}
+<TitleBar
+  bind:screen={lib.screen}
+  bind:discoveryTab={lib.discoveryTab}
+  bind:search={lib.search}
+  bind:activityOpen={lib.activityOpen}
+  bind:librarySearch={lib.librarySearch}
+  playlistOpen={lib.playlistId !== null}
+  activities={lib.activityCount + lib.aiJobs.filter((j) => ['running', 'retrying'].includes(j.state)).length}
+  onsearch={() => changed('search')}
+  onsettings={openSettings}
+  onmini={() => void invoke('mini_player', { open: true }).catch((e) => (lib.error = message(e)))}
+  onwindow={windowAction}
+  onlibrary={() => void showLibrary()}
+  onplaylists={showPlaylists}
+  tools={lib.screen === 'library' && lib.playlistId === null ? viewPanel : undefined}
+/>
+<div
+  class="app-shell"
+  class:resizing-sidebar={lib.resizingSidebar}
+  style:--artwork-radius={`${lib.artworkRadius}%`}
+  style:--sidebar-width={`${Math.min(lib.sidebarWidth, lib.sidebarMaximum)}px`}
+  class:no-sidebar={!lib.showSidebar}
+>
+  <aside class="genre-rail" hidden={!lib.showSidebar} aria-label="Library sidebar">
+    <Sidebar
+      kind={lib.sidebarKind}
+      genres={lib.genres}
+      bind:genreFind={lib.genreFind}
+      genreMore={lib.genreMore}
+      genreOffset={lib.genreOffset}
+      genre={lib.genre}
+      unknownGenre={lib.unknownGenre}
+      artist={lib.artist}
+      composer={lib.composer}
+      conductor={lib.conductor}
+      albumKey={lib.albumKey}
+      currentId={lib.currentId}
+      revision={lib.page?.revision}
+      disabled={!!lib.busy || !!lib.verifying || lib.measuring}
+      starting={lib.startingGenre}
+      ongenrepage={genrePage}
+      onfindgenre={findGenre}
+      onpick={sidePick}
+      onplay={sidePlay}
+      onall={sideAll}
+      onerror={(value) => (lib.error = value)}
+      onkind={(kind) => (lib.sidebarKind = kind)}
+    />
+  </aside>
+  {#if lib.showSidebar}<SidebarResizer
+      bind:width={lib.sidebarWidth}
+      bind:maximum={lib.sidebarMaximum}
+      bind:resizing={lib.resizingSidebar}
+    />{/if}
+  <main>
+    <StatusBanners
+      busy={lib.busy}
+      quiet={lib.startingGenre !== undefined && lib.showSidebar && lib.sidebarKind === 'genre'}
+      job={lib.job}
+      running={lib.running}
+      oncancel={cancelJob}
+    />
+
+    {#if lib.screen === 'library'}
+      <div class="screen">
+        {#if lib.playlistId !== null}<PlaylistHeader
+            tools={viewPanel}
+            name={lib.openPlaylistRecord?.name ?? 'Playlist'}
+            total={lib.page?.total ?? lib.openPlaylistRecord?.count ?? 0}
+            covers={lib.openPlaylistRecord?.covers}
+            seconds={lib.search ? undefined : lib.openPlaylistRecord?.seconds}
+            empty={!lib.page?.total}
+            blocked={!!lib.busy || lib.verifying}
+            mix={!!lib.openPlaylistRecord?.mix}
+            smart={!!lib.openPlaylistRecord?.smart}
+            onedit={() => (lib.smartDialog = { playlist: lib.openPlaylistRecord ?? null })}
+            onrefresh={() => void (lib.openPlaylistRecord?.smart ? refreshSmart : refreshMix)(lib.playlistId as number)}
+            onfreeze={() => void (lib.openPlaylistRecord?.smart ? freezeSmart : freezeMix)(lib.playlistId as number)}
+            onplay={() => void playFilter({ playlistId: lib.playlistId }, lib.openPlaylistRecord?.name ?? 'Playlist')}
+            onshuffle={() =>
+              void playFilter({ playlistId: lib.playlistId }, lib.openPlaylistRecord?.name ?? 'Playlist', {
+                shuffle: true,
+              })}
+            onexport={() => void exportPlaylist(lib.playlistId as number, lib.openPlaylistRecord?.name ?? 'Playlist')}
+            onrename={() => (lib.playlistDialog = { mode: 'rename', playlist: lib.openPlaylistRecord })}
+            onback={showPlaylists}
+            ondelete={() => (lib.playlistDialog = { mode: 'delete', playlist: lib.openPlaylistRecord })}
+            onmenu={(actions, origin) => {
+              const box = origin.getBoundingClientRect();
+              lib.context = {
+                x: box.right,
+                y: box.bottom + 4,
+                title: lib.openPlaylistRecord?.name ?? 'Playlist',
+                actions,
+                origin,
+              };
+            }}
+          />{/if}
+        <section class="collection" aria-busy={lib.loading}>
+          <div
+            class="results"
+            bind:this={results}
+            class:loading={lib.loading}
+            use:lazyCollection
+            data-library-revision={lib.page?.revision}
+            data-loaded-offset={lib.offset}
+            data-loaded-count={lib.page ? (lib.view === 'tracks' ? lib.page.tracks.length : lib.page.groups.length) : 0}
+          >
+            <div class="scroll-edge" aria-hidden="true">{lib.offset > 0 ? 'Scroll up for earlier items' : ''}</div>
+            {#if lib.page && (lib.page.tracks.length || lib.page.groups.length)}
+              {#if lib.view === 'tracks'}<TrackTable
+                  tracks={lib.page.tracks}
+                  currentId={lib.currentId}
+                  onmove={lib.playlistId !== null &&
+                  !lib.openPlaylistRecord?.smart &&
+                  lib.sort === 'playlist' &&
+                  !lib.descending
+                    ? movePlaylistTrack
+                    : undefined}
+                  atEnd={lib.offset + lib.page.tracks.length >= lib.page.total}
+                  numberFrom={lib.playlistId !== null && lib.sort === 'playlist' && !lib.descending
+                    ? lib.offset
+                    : undefined}
+                  disabled={!!lib.busy || lib.verifying || lib.loading}
+                  onplay={(id) => play(false, id)}
+                  onlike={like}
+                  onedit={(id) => (lib.editing = id)}
+                  onenqueue={(id) => enqueue(id)}
+                />
+              {:else if lib.view === 'albums'}<AlbumGrid
+                  padding={lib.collectionPadding}
+                  movingWindow={lib.movingWindow || lib.jumping}
+                  artworkMode={lib.artworkMode}
+                  size={lib.coverSize}
+                  groups={lib.page.groups}
+                  expanded={lib.expanded}
+                  inline={lib.inline}
+                  loading={lib.inlineLoading}
+                  error={lib.inlineError}
+                  offset={lib.inlineOffset}
+                  currentId={lib.currentId}
+                  disabled={!!lib.busy || !!lib.verifying || lib.loading}
+                  onexpand={(g, at = 0) => {
+                    if (lib.expanded === g.key && at === 0 && !lib.inlineError) {
+                      lib.expanded = null;
+                      lib.inline = null;
+                      lib.inlineRequest++;
+                    } else void expand(g, at);
+                  }}
+                  onclose={() => {
+                    lib.expanded = null;
+                    lib.inline = null;
+                    lib.inlineRequest++;
+                  }}
+                  onplay={(g, id) => play(false, id ?? null, scope(g))}
+                  onlike={like}
+                  onpage={(g, at) => expand(g, at)}
+                />
+              {:else}<GroupList
+                  groups={lib.page.groups}
+                  view={lib.view}
+                  expanded={lib.expanded}
+                  inline={lib.inline}
+                  inlineLoading={lib.inlineLoading}
+                  inlineError={lib.inlineError}
+                  inlineOffset={lib.inlineOffset}
+                  bind:recursive={lib.recursive}
+                  currentId={lib.currentId}
+                  loading={lib.loading}
+                  measuring={lib.measuring}
+                  blocked={!!lib.busy || lib.verifying}
+                  ontoggle={toggle}
+                  onexpand={(group, at) => expand(group, at)}
+                  onplay={(shuffle, id, group) => play(shuffle, id, scope(group))}
+                  onlike={like}
+                  onedit={(id) => (lib.editing = id)}
+                  onenqueue={(id) => enqueue(id)}
+                />{/if}
+            {:else}<LibraryEmpty
+                loading={lib.loading}
+                error={lib.error}
+                hasRoots={lib.roots.length > 0}
+                emptyPlaylist={lib.playlistId !== null && !lib.search}
+                filtered={lib.filtered}
+                running={lib.running}
+                busy={!!lib.busy}
+                onretry={() => void load(true, 'retry')}
+                onaddroot={addRoot}
+                ondiagnostics={() => (lib.screen = 'diagnostics')}
+                onclear={clearFilters}
+                onscan={() => startJob('scan')}
+              />{/if}
+            <div class="scroll-edge" aria-live="polite">
+              {#if lib.loadingWindow}Loading more…{:else if lib.windowError}<span role="alert">
+                  {lib.windowError}
+                </span><button onclick={() => void load(true, 'refresh changed collection')}>
+                  Refresh collection
+                </button>{:else if lib.page?.total && !(lib.playlistId !== null && lib.offset === 0 && lib.page.tracks.length >= lib.page.total)}<span>
+                  {lib.offset + 1}–{Math.min(
+                    lib.offset + (lib.view === 'tracks' ? lib.page.tracks.length : lib.page.groups.length),
+                    lib.page.total
+                  )} of {lib.page.total.toLocaleString()}
+                </span>{/if}
+            </div>
+          </div>
+          <NowPill scroller={results} />
+        </section>
+      </div>
+    {:else if lib.screen === 'playlists'}
+      <div class="screen">
+        <PlaylistsScreen
+          playlists={lib.playlists}
+          openId={lib.playlistId}
+          size={lib.coverSize}
+          disabled={!!lib.busy || !!lib.verifying || lib.measuring}
+          onopen={openPlaylist}
+          onplay={(id) =>
+            void playFilter({ playlistId: id }, lib.playlists.find((p) => p.id === id)?.name ?? 'Playlist')}
+          onnew={() => (lib.playlistDialog = { mode: 'create' })}
+          onnewsmart={() => (lib.smartDialog = { playlist: null })}
+          onnewmix={() => openMix()}
+        />
+      </div>
+    {:else if lib.screen === 'recent'}
+      <div class="screen">
+        <Recent
+          size={lib.coverSize}
+          padding={lib.collectionPadding}
+          artworkMode={lib.artworkMode}
+          revision={lib.page?.revision ?? null}
+          disabled={!!lib.busy || !!lib.verifying}
+          currentId={lib.currentId}
+          onplay={(g, id) =>
+            void playFilter({ group: { kind: 'album', key: g.key } }, g.label, { startId: id ?? null })}
+          onlike={like}
+          onrecap={(p) => (recap = p)}
+          onplaytrack={playTopTrack}
+          onplayalbum={(key, label) => void playFilter({ group: { kind: 'album', key } }, label)}
+        />
+      </div>
+    {:else if lib.screen === 'stats'}
+      <div class="screen">
+        <Stats
+          revision={lib.playerToken}
+          disabled={!!lib.busy || !!lib.verifying}
+          onartist={(name) => void selectArtist(name)}
+          onalbum={(key, label) => void selectAlbum(key, label)}
+          onplayalbum={(key, label) => void playFilter({ group: { kind: 'album', key } }, label)}
+          onplayartist={(name) => void playFilter({ artist: name }, name)}
+          onplaygenre={(name) => void playGenre(name)}
+          onplaytrack={playTopTrack}
+          onsave={saveTop}
+          onrecap={(p) => (recap = p)}
+        />
+      </div>
+    {:else if lib.screen === 'diagnostics'}
+      <div class="screen">
+        <Diagnostics
+          running={lib.running}
+          busy={!!lib.busy}
+          measuring={lib.measuring}
+          totalTracks={lib.totalTracks}
+          traces={lib.traces}
+          plan={lib.page?.plan}
+          job={lib.job}
+          foundationReport={lib.foundationReport}
+          profile={lib.profile}
+          ondemo={() => startJob('demo')}
+          onfixtures={prepareImportFixtures}
+          onverify={() => startJob('verify')}
+          onmeasure={measure}
+          oncheck={checkFoundation}
+        />
+      </div>
+    {/if}
+    <div class="discovery-host" class:inactive={lib.screen != 'discovery'}>
+      <Discovery
+        onactivity={() => {
+          lib.activityOpen = true;
+          lib.transferTab = 'ai';
+        }}
+        onjobs={(jobs) => (lib.aiJobs = jobs)}
+        libraryVersion={lib.discoveryVersion}
+        bind:reference={lib.discoveryReference}
+        bind:tab={lib.discoveryTab}
+        bind:settingsOpen={lib.settingsOpen}
+        roots={lib.roots}
+        onplay={() => lib.playerToken++}
+        {playbackSettings}
+        {librarySettings}
+        onrun={(id) => {
+          lib.requestedRun = id;
+        }}
+      />
+    </div>
+  </main>
+</div>
+<Transfers
+  aiJobs={lib.aiJobs}
+  onaiclear={() => (lib.aiJobs = lib.aiJobs.filter((j) => ['running', 'retrying'].includes(j.state)))}
+  bind:open={lib.activityOpen}
+  bind:tab={lib.transferTab}
+  roots={lib.roots}
+  selectedRoot={lib.rootId}
+  requestedRun={lib.requestedRun}
+  onstatus={(count) => (lib.activityCount = count)}
+  oncomplete={transferComplete}
+  onlibrary={(id) => {
+    clearTimeout(lib.debounce);
+    resetFocus();
+    lib.rootId = id;
+    lib.search = '';
+    lib.genre = '';
+    lib.unknownGenre = false;
+    lib.artist = '';
+    lib.composer = '';
+    lib.conductor = '';
+    lib.yearFrom = '';
+    lib.yearTo = '';
+    lib.minRating = 0;
+    lib.missingArtwork = false;
+    lib.quality = '';
+    lib.view = 'albums';
+    lib.sort = 'added';
+    lib.descending = true;
+    lib.screen = 'library';
+    lib.activityOpen = false;
+    void load(true, 'imported collection');
+  }}
+/>
+{#snippet librarySettings()}<LibrarySettings
+    roots={lib.roots}
+    scanning={lib.running}
+    busy={!!lib.busy}
+    onadd={addRoot}
+    onscan={(id) => void startJob('scan', id)}
+    onchanged={() => void saved()}
+    onduplicates={() => {
+      lib.settingsOpen = false;
+      lib.duplicatesOpen = true;
+    }}
+    onsplit={() => {
+      lib.settingsOpen = false;
+      lib.splitAlbumsOpen = true;
+    }}
+  />{/snippet}
+{#snippet playbackSettings()}{#if lib.settingsOpen}<PlaybackSettings
+      blocked={!!lib.verifying}
+      onerror={(value) => (lib.error = value)}
+    />{/if}{/snippet}
+<PlayerBar
+  mix={lib.queueMix}
+  onsavemix={async () => {
+    const m = lib.queueMix;
+    if (m && !m.saved && (await saveMix(m.name, m.request)) && lib.queueMix === m) lib.queueMix = { ...m, saved: true };
+  }}
+  onlike={like}
+  onfavorite={() => void favorited()}
+  bind:queueOpen={lib.queueOpen}
+  bind:viewMode={lib.viewMode}
+  onmodes={(value) => (lib.playerModes = value)}
+  refreshToken={lib.playerToken}
+  blocked={!!lib.verifying || lib.busy === 'Checking M0 regression'}
+  ontrack={playing}
+  onedit={(id) => (lib.editing = id)}
+  onerror={(value) => (lib.error = value)}
+/>
+
+<Toasts />
+
+<style>
+  .discovery-host {
+    display: flex;
+    min-height: 0;
+    overflow: hidden;
+  }
+  /* Off-screen Discovery stays mounted (it owns appearance and provider state) and the Settings dialog lives in it. */
+  .discovery-host.inactive {
+    display: contents;
+  }
+  .discovery-host.inactive > :global(.discovery) {
+    display: none;
+  }
+  .screen,
+  .discovery-host:not(.inactive) {
+    animation: screen-in 240ms cubic-bezier(0.22, 0.8, 0.3, 1) both;
+  }
+  .screen {
+    display: flex;
+    flex-direction: column;
+    flex: 1;
+    min-height: 0;
+    min-width: 0;
+  }
+  .discovery-host:not(.inactive) {
+    flex: 1;
+  }
+  @keyframes screen-in {
+    from {
+      opacity: 0;
+      transform: translateY(8px);
+    }
+    to {
+      opacity: 1;
+      transform: none;
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .screen,
+    .discovery-host:not(.inactive) {
+      animation: none;
+    }
+  }
+  .app-shell {
+    /* Title bar (50 + 1 border) and fixed player bar (84 + 16 padding + 1 border) */
+    height: calc(100vh / var(--font-scale, 1) - 152px);
+    display: grid;
+    grid-template-columns: 218px minmax(0, 1fr);
+  }
+  @media (max-width: 480px) {
+    .app-shell {
+      height: calc(100vh / var(--font-scale, 1) - 188px);
+    }
+  }
+  aside {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    padding: 25px 18px 18px;
+    background: var(--panel);
+    border-right: 1px solid var(--panel);
+    /* Never scroll sideways: the open category menu would otherwise add a horizontal bar. */
+    overflow: hidden auto;
+  }
+  main {
+    padding: 26px 28px 14px;
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    min-width: 0;
+  }
+  .collection {
+    position: relative;
+    border: 1px solid var(--line);
+    border-radius: 9px;
+    overflow: hidden;
+    flex: 1;
+    min-height: 190px;
+    display: flex;
+    flex-direction: column;
+    background: var(--panel);
+  }
+  .results {
+    overflow: auto;
+    flex: 1;
+    min-height: 0;
+    transition: opacity 0.15s;
+  }
+  .results.loading {
+    opacity: 0.6;
+  }
+  @media (max-width: 1050px) {
+    .app-shell {
+      grid-template-columns: 190px minmax(0, 1fr);
+    }
+    main {
+      padding: 20px 18px 12px;
+    }
+    aside {
+      padding: 22px 12px;
+    }
+  }
+</style>

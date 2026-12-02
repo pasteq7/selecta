@@ -1,0 +1,126 @@
+import { invoke } from '@tauri-apps/api/core';
+import { message, type Filter, type Page, type Group, type GroupFilter, type Session } from '../types';
+import { lib } from './store.svelte';
+import { libRequest, request, scope } from './browse';
+
+export async function like(id: number, liked: boolean) {
+  lib.liking++;
+  lib.windowGeneration++;
+  lib.loadingWindow = false;
+  lib.movingWindow = false;
+  lib.windowError = '';
+  try {
+    const result = await invoke<{ track: import('../types').Track; revision: number }>('collection_action', {
+      action: { kind: 'like', id, liked },
+    });
+    lib.playerToken++;
+    if (lib.page) {
+      lib.page = {
+        ...lib.page,
+        revision: result.revision === lib.page.revision + 1 ? result.revision : lib.page.revision,
+        tracks: lib.page.tracks.map((track) => (track.id === id ? result.track : track)),
+      };
+    }
+    if (lib.inline)
+      lib.inline = {
+        ...lib.inline,
+        revision: result.revision === lib.inline.revision + 1 ? result.revision : lib.inline.revision,
+        tracks: lib.inline.tracks.map((track) => (track.id === id ? result.track : track)),
+      };
+  } catch (e) {
+    lib.error = message(e);
+  } finally {
+    lib.liking--;
+    lib.pumpWindow?.();
+  }
+}
+
+export async function playFilter(
+  patch: Partial<Filter>,
+  label: string,
+  options: { shuffle?: boolean; startId?: number | null } = {}
+) {
+  if (lib.busy || lib.verifying) return;
+  lib.busy = 'Preparing playback';
+  lib.error = '';
+  try {
+    const result = await invoke<Session>('play_library', {
+      request: libRequest(patch),
+      shuffle: options.shuffle ?? false,
+      startId: options.startId ?? null,
+    });
+    lib.currentId = result.current?.id ?? null;
+    lib.playerModes = { shuffled: result.shuffled, repeat: result.repeat };
+    lib.playerToken++;
+    lib.notice = `${label} · ${result.selectionCount.toLocaleString()} ${result.selectionCount === 1 ? 'track' : 'tracks'}${result.shuffled ? ' · shuffled' : ''}.`;
+  } catch (e) {
+    lib.error = message(e);
+    lib.playerToken++;
+  } finally {
+    lib.busy = '';
+  }
+}
+
+export async function enqueueFilter(patch: Partial<Filter>) {
+  try {
+    await invoke('enqueue_library', { request: libRequest(patch) });
+    lib.playerToken++;
+    lib.notice = 'Music added to your queue.';
+  } catch (e) {
+    lib.error = message(e);
+  }
+}
+
+export async function revealFolder(id: number) {
+  try {
+    await invoke('collection_action', { action: { kind: 'reveal', id } });
+  } catch (e) {
+    lib.error = message(e);
+  }
+}
+
+export async function revealGroupFolder(group: Group, albumScope = false) {
+  try {
+    const req = request(albumScope ? { kind: 'album', key: group.key } : scope(group), 0, null);
+    req.view = 'tracks';
+    req.limit = 1;
+    const rows = await invoke<Page>('browse_library', { request: req });
+    if (rows.tracks[0]) await revealFolder(rows.tracks[0].id);
+  } catch (e) {
+    lib.error = message(e);
+  }
+}
+
+export async function enqueue(id: number | null = null, group: GroupFilter | null = null) {
+  try {
+    if (id !== null) await invoke('enqueue_track', { id });
+    else await invoke('enqueue_library', { request: request(group, 0, null) });
+    lib.playerToken++;
+    lib.notice = 'Music added to your queue.';
+  } catch (e) {
+    lib.error = message(e);
+  }
+}
+
+let playRequest = 0;
+
+/** Starts playback without blocking the UI: the clicked track becomes current at once and the native side catches up. */
+export async function play(shuffle = false, startId: number | null = null, group: GroupFilter | null = null) {
+  const mine = ++playRequest;
+  const previous = lib.currentId;
+  lib.error = '';
+  if (startId !== null) lib.currentId = startId;
+  try {
+    const result = await invoke<Session>('play_library', { request: request(group, 0, null), shuffle, startId });
+    if (mine !== playRequest) return;
+    lib.currentId = result.current?.id ?? null;
+    lib.playerToken++;
+    // Playback itself is the feedback; only confirm an explicit shuffle of the whole selection.
+    if (shuffle && startId === null) lib.notice = `${result.selectionCount.toLocaleString()} matching tracks shuffled.`;
+  } catch (e) {
+    if (mine !== playRequest) return;
+    if (startId !== null) lib.currentId = previous;
+    lib.error = message(e);
+    lib.playerToken++;
+  }
+}

@@ -1,0 +1,409 @@
+//! Loading tracks, moving through the queue and editing it.
+use super::*;
+
+impl Session {
+    pub(super) fn close_engine(&mut self) -> Result<()> {
+        self.armed = None;
+        if let Some(mut e) = self.engine.take() {
+            e.shutdown()?;
+        }
+        self.file = None;
+        Ok(())
+    }
+    pub fn stop(&mut self) -> Result<()> {
+        if self.preview.is_none() {
+            self.end_listen(false);
+        }
+        self.close_engine()?;
+        self.preview = None;
+        self.settings.position = 0.;
+        Ok(())
+    }
+    pub(super) fn load(
+        &mut self,
+        lib: &library::Library,
+        id: i64,
+        playing: bool,
+        position: f64,
+    ) -> Result<()> {
+        let file = query::playback_file(lib, id)?;
+        let current = query::track(lib, id)?;
+        let target = self.level();
+        let dips = self.dips();
+        let gain = self.gain_mode();
+        let (preamp, clip) = (self.settings.gain_preamp, self.settings.gain_clip);
+        let eq = self.eq_settings(&self.equalizer.settings);
+        let rate = self.rate_target();
+        let buffer = self.settings.audio_buffer_ms;
+        let measured = self.measured_gain(Some(&file));
+        let crossfeed = self.crossfeed_profile();
+        // Short fade out/in when switching away from a track that is still
+        // sounding (skips, picks); natural end-of-track advances stay untouched.
+        let mut faded = false;
+        self.disarm();
+        if let Some(e) = self.engine.as_mut() {
+            if dips && target > 0. && e.audible() {
+                // Start from the live volume: a track-end fade may already have lowered it.
+                let from = e.applied_volume().unwrap_or(target).min(target);
+                faded = e.ramp(from, 0., FADE_OUT_MS).is_ok();
+            }
+            // A skip during playback keeps the output running (silent) while the next file
+            // opens: pausing stops the WASAPI stream for the whole load, and Bluetooth
+            // headsets then stutter for seconds while the link restarts.
+            if !(faded && playing) {
+                e.pause(true)?;
+            }
+            e.load_with_rate(&file.path, file.cue, file.sample_rate(), measured)?;
+        } else {
+            let mut e = player::Player::start(&self.binary, &file.path)?;
+            if file.cue.is_some() || measured.is_some() {
+                e.load_with_rate(&file.path, file.cue, file.sample_rate(), measured)?;
+            }
+            self.engine = Some(e);
+        }
+        // A natural advance with fading on starts silent; the tick brings it up in fine steps.
+        if self.fade_in {
+            self.fading = true;
+        }
+        let e = self.engine.as_mut().ok_or("Engine unavailable")?;
+        // A skip stays silent until its fade-in below.
+        e.volume(if self.fade_in || (faded && playing) {
+            0.
+        } else {
+            target
+        })?;
+        e.replay_gain(gain, preamp, clip)?;
+        e.equalizer(&eq)?;
+        e.output_rate(rate)?;
+        e.audio_buffer(buffer)?;
+        e.crossfeed(crossfeed)?;
+        if self.settings.device != "auto" || self.settings.exclusive {
+            if let Err(error) = e.device(&self.settings.device, self.settings.exclusive) {
+                self.settings.device = "auto".into();
+                self.settings.exclusive = false;
+                e.device("auto", false)?;
+                self.report(format!(
+                    "Saved output is unavailable; using default shared audio: {error}"
+                ));
+            }
+        }
+        let e = self.engine.as_mut().ok_or("Engine unavailable")?;
+        if position > 0. {
+            let duration = e.duration().unwrap_or(0.);
+            if position < duration {
+                e.seek(position)?;
+            }
+        }
+        if faded && playing {
+            e.volume(0.)?;
+            e.pause(false)?;
+            e.ramp(0., target, FADE_IN_MS)?;
+        } else {
+            e.pause(!playing)?;
+        }
+        self.file = Some(file);
+        self.current = Some(current);
+        Ok(())
+    }
+    pub(super) fn load_current(&mut self, lib: &library::Library, playing: bool) -> Result<()> {
+        let mut skipped = 0;
+        while let Some(id) = self.ids.get(self.index).copied() {
+            match self.load(lib, id, playing, self.settings.position) {
+                Ok(()) => return Ok(()),
+                Err(e) => {
+                    self.report(format!("Track {id}: {e}"));
+                    self.close_engine()?;
+                    self.settings.position = 0.;
+                    skipped += 1;
+                    if skipped >= 100 || self.index + 1 >= self.ids.len() {
+                        self.current = None;
+                        return Err(
+                            "No playable track found; repair files and press Play to retry".into(),
+                        );
+                    }
+                    self.index += 1;
+                }
+            }
+        }
+        Err("The queue is empty".into())
+    }
+    pub fn play(
+        &mut self,
+        lib: &library::Library,
+        r: &query::Request,
+        shuffle: bool,
+        start: Option<i64>,
+    ) -> Result<Snapshot> {
+        let ids = query::resolve(lib, r)?;
+        // A playlist is a deliberate pick, so it plays whole: Liked only is turned off.
+        if r.filter.playlist_id.is_some() {
+            self.settings.liked_only = false;
+        }
+        self.play_ids(lib, ids, shuffle, start)
+    }
+    /// Plays a mood mix in its built order: shuffle and Liked only are turned off, since the
+    /// built list is the point.
+    pub fn play_mix(
+        &mut self,
+        lib: &library::Library,
+        ids: Vec<i64>,
+        start: Option<i64>,
+    ) -> Result<Snapshot> {
+        if ids.len() > 5000 {
+            return Err("Mix is too long".into());
+        }
+        self.settings.shuffled = false;
+        self.settings.liked_only = false;
+        self.play_ids(lib, ids, false, start)
+    }
+    /// Plays exactly `ids` (in order unless shuffled).
+    pub fn play_ids(
+        &mut self,
+        lib: &library::Library,
+        mut ids: Vec<i64>,
+        shuffle: bool,
+        start: Option<i64>,
+    ) -> Result<Snapshot> {
+        if ids.is_empty() {
+            return Err("No matching tracks to play".into());
+        }
+        if ids.len() > 100000 {
+            return Err("Queue is limited to 100,000 tracks".into());
+        }
+        if start.is_some_and(|id| !ids.contains(&id)) {
+            return Err("Selected track no longer matches".into());
+        }
+        let liked = if self.settings.liked_only {
+            Some(liked_ids(lib)?)
+        } else {
+            None
+        };
+        // A track the user picked plays even when unliked; liked-only resumes from the next skip.
+        if start.is_none()
+            && liked
+                .as_ref()
+                .is_some_and(|set| !ids.iter().any(|id| set.contains(id)))
+        {
+            return Err("No liked tracks here; turn off Liked only to play everything".into());
+        }
+        // Keep the running engine: load() swaps the file in place (as skips do), which avoids
+        // quitting and respawning mpv on every play. A failed load still closes it.
+        if self.preview.is_none() {
+            self.end_listen(false);
+        }
+        self.preview = None;
+        self.settings.position = 0.;
+        self.settings.natural = ids.clone();
+        self.settings.manual.clear();
+        self.settings.shuffled |= shuffle;
+        if self.settings.shuffled {
+            ids.shuffle(&mut rand::rng());
+        }
+        self.index = start
+            .and_then(|id| ids.iter().position(|n| *n == id))
+            .or_else(|| {
+                liked
+                    .as_ref()
+                    .and_then(|set| ids.iter().position(|id| set.contains(id)))
+            })
+            .unwrap_or(0);
+        self.ids = ids;
+        self.selection += 1;
+        self.errors.clear();
+        let result = self.load_current(lib, true);
+        self.persist(lib)?;
+        result?;
+        self.snapshot()
+    }
+    pub(super) fn advance(
+        &mut self,
+        lib: &library::Library,
+        direction: i32,
+        automatic: bool,
+    ) -> Result<()> {
+        if self.preview.is_some() {
+            return Err("Return to your music before changing the queue".into());
+        }
+        self.settings.position = 0.;
+        if automatic && self.settings.repeat == Repeat::One {
+            return self.load_current(lib, true);
+        }
+        let allowed = self.allowed(lib)?;
+        let Some(next) = self.target(&allowed, direction) else {
+            if direction < 0 {
+                return Err(if allowed.is_some() {
+                    "No earlier liked track".into()
+                } else {
+                    "Already at the first track".into()
+                });
+            }
+            if let Some(e) = self.engine.as_mut() {
+                e.pause(true)?;
+            }
+            return Ok(());
+        };
+        self.index = next;
+        self.load_current(lib, true)
+    }
+    /// Nearest queue position `direction` steps away that liked-only (`allowed`) lets playback reach.
+    pub(super) fn target(
+        &self,
+        allowed: &Option<std::collections::HashSet<i64>>,
+        direction: i32,
+    ) -> Option<usize> {
+        let mut at = self.index;
+        for _ in 0..self.ids.len() {
+            let next = self.step(at, direction)?;
+            at = next;
+            if allowed
+                .as_ref()
+                .is_none_or(|set| set.contains(&self.ids[next]))
+            {
+                return Some(next);
+            }
+        }
+        None
+    }
+    pub(super) fn step(&self, from: usize, direction: i32) -> Option<usize> {
+        let wrap = self.settings.repeat == Repeat::All && !self.ids.is_empty();
+        if direction < 0 {
+            match from {
+                0 if wrap => Some(self.ids.len() - 1),
+                0 => None,
+                _ => Some(from - 1),
+            }
+        } else if from + 1 < self.ids.len() {
+            Some(from + 1)
+        } else if wrap {
+            Some(0)
+        } else {
+            None
+        }
+    }
+    /// Tracks liked-only may step onto, or None when the mode is off.
+    pub(super) fn allowed(
+        &self,
+        lib: &library::Library,
+    ) -> Result<Option<std::collections::HashSet<i64>>> {
+        if !self.settings.liked_only {
+            return Ok(None);
+        }
+        let mut set = liked_ids(lib)?;
+        set.extend(self.settings.manual.iter().copied());
+        Ok(Some(set))
+    }
+    pub fn enqueue(&mut self, lib: &library::Library, r: &query::Request) -> Result<Snapshot> {
+        let ids = query::resolve(lib, r)?;
+        if self.ids.len() + ids.len() > 100000 {
+            return Err("Queue is limited to 100,000 tracks".into());
+        }
+        self.settings.natural.extend(ids.iter());
+        self.settings.manual.extend(ids.iter());
+        self.ids.extend(ids);
+        self.selection += 1;
+        self.disarm();
+        self.persist(lib)?;
+        self.snapshot()
+    }
+    pub fn queue(&self, lib: &library::Library, offset: usize) -> Result<QueuePage> {
+        if offset > 100000 {
+            return Err("Queue offset exceeds bounds".into());
+        }
+        Ok(QueuePage {
+            revision: self.selection,
+            total: self.ids.len(),
+            index: self.index,
+            offset,
+            rows: self
+                .ids
+                .iter()
+                .enumerate()
+                .skip(offset)
+                .take(50)
+                .map(|(position, id)| QueueRow {
+                    position,
+                    id: *id,
+                    track: query::track(lib, *id).ok(),
+                })
+                .collect(),
+        })
+    }
+    pub fn edit_queue(
+        &mut self,
+        lib: &library::Library,
+        revision: u64,
+        action: QueueAction,
+    ) -> Result<Snapshot> {
+        if revision != self.selection {
+            return Err("Queue changed; refresh and try again".into());
+        }
+        if self.preview.is_some() {
+            return Err("Return to your music before editing the queue".into());
+        }
+        let playing = self
+            .engine
+            .as_mut()
+            .and_then(|e| e.snapshot().ok())
+            .is_some_and(|s| !s.paused);
+        self.disarm();
+        match action {
+            QueueAction::ClearUpcoming {} => self.ids.truncate(self.index + 1),
+            QueueAction::Jump { position } => {
+                if position >= self.ids.len() {
+                    return Err("Invalid queue position".into());
+                }
+                self.index = position;
+                self.settings.position = 0.;
+                self.load_current(lib, true)?;
+            }
+            QueueAction::Move { from, to } => {
+                if from >= self.ids.len() || to >= self.ids.len() {
+                    return Err("Invalid queue position".into());
+                }
+                let id = self.ids.remove(from);
+                self.ids.insert(to, id);
+                if self.index == from {
+                    self.index = to;
+                } else if from < self.index && to >= self.index {
+                    self.index -= 1;
+                } else if from > self.index && to <= self.index {
+                    self.index += 1;
+                }
+            }
+            QueueAction::Remove { position } => {
+                if position >= self.ids.len() {
+                    return Err("Invalid queue position".into());
+                }
+                self.ids.remove(position);
+                if self.ids.is_empty() {
+                    self.stop()?;
+                    self.current = None;
+                    self.index = 0;
+                } else if position == self.index {
+                    self.index = self.index.min(self.ids.len() - 1);
+                    self.settings.position = 0.;
+                    self.load_current(lib, playing)?;
+                } else if position < self.index {
+                    self.index -= 1;
+                }
+            }
+        }
+        let mut remaining = std::collections::HashMap::<i64, usize>::new();
+        for id in &self.ids {
+            *remaining.entry(*id).or_default() += 1;
+        }
+        self.settings.manual.retain(|id| remaining.contains_key(id));
+        self.settings.natural.retain(|id| {
+            if let Some(n) = remaining.get_mut(id) {
+                if *n > 0 {
+                    *n -= 1;
+                    return true;
+                }
+            }
+            false
+        });
+        self.selection += 1;
+        self.persist(lib)?;
+        self.snapshot()
+    }
+}

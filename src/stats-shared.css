@@ -1,0 +1,121 @@
+/* Styles shared by the Stats screen and its section components. Scoped to `.stats` so nothing leaks out. */
+.stats h2 {
+  margin: 0;
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.7px;
+  color: var(--muted);
+}
+.stats .section-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 32px 0 12px;
+}
+.stats .hint {
+  font-size: 11px;
+  color: var(--muted);
+}
+.stats .trends,
+.stats .lists {
+  display: grid;
+  gap: 16px;
+  margin-top: 16px;
+}
+.stats .trends {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+}
+.stats .lists {
+  grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+  margin-top: 32px;
+}
+.stats .section-head + .lists {
+  margin-top: 0;
+}
+@media (max-width: 900px) {
+  .stats .trends,
+  .stats .lists {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+.stats .card {
+  min-width: 0;
+  padding: 16px 18px 18px;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  background: var(--field);
+}
+.stats .card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 24px;
+  margin-bottom: 14px;
+}
+.stats .play {
+  position: absolute;
+  right: 8px;
+  top: 8px;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  border: 0;
+  background: var(--accent);
+  color: var(--on-accent);
+  opacity: 0;
+  transition: opacity 0.12s;
+}
+.stats .card-wrap:hover .play,
+.stats .thumb:hover .play,
+.stats .play:focus-visible {
+  opacity: 1;
+}
+.stats .thumb {
+  position: relative;
+  display: block;
+}
+.stats .play.mini {
+  inset: 0;
+  width: auto;
+  height: auto;
+  border-radius: 4px;
+  padding: 0;
+  font-size: 11px;
+  background: color-mix(in srgb, var(--accent) 80%, transparent);
+}
+.stats .small {
+  padding: 3px 8px;
+  font-size: 11px;
+}
+.stats ol,
+.stats ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.stats .rank,
+.stats .count {
+  font-size: 11px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+.stats .bar {
+  display: block;
+  height: 6px;
+  border-radius: 3px;
+  background: var(--panel);
+  overflow: hidden;
+}
+.stats .bar span {
+  display: block;
+  height: 100%;
+  border-radius: 3px;
+  background: var(--accent);
+}
+.stats .muted {
+  color: var(--muted);
+}

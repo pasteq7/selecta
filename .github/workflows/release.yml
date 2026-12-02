@@ -1,0 +1,125 @@
+name: Release
+
+# Pushing a vX.Y.Z tag builds the signed NSIS installer, its updater manifest (latest.json) and
+# the portable zip, and attaches them to a draft release. Nothing is published: the owner reviews
+# the draft and publishes it by hand. Installed copies only see a release once it is published
+# and not marked pre-release (they read releases/latest/download/latest.json).
+#
+# Repository settings this needs:
+#   secret   TAURI_SIGNING_PRIVATE_KEY           minisign private key (npx tauri signer generate)
+#   secret   TAURI_SIGNING_PRIVATE_KEY_PASSWORD  its password
+#   variable SELECTA_UPDATER_PUBKEY              the matching public key, built into the app
+# Release notes come from the annotated tag message (git tag -a vX.Y.Z).
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+jobs:
+  draft:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Check the tag matches every version field
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          if ($env:TAG -notmatch '^v(\d+\.\d+\.\d+(-[0-9A-Za-z.]+)?)$') { throw "Tag $env:TAG is not vX.Y.Z" }
+          $version = $Matches[1]
+          $found = @{
+            'package.json' = (Get-Content package.json -Raw | ConvertFrom-Json).version
+            'tauri.conf.json' = (Get-Content src-tauri/tauri.conf.json -Raw | ConvertFrom-Json).version
+            'Cargo.toml' = ((Select-String -Path src-tauri/Cargo.toml -Pattern '^version = "(.+)"$' | Select-Object -First 1).Matches.Groups[1].Value)
+          }
+          foreach ($file in $found.Keys) {
+            if ($found[$file] -ne $version) { throw "$file has $($found[$file]), tag has $version" }
+          }
+      - name: Check the signing settings exist
+        env:
+          KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          PUBKEY: ${{ vars.SELECTA_UPDATER_PUBKEY }}
+        run: |
+          if (-not $env:KEY) { throw 'Missing secret TAURI_SIGNING_PRIVATE_KEY' }
+          if (-not $env:PUBKEY) { throw 'Missing variable SELECTA_UPDATER_PUBKEY' }
+      - run: npm ci
+      # Windows PowerShell scripts: launched from pwsh they inherit its module path and lose
+      # cmdlets such as Get-FileHash and Compress-Archive, so they run under Windows PowerShell.
+      - run: npm run setup
+        shell: powershell
+      - name: Build the signed installer
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          PUBKEY: ${{ vars.SELECTA_UPDATER_PUBKEY }}
+          REPO: ${{ github.repository }}
+        run: |
+          # Fill the committed template; only this build carries update settings.
+          New-Item -ItemType Directory -Force .local | Out-Null
+          $config = Get-Content src-tauri/tauri.release.conf.json -Raw | ConvertFrom-Json
+          $config.plugins.updater.pubkey = $env:PUBKEY
+          $config.plugins.updater.endpoints = @("https://github.com/$($env:REPO)/releases/latest/download/latest.json")
+          $config | ConvertTo-Json -Depth 10 | Set-Content .local/tauri.release.conf.json -Encoding utf8NoBOM
+          npx tauri build --bundles nsis --config .local/tauri.release.conf.json -- --locked
+          if ($LASTEXITCODE -ne 0) { throw 'tauri build failed' }
+      - run: powershell -NoProfile -ExecutionPolicy Bypass -File scripts/package-portable.ps1
+        shell: powershell
+      - name: Sign the portable zip
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          $zip = @(Get-ChildItem .local/portable/*.zip)
+          if ($zip.Count -ne 1) { throw "Expected one portable zip, found $($zip.Count)" }
+          # Bound to the version, as requireSignedVersion demands of every update.
+          npx tauri signer sign --app-version $env:TAG.TrimStart('v') $zip[0].FullName
+          if ($LASTEXITCODE -ne 0) { throw 'Signing the portable zip failed' }
+      - name: Write latest.json
+        env:
+          TAG: ${{ github.ref_name }}
+          REPO: ${{ github.repository }}
+        run: |
+          git fetch --force origin "refs/tags/$($env:TAG):refs/tags/$($env:TAG)"
+          $notes = (git for-each-ref "refs/tags/$($env:TAG)" --format='%(contents)' | Out-String).Trim()
+          $setup = @(Get-ChildItem src-tauri/target/release/bundle/nsis/*-setup.exe)
+          if ($setup.Count -ne 1) { throw "Expected one installer, found $($setup.Count)" }
+          $sig = Get-Content "$($setup[0].FullName).sig" -Raw
+          $zip = @(Get-ChildItem .local/portable/*.zip)
+          $zipSig = Get-Content "$($zip[0].FullName).sig" -Raw
+          $download = "https://github.com/$($env:REPO)/releases/download/$($env:TAG)"
+          $manifest = [ordered]@{
+            version = $env:TAG.TrimStart('v')
+            notes = $notes
+            pub_date = (Get-Date).ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ')
+            platforms = @{
+              # Installed copies.
+              'windows-x86_64' = @{
+                signature = $sig.Trim()
+                url = "$download/$($setup[0].Name)"
+              }
+              # Portable copies (they ask for this target).
+              'windows-x86_64-portable' = @{
+                signature = $zipSig.Trim()
+                url = "$download/$($zip[0].Name)"
+              }
+            }
+          }
+          $manifest | ConvertTo-Json -Depth 5 | Set-Content .local/latest.json -Encoding utf8NoBOM
+          Set-Content .local/release-notes.md -Value ($(if ($notes) { $notes } else { 'Draft: add release notes before publishing.' })) -Encoding utf8NoBOM
+      - name: Create the draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          $files = @(Get-ChildItem src-tauri/target/release/bundle/nsis/*-setup.exe) + @(Get-ChildItem src-tauri/target/release/bundle/nsis/*-setup.exe.sig) + @(Get-ChildItem .local/portable/*.zip) + @(Get-ChildItem .local/portable/*.zip.sig) + @(Get-Item .local/latest.json)
+          if ($files.Count -ne 5) { throw "Expected installer, portable zip, their signatures and latest.json, found $($files.Count)" }
+          $flags = @('--draft', '--title', "Selecta $($env:TAG.TrimStart('v'))", '--notes-file', '.local/release-notes.md')
+          if ($env:TAG.Contains('-')) { $flags += '--prerelease' }
+          gh release create $env:TAG @flags $files.FullName
+          if ($LASTEXITCODE -ne 0) { throw 'gh release create failed' }

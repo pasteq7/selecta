@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-collection-action"
+description = "Enables the collection_action command without any pre-configured scope."
+commands.allow = ["collection_action"]
+
+[[permission]]
+identifier = "deny-collection-action"
+description = "Denies the collection_action command without any pre-configured scope."
+commands.deny = ["collection_action"]

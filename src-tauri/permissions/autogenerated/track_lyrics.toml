@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-track-lyrics"
+description = "Enables the track_lyrics command without any pre-configured scope."
+commands.allow = ["track_lyrics"]
+
+[[permission]]
+identifier = "deny-track-lyrics"
+description = "Denies the track_lyrics command without any pre-configured scope."
+commands.deny = ["track_lyrics"]

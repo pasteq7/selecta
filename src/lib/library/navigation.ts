@@ -1,0 +1,413 @@
+import { tick } from 'svelte';
+import { invoke } from '@tauri-apps/api/core';
+import { getCurrentWindow } from '@tauri-apps/api/window';
+import {
+  emptyFilter,
+  message,
+  type SideKind,
+  type SideItem,
+  type View,
+  type Sort,
+  type Request,
+  type DiscoveryReference,
+  type Session,
+  type ViewMode,
+} from '../types';
+import { lib } from './store.svelte';
+import { expand, genrePage, load, reveal } from './browse';
+import { playFilter } from './playback';
+import { theaterMorph } from '../theaterMorph';
+import { lyricsView, setLyricsOpen } from '../lyrics.svelte';
+
+const genrePositions = new Map<string, { offset: number; scroll: number; expanded: string | null }>();
+
+export function setViewMode(next: ViewMode) {
+  const apply = () => (lib.viewMode = next);
+  if ((next === 'theater') !== (lib.viewMode === 'theater')) theaterMorph(next === 'theater', apply);
+  else apply();
+}
+
+// Global "Toggle Theater" hotkey: Theater ↔ Full.
+export function toggleTheater() {
+  if (document.querySelector('dialog[open]')) return;
+  setViewMode(lib.viewMode === 'theater' ? 'full' : 'theater');
+}
+
+// Global "Toggle Lyrics" hotkey and the track menu's "Show lyrics": lyrics live in Theater.
+export function toggleLyrics() {
+  if (document.querySelector('dialog[open]')) return;
+  if (lib.viewMode !== 'theater') {
+    setLyricsOpen(true);
+    setViewMode('theater');
+  } else setLyricsOpen(!lyricsView.open);
+}
+
+export async function setSidebar(visible: boolean) {
+  const scroller = document.querySelector<HTMLElement>('.results');
+  const scroll = scroller?.scrollTop ?? 0;
+  const restore =
+    !visible &&
+    document.activeElement instanceof HTMLElement &&
+    !!document.activeElement.closest('.genre-rail,.sidebar-resizer');
+  lib.sidebarVisible = visible;
+  localStorage.setItem('selecta.sidebarVisible', String(visible));
+  await tick();
+  await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+  if (scroller) scroller.scrollTop = scroll;
+  if (restore) lib.sidebarButton?.focus();
+}
+
+export function openSettings() {
+  lib.settingsOpen = true;
+  lib.queueOpen = false;
+}
+
+export async function selectGenre(value: string, unknown = false) {
+  resetFocus();
+  lib.artist = '';
+  lib.composer = '';
+  lib.conductor = '';
+  lib.navigating = false;
+  lib.followRequest++;
+  lib.inlineRequest++;
+  lib.inlineLoading = false;
+  const token = ++lib.genreNav;
+  const scroller = document.querySelector('.results');
+  genrePositions.set(`${lib.rootId}:${lib.unknownGenre}:${lib.genre}`, {
+    offset: lib.offset,
+    scroll: scroller?.scrollTop ?? 0,
+    expanded: lib.expanded,
+  });
+  lib.genre = value;
+  lib.unknownGenre = unknown;
+  lib.screen = 'library';
+  const saved = genrePositions.get(`${lib.rootId}:${lib.unknownGenre}:${lib.genre}`);
+  lib.offset = saved?.offset ?? 0;
+  await load(false, 'genre navigation');
+  if (token !== lib.genreNav) return;
+  lib.expanded = null;
+  lib.inline = null;
+  if (saved?.expanded) {
+    const g = lib.page?.groups.find((g) => g.key === saved.expanded);
+    if (g) await expand(g);
+  }
+  await tick();
+  const next = document.querySelector('.results');
+  if (next) next.scrollTop = saved?.scroll ?? 0;
+}
+
+export async function playGenre(value: string | null) {
+  if (lib.busy || lib.verifying || lib.measuring) return;
+  lib.busy = 'Preparing genre playback';
+  lib.startingGenre = value;
+  lib.error = '';
+  try {
+    clearTimeout(lib.debounce);
+    lib.followRequest++;
+    lib.genreNav++;
+    resetFocus();
+    lib.missingArtwork = false;
+    lib.rootId = null;
+    lib.genre = value ?? '';
+    lib.unknownGenre = value !== null && !value;
+    lib.search = '';
+    lib.artist = '';
+    lib.composer = '';
+    lib.conductor = '';
+    lib.yearFrom = '';
+    lib.yearTo = '';
+    lib.minRating = 0;
+    // Start playback first, then move the view once, straight to the playing album,
+    // instead of showing the genre's first page and then jumping away from it.
+    const req: Request = {
+      requestId: ++lib.requestId,
+      filter: { ...emptyFilter(), genre: value },
+      view: 'tracks',
+      sort: 'album',
+      descending: false,
+      offset: 0,
+      limit: 50,
+      revision: null,
+    };
+    let result: Session;
+    try {
+      result = await invoke<Session>('play_library', { request: req, shuffle: false, startId: null });
+    } catch (e) {
+      await showGenreCollection();
+      if (!message(e).includes('No matching tracks')) throw e;
+      return;
+    }
+    lib.currentId = result.current?.id ?? null;
+    lib.playerModes = { shuffled: result.shuffled, repeat: result.repeat };
+    lib.playerToken++;
+    lib.notice = `${value === null ? 'All genres' : value || 'Unknown genre'} · ${result.selectionCount.toLocaleString()} tracks${result.likedOnly ? ' · liked only' : ''}${result.shuffled ? ' · shuffled' : ''}.`;
+    if (lib.view === 'albums') {
+      lib.sort = 'album';
+      lib.descending = false;
+    }
+    if (result.current) await reveal(result.current.id, false, true, true);
+    else await showGenreCollection();
+  } catch (e) {
+    lib.error = message(e);
+    lib.playerToken++;
+  } finally {
+    lib.busy = '';
+    lib.startingGenre = undefined;
+  }
+}
+
+async function showGenreCollection() {
+  lib.view = 'albums';
+  lib.sort = 'album';
+  lib.descending = false;
+  lib.screen = 'library';
+  await load(true, 'genre playback collection');
+}
+
+export async function windowAction(action: 'minimize' | 'toggleMaximize' | 'close') {
+  try {
+    await getCurrentWindow()[action]();
+  } catch (e) {
+    lib.error = message(e);
+  }
+}
+
+export function useReference(reference: DiscoveryReference) {
+  lib.discoveryReference = reference;
+  lib.screen = 'discovery';
+  lib.discoveryTab = 'discover';
+}
+
+// The filter lists albums, so turning it on from another view switches to Albums.
+export function setMissingArtwork(on: boolean) {
+  resetFocus();
+  lib.missingArtwork = on;
+  if (on && lib.view !== 'albums') {
+    setView('albums');
+    return;
+  }
+  lib.screen = 'library';
+  void load(true, 'missing artwork');
+}
+
+export function leavePlaylist() {
+  const before = lib.playlistId !== null ? lib.beforePlaylist : null;
+  lib.playlistId = null;
+  lib.beforePlaylist = null;
+  if (before) {
+    lib.view = before.view;
+    lib.sort = before.sort;
+    lib.descending = before.descending;
+  }
+  if (lib.sort === 'playlist') lib.sort = 'album';
+}
+
+/** Library tab: leaves an open playlist and returns to exactly where the user was browsing. */
+export async function showLibrary() {
+  if (lib.playlistId === null) {
+    lib.screen = 'library';
+    return;
+  }
+  const before = lib.beforePlaylist;
+  clearTimeout(lib.debounce);
+  lib.followRequest++;
+  const token = ++lib.genreNav;
+  lib.navigating = false;
+  resetFocus();
+  lib.screen = 'library';
+  if (!before) {
+    await load(true, 'categories');
+    return;
+  }
+  lib.search = before.search;
+  lib.genre = before.genre;
+  lib.unknownGenre = before.unknownGenre;
+  lib.artist = before.artist;
+  lib.composer = before.composer;
+  lib.conductor = before.conductor;
+  lib.yearFrom = before.yearFrom;
+  lib.yearTo = before.yearTo;
+  lib.minRating = before.minRating;
+  lib.rootId = before.rootId;
+  lib.missingArtwork = before.missingArtwork;
+  lib.quality = before.quality;
+  lib.albumKey = before.albumKey;
+  lib.albumLabel = before.albumLabel;
+  lib.offset = before.offset;
+  await load(false, 'categories');
+  if (token !== lib.genreNav) return;
+  await tick();
+  const scroller = document.querySelector('.results');
+  if (scroller) scroller.scrollTop = before.scroll;
+}
+
+export function resetFocus() {
+  lib.albumKey = '';
+  lib.albumLabel = '';
+  leavePlaylist();
+}
+
+export async function selectArtist(name: string) {
+  clearTimeout(lib.debounce);
+  lib.followRequest++;
+  lib.genreNav++;
+  lib.navigating = false;
+  resetFocus();
+  lib.genre = '';
+  lib.unknownGenre = false;
+  lib.artist = name;
+  lib.composer = '';
+  lib.conductor = '';
+  lib.screen = 'library';
+  await load(true, 'artist');
+}
+
+/** Filters the library to one composer or conductor, clearing the other person filters. */
+export async function selectPerson(kind: 'composer' | 'conductor', name: string) {
+  clearTimeout(lib.debounce);
+  lib.followRequest++;
+  lib.genreNav++;
+  lib.navigating = false;
+  resetFocus();
+  lib.genre = '';
+  lib.unknownGenre = false;
+  lib.artist = '';
+  lib.composer = kind === 'composer' ? name : '';
+  lib.conductor = kind === 'conductor' ? name : '';
+  lib.screen = 'library';
+  await load(true, kind);
+}
+export const selectComposer = (name: string) => selectPerson('composer', name);
+export const selectConductor = (name: string) => selectPerson('conductor', name);
+
+export async function selectAlbum(key: string, label = '') {
+  clearTimeout(lib.debounce);
+  lib.followRequest++;
+  lib.genreNav++;
+  lib.navigating = false;
+  resetFocus();
+  lib.genre = '';
+  lib.unknownGenre = false;
+  lib.artist = '';
+  lib.composer = '';
+  lib.conductor = '';
+  lib.albumKey = key;
+  lib.albumLabel = label;
+  lib.screen = 'library';
+  await load(true, 'album');
+  if (lib.view === 'albums') {
+    const group = lib.page?.groups.find((g) => g.key === key);
+    if (group) await expand(group);
+  }
+}
+
+export function sidePick(kind: SideKind, item: SideItem | string) {
+  if (kind === 'genre') {
+    const value = item as string;
+    void selectGenre(value, !value);
+    return;
+  }
+  const entry = item as SideItem;
+  if (kind === 'artist') void selectArtist(entry.label);
+  else if (kind === 'composer' || kind === 'conductor') void selectPerson(kind, entry.label);
+  else if (kind === 'album') void selectAlbum(entry.key, entry.label);
+  else if (entry.id !== undefined) void reveal(entry.id, true, true);
+}
+
+export function sidePlay(kind: SideKind, item: SideItem | string | null) {
+  if (kind === 'genre') {
+    void playGenre(item as string | null);
+    return;
+  }
+  const entry = item as SideItem;
+  if (kind === 'artist') void playFilter({ artist: entry.label }, entry.label);
+  else if (kind === 'composer' || kind === 'conductor') void playFilter({ [kind]: entry.label }, entry.label);
+  else if (kind === 'album') void playFilter({ group: { kind: 'album', key: entry.key } }, entry.label);
+  else
+    void playFilter(entry.album ? { group: { kind: 'album', key: entry.album } } : {}, entry.label, {
+      startId: entry.id ?? null,
+    });
+}
+
+export async function sideAll(kind: SideKind) {
+  if (kind === 'genre') {
+    await selectGenre('');
+    return;
+  }
+  if (kind === 'track') {
+    clearFilters();
+    setView('tracks');
+    return;
+  }
+  clearTimeout(lib.debounce);
+  lib.followRequest++;
+  resetFocus();
+  if (kind === 'artist') lib.artist = '';
+  if (kind === 'composer') lib.composer = '';
+  if (kind === 'conductor') lib.conductor = '';
+  lib.screen = 'library';
+  await load(true, 'all');
+}
+
+export function findGenre() {
+  clearTimeout(lib.genreTimer);
+  lib.genreTimer = setTimeout(() => void genrePage(true), 150);
+}
+
+export function setQuality(value: string) {
+  resetFocus();
+  lib.quality = value;
+  lib.screen = 'library';
+  void load(true, 'quality filter');
+}
+
+export function clearFilters() {
+  resetFocus();
+  lib.missingArtwork = false;
+  lib.quality = '';
+  lib.rootId = null;
+  lib.unknownGenre = false;
+  lib.search = '';
+  lib.genre = '';
+  lib.artist = '';
+  lib.composer = '';
+  lib.conductor = '';
+  lib.yearFrom = '';
+  lib.yearTo = '';
+  lib.minRating = 0;
+  void load(true, 'clear filters');
+}
+
+export function setView(next: View) {
+  lib.followRequest++;
+  lib.screen = 'library';
+  lib.view = next;
+  lib.sort =
+    next === 'tracks' && lib.playlistId !== null
+      ? 'playlist'
+      : next === 'artists'
+        ? 'artist'
+        : next === 'folders'
+          ? 'path'
+          : 'album';
+  void load(true, next);
+}
+
+export function changeSort(next: Sort) {
+  lib.sort = next;
+  if (
+    next === 'added' ||
+    next === 'plays' ||
+    next === 'lastPlayed' ||
+    next === 'quality' ||
+    next === 'bitrate' ||
+    next === 'dr'
+  )
+    lib.descending = true;
+  void load(true, 'sort');
+}
+
+export function changeDirection(reversed: boolean) {
+  lib.descending = reversed;
+  void load(true, 'reverse sort');
+}
