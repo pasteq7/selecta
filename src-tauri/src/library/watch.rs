@@ -271,6 +271,7 @@ fn watchable(path: &Path) -> bool {
 }
 
 /// Opens `path` for change notifications and starts its thread; None if it cannot be opened.
+/// Returns once the first change request is queued, so nothing written after this is missed.
 fn start(root: i64, path: &Path, changes: Arc<Changes>) -> Option<Watch> {
     crate::profile::reject_reparse(path).ok()?;
     let handle = unsafe {
@@ -300,15 +301,19 @@ fn start(root: i64, path: &Path, changes: Arc<Changes>) -> Option<Watch> {
         alive: alive.clone(),
     };
     let opened = path.to_owned();
+    let (armed, queued) = std::sync::mpsc::sync_channel(1);
     // A HANDLE is a raw pointer (not Send); the thread owns this event from here on.
     let event = event as usize;
     std::thread::spawn(move || {
         let event = event as HANDLE;
-        run(root, &opened, &directory, event, &changes, &stop);
+        run(root, &opened, &directory, event, &changes, &stop, armed);
         unsafe { CloseHandle(event) };
         alive.store(false, Ordering::Relaxed);
     });
-    Some(watch)
+    match queued.recv_timeout(Duration::from_secs(2)) {
+        Ok(false) | Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => None,
+        _ => Some(watch),
+    }
 }
 
 fn run(
@@ -318,7 +323,9 @@ fn run(
     event: HANDLE,
     changes: &Changes,
     stop: &AtomicBool,
+    armed: std::sync::mpsc::SyncSender<bool>,
 ) {
+    let mut armed = Some(armed);
     let handle = directory.as_raw_handle();
     // u32 alignment is required for FILE_NOTIFY_INFORMATION records.
     let mut buffer = vec![0u32; BUFFER / 4];
@@ -341,6 +348,9 @@ fn run(
                 None,
             )
         };
+        if let Some(armed) = armed.take() {
+            let _ = armed.send(issued != 0);
+        }
         if issued == 0 {
             return;
         }
