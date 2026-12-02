@@ -1,0 +1,944 @@
+use super::*;
+use std::{
+    fs as disk,
+    io::Write,
+    time::{Duration, Instant},
+};
+fn lib(label: &str) -> Arc<library::Library> {
+    let base = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .parent()
+        .unwrap()
+        .join(".local/tests")
+        .join(format!(
+            "{label}-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+    library::Library::new(&base).unwrap()
+}
+fn wave(path: &Path) {
+    let mut w = hound::WavWriter::create(
+        path,
+        hound::WavSpec {
+            channels: 1,
+            sample_rate: 8000,
+            bits_per_sample: 16,
+            sample_format: hound::SampleFormat::Int,
+        },
+    )
+    .unwrap();
+    for n in 0..8000 {
+        w.write_sample(((n as f64 * 440. * std::f64::consts::TAU / 8000.).sin() * 500.) as i16)
+            .unwrap();
+    }
+    w.finalize().unwrap();
+}
+fn source(lib: &library::Library, label: &str) -> PathBuf {
+    let path = lib.profile.join("generated/incoming").join(label);
+    disk::create_dir_all(path.join("empty/sub")).unwrap();
+    wave(&path.join("音.wav"));
+    disk::write(path.join("cover.txt"), b"all sidecars stay").unwrap();
+    path
+}
+fn options(review: &Review, root: i64, remove: bool) -> ImportOptions {
+    ImportOptions {
+        review_id: review.id,
+        root_id: root,
+        destination: "Ambient".into(),
+        genre_from_destination: false,
+        clean_comments: false,
+        remove_sources: remove,
+    }
+}
+#[test]
+fn contextual_run_preserves_configured_working_root() {
+    let lib = lib("context-working-root");
+    let destination = lib.profile.join("generated/Destination");
+    let working = lib.profile.join("generated/Working");
+    disk::create_dir_all(destination.join("Ambient")).unwrap();
+    disk::create_dir_all(&working).unwrap();
+    let destination_id = lib.add_root(&destination).unwrap().id;
+    let working_id = lib.add_root(&working).unwrap().id;
+    let service = Service::new(lib).unwrap();
+    // Hold the worker behind a review barrier. This test inspects its queued
+    // contract and never executes the test binary used as a valid .exe fixture.
+    service.data().unwrap().chain = Some(1);
+    let executable = service
+        .choice(std::env::current_exe().unwrap(), "executable")
+        .unwrap()
+        .0;
+    let program = service
+        .save_program(ProgramDraft {
+            id: None,
+            label: "Working root contract".into(),
+            executable_choice: Some(executable),
+            arguments: vec!["{url}".into()],
+            directory_choice: None,
+            selected_root: true,
+            root_id: Some(working_id),
+            auto_open: true,
+        })
+        .unwrap();
+    let target = service
+        .validate_destination(destination_id, "Ambient")
+        .unwrap();
+    let origin = RunOrigin {
+        record_id: "generated".into(),
+        release: "Generated release".into(),
+        artist: "Generated artist".into(),
+        scope_label: "Ambient".into(),
+        provider_label: "Confirmed fixture".into(),
+        destination: target,
+    };
+    let run = service
+        .enqueue_context_run(
+            program.id,
+            "https://example.invalid/album".into(),
+            Some(destination_id),
+            Some(origin),
+        )
+        .unwrap();
+    {
+        let data = service.data().unwrap();
+        let Task::Run { cwd, .. } = data.queue.front().unwrap() else {
+            panic!("Expected queued program")
+        };
+        assert_eq!(fs::key(cwd), fs::key(&working.canonicalize().unwrap()));
+        assert_eq!(
+            data.jobs
+                .iter()
+                .find(|j| j.id == run)
+                .unwrap()
+                .origin
+                .as_ref()
+                .unwrap()
+                .destination
+                .root_id,
+            destination_id
+        );
+    }
+    service.shutdown();
+}
+#[test]
+fn import_reliability_direct_program_output_and_recoverable_removal() {
+    let lib = lib("import-reliability");
+    let root = lib.profile.join("generated/Library");
+    disk::create_dir_all(root.join("Ambient")).unwrap();
+    let root_id = lib.add_root(&root).unwrap().id;
+    let service = Service::new(lib.clone()).unwrap();
+    let incoming = lib.profile.join("program-output/42/Program output 42");
+    disk::create_dir_all(incoming.join("Actual album")).unwrap();
+    wave(&incoming.join("Actual album/song.wav"));
+    disk::write(incoming.join("sidecar.txt"), b"preserved").unwrap();
+    let review = service.sources(vec![incoming.clone()], Some(42)).unwrap();
+    let job = wait(
+        &service,
+        service.import(options(&review, root_id, false)).unwrap(),
+    );
+    assert_eq!(job.state, "complete", "{:?}", job.error);
+    assert!(root.join("Ambient/Actual album/song.wav").is_file());
+    assert!(root.join("Ambient/sidecar.txt").is_file());
+    assert!(!root.join("Ambient/Program output 42").exists());
+    assert_eq!(
+        library::query::browse(&lib, Default::default())
+            .unwrap()
+            .matching_tracks,
+        1
+    );
+    let second_source = lib.profile.join("program-output/84/Program output 84");
+    disk::create_dir_all(second_source.join("Next album")).unwrap();
+    wave(&second_source.join("Next album/next.wav"));
+    let second_review = service.sources(vec![second_source], Some(84)).unwrap();
+    let second_job = wait(
+        &service,
+        service
+            .import(options(&second_review, root_id, false))
+            .unwrap(),
+    );
+    assert_eq!(
+        second_job.state, "complete",
+        "Independent program imports must not collide on generated manifests: {:?}",
+        second_job.error
+    );
+    let song = root.join("Ambient/Actual album/song.wav");
+    let original = disk::read(&song).unwrap();
+    disk::write(&song, b"changed after import").unwrap();
+    assert!(service
+        .remove_imported(job.id)
+        .unwrap_err()
+        .contains("changed"));
+    assert!(song.exists());
+    disk::write(&song, &original).unwrap();
+    service.remove_imported(job.id).unwrap();
+    assert!(!song.exists());
+    assert_eq!(
+        library::query::browse(&lib, Default::default())
+            .unwrap()
+            .matching_tracks,
+        1
+    );
+    let removed = service
+        .overview()
+        .unwrap()
+        .jobs
+        .into_iter()
+        .find(|j| j.id == job.id)
+        .unwrap();
+    assert_eq!(removed.state, "removed");
+    assert!(removed
+        .publication_stage
+        .unwrap()
+        .read_dir()
+        .unwrap()
+        .next()
+        .is_some());
+    gone(&lib.profile.join("program-output/42"));
+    service.shutdown();
+}
+fn gone(path: &Path) {
+    let until = Instant::now() + Duration::from_secs(10);
+    while path.exists() && Instant::now() < until {
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    assert!(!path.exists(), "published program output should be freed");
+}
+fn wait(s: &Service, id: u64) -> Job {
+    let until = Instant::now() + Duration::from_secs(45);
+    loop {
+        let job = s
+            .overview()
+            .unwrap()
+            .jobs
+            .into_iter()
+            .find(|j| j.id == id)
+            .unwrap();
+        if !["queued", "running", "importing"].contains(&job.state.as_str()) {
+            return job;
+        }
+        assert!(Instant::now() < until, "timed out: {}", job.phase);
+        std::thread::sleep(Duration::from_millis(30));
+    }
+}
+#[test]
+fn imports_merge_into_existing_artist_folders_without_overwriting() {
+    let lib = lib("artist-merge");
+    let root = lib.profile.join("generated/Library");
+    let old = root.join("Ambient/Artist/Old album/old.wav");
+    disk::create_dir_all(old.parent().unwrap()).unwrap();
+    wave(&old);
+    let before = fs::hash(&old).unwrap();
+    let root_id = lib.add_root(&root).unwrap().id;
+    let service = Service::new(lib.clone()).unwrap();
+    // Program output already shaped Artist/Album.
+    let output = lib.profile.join("program-output/7/Program output 7");
+    disk::create_dir_all(output.join("Artist/New album")).unwrap();
+    wave(&output.join("Artist/New album/new.wav"));
+    let review = service.sources(vec![output], Some(7)).unwrap();
+    let job = wait(
+        &service,
+        service.import(options(&review, root_id, false)).unwrap(),
+    );
+    assert_eq!(job.state, "complete", "{:?}", job.error);
+    assert!(root.join("Ambient/Artist/New album/new.wav").is_file());
+    assert_eq!(fs::hash(&old).unwrap(), before);
+    // A chosen artist folder merges the same way.
+    let folder = lib.profile.join("generated/incoming/Artist");
+    disk::create_dir_all(folder.join("Third album")).unwrap();
+    wave(&folder.join("Third album/third.wav"));
+    let review = service.sources(vec![folder.clone()], None).unwrap();
+    let job = wait(
+        &service,
+        service.import(options(&review, root_id, false)).unwrap(),
+    );
+    assert_eq!(job.state, "complete", "{:?}", job.error);
+    assert!(root.join("Ambient/Artist/Third album/third.wav").is_file());
+    // The same album again is refused without touching anything.
+    let review = service.sources(vec![folder], None).unwrap();
+    assert!(service
+        .import(options(&review, root_id, false))
+        .unwrap_err()
+        .contains("Album already in your library: Artist/Third album"));
+    assert_eq!(fs::hash(&old).unwrap(), before);
+    service.shutdown();
+}
+#[test]
+fn import_refresh_is_scoped_and_clearing_preserves_output() {
+    let lib = lib("scoped-import");
+    let root = lib.profile.join("generated/Library");
+    disk::create_dir_all(root.join("Ambient")).unwrap();
+    let existing = root.join("Existing/old.wav");
+    library::fixtures::create_wav(&existing, 0.2).unwrap();
+    let root_id = lib.add_root(&root).unwrap().id;
+    lib.scan(None).unwrap();
+    let indexed = library::query::browse(&lib, Default::default())
+        .unwrap()
+        .tracks[0]
+        .id;
+    // An unrelated new file must not be visited by the import refresh.
+    let unrelated = root.join("Unrelated/new.wav");
+    library::fixtures::create_wav(&unrelated, 0.2).unwrap();
+    let service = Service::new(lib.clone()).unwrap();
+    let source = source(&lib, "New compilation");
+    let review = service.sources(vec![source.clone()], None).unwrap();
+    let job = wait(
+        &service,
+        service.import(options(&review, root_id, false)).unwrap(),
+    );
+    assert_eq!(job.state, "complete", "{:?}", job.error);
+    let page = library::query::browse(&lib, Default::default()).unwrap();
+    assert_eq!(
+        page.matching_tracks, 2,
+        "Only the published import was added"
+    );
+    assert!(page.tracks.iter().any(|t| t.id == indexed));
+    let raw: String = lib
+        .connect()
+        .unwrap()
+        .query_row(
+            "SELECT json FROM import_jobs WHERE id=?",
+            [job.id as i64],
+            |r| r.get(0),
+        )
+        .unwrap();
+    let mut stale: ImportRecord = serde_json::from_str(&raw).unwrap();
+    assert_eq!(service.clear_finished().unwrap(), 1);
+    service.journal(&mut stale).unwrap();
+    assert_eq!(
+        lib.connect()
+            .unwrap()
+            .query_row("SELECT count(*) FROM import_jobs", [], |r| r
+                .get::<_, i64>(0))
+            .unwrap(),
+        0,
+        "Late checkpoints must not resurrect cleared history"
+    );
+    assert!(service.overview().unwrap().jobs.is_empty());
+    assert!(source.join("音.wav").exists());
+    assert!(root.join("Ambient/New compilation/音.wav").exists());
+    assert!(
+        !job.stage.unwrap().exists(),
+        "A clean, verified import frees its recovery copies"
+    );
+    assert!(unrelated.exists());
+    service.shutdown();
+}
+#[test]
+fn m5_import_waits_for_active_scan_before_completing() {
+    let lib = lib("m5-coordinated-import");
+    let service = Service::new(lib.clone()).unwrap();
+    let dest = lib.profile.join("generated/music");
+    disk::create_dir_all(dest.join("Ambient")).unwrap();
+    let root = lib.add_root(&dest).unwrap().id;
+    let source = source(&lib, "Coordinated Album");
+    let review = service.sources(vec![source], None).unwrap();
+    lib.busy.store(true, Ordering::SeqCst);
+    let id = service.import(options(&review, root, false)).unwrap();
+    let until = Instant::now() + Duration::from_secs(15);
+    loop {
+        let jobs = service.overview().unwrap().jobs;
+        let job = jobs.iter().find(|j| j.id == id).unwrap();
+        if job.phase.contains("waiting for the active scan") {
+            assert_eq!(job.state, "running");
+            assert_eq!(lib.roots().unwrap()[0].tracks, 0);
+            break;
+        }
+        assert!(Instant::now() < until, "{} {:?}", job.phase, job.warnings);
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    lib.busy.store(false, Ordering::SeqCst);
+    let completed = wait(&service, id);
+    assert_eq!(completed.state, "complete", "{:?}", completed.warnings);
+    assert_eq!(lib.roots().unwrap()[0].tracks, 1);
+    service.shutdown();
+}
+#[test]
+fn m3_folder_zip_no_overwrite_cleanup_fallback_and_recovery() {
+    let lib = lib("m3-import");
+    let service = Service::new(lib.clone()).unwrap();
+    let dest = lib.profile.join("generated/music");
+    disk::create_dir_all(dest.join("Ambient/nested")).unwrap();
+    let root = lib.add_root(&dest).unwrap().id;
+    let dirs = service.destinations(root, "".into(), 0).unwrap();
+    assert!(
+        dirs.iter().any(|d| d.key.is_empty()) && dirs.iter().any(|d| d.key == "Ambient/nested")
+    );
+    disk::create_dir(dest.join("Added")).unwrap();
+    assert!(service
+        .destinations(root, "Added".into(), 0)
+        .unwrap()
+        .iter()
+        .any(|d| d.key == "Added"));
+    let path = source(&lib, "Album 東京");
+    let before = fs::inventory(&path, &AtomicBool::new(false)).unwrap();
+    let review = service.sources(vec![path.clone()], None).unwrap();
+    let id = service.import(options(&review, root, true)).unwrap();
+    let job = wait(&service, id);
+    assert_eq!(job.state, "complete", "{:?}", job.error);
+    assert_eq!(
+        job.progress, job.total,
+        "completed import progress must reach its total"
+    );
+    assert!(!path.exists());
+    assert!(dest.join("Ambient/Album 東京/empty/sub").is_dir());
+    assert_eq!(
+        disk::read(dest.join("Ambient/Album 東京/cover.txt")).unwrap(),
+        b"all sidecars stay"
+    );
+    assert!(
+        !job.stage.unwrap().exists(),
+        "Recovery copies are freed once publication and source removal both verified"
+    );
+    assert_eq!(
+        fs::hash(&dest.join("Ambient/Album 東京/音.wav")).unwrap(),
+        before
+            .iter()
+            .find(|e| e.relative == "音.wav")
+            .unwrap()
+            .sha256
+    );
+    let path = source(&lib, "Album 東京");
+    let review = service.sources(vec![path.clone()], None).unwrap();
+    assert!(service.import(options(&review, root, true)).is_err());
+    assert!(path.exists());
+    service.dismiss(review.id).unwrap();
+    let zip = lib.profile.join("generated/Archive.zip");
+    let mut writer = zip::ZipWriter::new(disk::File::create(&zip).unwrap());
+    writer
+        .start_file("album/音.wav", zip::write::SimpleFileOptions::default())
+        .unwrap();
+    writer
+        .write_all(&disk::read(path.join("音.wav")).unwrap())
+        .unwrap();
+    writer
+        .start_file("album/notes.txt", zip::write::SimpleFileOptions::default())
+        .unwrap();
+    writer.write_all(b"zip sidecar").unwrap();
+    writer
+        .add_directory("empty/", zip::write::SimpleFileOptions::default())
+        .unwrap();
+    writer.finish().unwrap();
+    let zip_hash = fs::hash(&zip).unwrap();
+    let review = service.sources(vec![zip.clone()], None).unwrap();
+    let job = wait(
+        &service,
+        service.import(options(&review, root, true)).unwrap(),
+    );
+    assert_eq!(job.state, "complete", "{:?}", job.error);
+    assert_eq!(fs::hash(&zip).unwrap(), zip_hash);
+    assert!(dest.join("Ambient/Archive/empty").is_dir());
+    assert!(dest.join("Ambient/Archive/album/notes.txt").exists());
+    let bad = source(&lib, "Fallback");
+    disk::write(bad.join("broken.ape"), b"invalid unsupported metadata").unwrap();
+    let hash = fs::hash(&bad.join("broken.ape")).unwrap();
+    let review = service.sources(vec![bad.clone()], None).unwrap();
+    let mut opt = options(&review, root, false);
+    opt.genre_from_destination = true;
+    opt.clean_comments = true;
+    let job = wait(&service, service.import(opt).unwrap());
+    assert_eq!(job.state, "complete", "{:?}", job.error);
+    assert!(!job.warnings.is_empty());
+    assert_eq!(
+        fs::hash(&dest.join("Ambient/Fallback/broken.ape")).unwrap(),
+        hash
+    );
+    assert!(bad.exists());
+    let parsed = lofty::read_from_path(dest.join("Ambient/Fallback/音.wav")).unwrap();
+    use lofty::{file::TaggedFileExt, tag::Accessor};
+    assert!(parsed
+        .tags()
+        .iter()
+        .any(|t| t.genre().is_some_and(|g| g == "Ambient")));
+    let inside = service
+        .sources(vec![dest.join("Ambient/Archive")], None)
+        .unwrap();
+    assert!(service.import(options(&inside, root, false)).is_err());
+    service.dismiss(inside.id).unwrap();
+    let staged = source(&lib, "Interrupted");
+    let review = Review {
+        id: 1,
+        sources: vec![Source {
+            path: staged,
+            label: "Interrupted".into(),
+            zip: false,
+        }],
+        from_run: None,
+    };
+    let rec = ImportRecord {
+        job: Job {
+            id: 999,
+            kind: "import".into(),
+            state: "running".into(),
+            stage: Some(lib.profile.join("retained-stage")),
+            ..Default::default()
+        },
+        options: options(&review, root, false),
+        review,
+    };
+    lib.connect()
+        .unwrap()
+        .execute(
+            "INSERT INTO import_jobs VALUES(999,?)",
+            [serde_json::to_string(&rec).unwrap()],
+        )
+        .unwrap();
+    let resumed = Service::new(lib).unwrap();
+    assert_eq!(
+        resumed
+            .overview()
+            .unwrap()
+            .jobs
+            .iter()
+            .find(|j| j.id == 999)
+            .unwrap()
+            .state,
+        "interrupted"
+    );
+    resumed.shutdown();
+    service.shutdown();
+}
+#[test]
+fn m3_archive_path_junction_and_payload_boundaries() {
+    for name in ["COM¹.txt", "LPT2", "trailing.", "trailing "] {
+        assert!(fs::component(name).is_err());
+    }
+    let lib = lib("m3-unsafe");
+    let service = Service::new(lib.clone()).unwrap();
+    let dest = lib.profile.join("generated/music");
+    disk::create_dir_all(dest.join("Ambient")).unwrap();
+    let root = lib.add_root(&dest).unwrap().id;
+    for (i, names) in [
+        ["../escape.wav", "safe.wav"],
+        ["a.wav:stream", "safe.wav"],
+        ["CON.wav", "safe.wav"],
+        ["a.wav", "A.wav"],
+        ["a/x.wav", "A/y.wav"],
+        ["bad./x.wav", "safe.wav"],
+    ]
+    .iter()
+    .enumerate()
+    {
+        let p = lib.profile.join(format!("generated/bad{i}.zip"));
+        let mut w = zip::ZipWriter::new(disk::File::create(&p).unwrap());
+        for n in names {
+            w.start_file(*n, zip::write::SimpleFileOptions::default())
+                .unwrap();
+            w.write_all(b"not music").unwrap();
+        }
+        w.finish().unwrap();
+        let review = service.sources(vec![p.clone()], None).unwrap();
+        let job = wait(
+            &service,
+            service.import(options(&review, root, true)).unwrap(),
+        );
+        assert_eq!(job.state, "failed", "unsafe ZIP accepted: {names:?}");
+        assert!(p.exists());
+        assert!(job.published.is_empty());
+        assert!(!lib.profile.join("escape.wav").exists());
+    }
+    let p = lib.profile.join("generated/link.zip");
+    let mut w = zip::ZipWriter::new(disk::File::create(&p).unwrap());
+    w.add_symlink(
+        "escape",
+        "../../outside",
+        zip::write::SimpleFileOptions::default(),
+    )
+    .unwrap();
+    w.finish().unwrap();
+    let review = service.sources(vec![p], None).unwrap();
+    assert_eq!(
+        wait(
+            &service,
+            service.import(options(&review, root, false)).unwrap()
+        )
+        .state,
+        "failed"
+    );
+    let p = source(&lib, "Junction");
+    let outside = lib.profile.join("generated/outside");
+    disk::create_dir(&outside).unwrap();
+    junction::create(&outside, p.join("escape")).unwrap();
+    let review = service.sources(vec![p], None).unwrap();
+    assert_eq!(
+        wait(
+            &service,
+            service.import(options(&review, root, false)).unwrap()
+        )
+        .state,
+        "failed"
+    );
+    assert!(serde_json::from_value::<api::Action>(
+        serde_json::json!({"kind":"import","path":"C:/arbitrary","options":{}})
+    )
+    .is_err());
+    assert!(serde_json::from_value::<api::Action>(serde_json::json!({"kind":"run","programId":1,"url":"https://example.invalid/","rootId":null})).is_ok());
+    service.shutdown();
+}
+#[test]
+fn m3_atomic_publish_source_changes_and_staged_hardlinks() {
+    let lib = lib("m3-publish");
+    let base = lib.profile.join("generated");
+    disk::create_dir_all(&base).unwrap();
+    let stage = base.join("stage");
+    let target = base.join("existing");
+    disk::create_dir(&stage).unwrap();
+    disk::create_dir(&target).unwrap();
+    disk::write(stage.join("new.txt"), b"new").unwrap();
+    disk::write(target.join("old.txt"), b"old").unwrap();
+    assert!(fs::publish(&stage, &target).is_err());
+    assert!(stage.join("new.txt").exists());
+    assert_eq!(disk::read(target.join("old.txt")).unwrap(), b"old");
+    let incoming = source(&lib, "Changed");
+    let before = fs::inventory(&incoming, &AtomicBool::new(false)).unwrap();
+    disk::write(incoming.join("new sidecar.txt"), b"arrived after staging").unwrap();
+    assert!(fs::cleanup(&incoming, &before, &AtomicBool::new(false)).is_err());
+    assert!(incoming.join("音.wav").exists());
+    let outside = base.join("outside.wav");
+    wave(&outside);
+    disk::hard_link(&outside, stage.join("linked.wav")).unwrap();
+    let entries = fs::inventory(&stage, &AtomicBool::new(false)).unwrap();
+    let entry = entries.iter().find(|e| e.relative == "linked.wav").unwrap();
+    let before = fs::hash(&outside).unwrap();
+    assert!(fs::writable_stage(&stage.join("linked.wav"), &entry.identity).is_err());
+    assert_eq!(fs::hash(&outside).unwrap(), before);
+    let cancelled = AtomicBool::new(true);
+    assert!(fs::inventory(&stage, &cancelled).is_err());
+}
+#[test]
+fn m3_url_arguments_and_terminal_filter() {
+    let mut filter = programs::Clean::default();
+    assert_eq!(filter.text(b"a\x1b[3"), "a");
+    assert_eq!(filter.text(b"2mgreen\x1b[0m\x1b]title"), "green");
+    assert_eq!(filter.text(b"hidden\x07\nend"), "\nend");
+    for url in [
+        "file:///C:/x",
+        "javascript:alert(1)",
+        "https://user:pass@example.com/",
+        "https://example.com/%0aarg",
+        "https://example.com/\narg",
+        "--help",
+    ] {
+        assert!(programs::url(url).is_err());
+    }
+    let url = "https://example.invalid/item?a=1&b=$literal";
+    assert!(programs::url(url).is_ok());
+    let args = programs::arguments(
+        &[
+            "C:\\A B\\file".into(),
+            "--url={url}".into(),
+            "{amazonUrl}".into(),
+        ],
+        url,
+    );
+    assert_eq!(args, vec!["C:\\A B\\file", &format!("--url={url}"), url]);
+    assert_eq!(programs::arguments(&["arg".into()], url), vec![url, "arg"]);
+}
+#[test]
+fn m3_comment_option_audio_samples_and_mixed_program_zips() {
+    use lofty::{
+        file::{AudioFile, TaggedFileExt},
+        tag::{Accessor, ItemKey},
+    };
+    let lib = lib("m3-tags-output");
+    let service = Service::new(lib.clone()).unwrap();
+    let root = lib.profile.join("generated/music");
+    disk::create_dir_all(root.join("Ambient")).unwrap();
+    let root_id = lib.add_root(&root).unwrap().id;
+    let original = source(&lib, "Comments");
+    let audio = original.join("音.wav");
+    let mut parsed = lofty::read_from_path(&audio).unwrap();
+    if parsed.tags().is_empty() {
+        parsed.insert_tag(lofty::tag::Tag::new(parsed.primary_tag_type()));
+    }
+    let tag = parsed.primary_tag_mut().unwrap();
+    tag.set_genre("Original genre".into());
+    tag.insert_text(ItemKey::Comment, "Generated comment".into());
+    parsed
+        .save_to_path(&audio, lofty::config::WriteOptions::default())
+        .unwrap();
+    let before = fs::hash(&audio).unwrap();
+    let samples = hound::WavReader::open(&audio)
+        .unwrap()
+        .into_samples::<i16>()
+        .map(|s| s.unwrap())
+        .collect::<Vec<_>>();
+    let review = service.sources(vec![original.clone()], None).unwrap();
+    let mut opt = options(&review, root_id, false);
+    opt.clean_comments = true;
+    let job = wait(&service, service.import(opt).unwrap());
+    assert_eq!(job.state, "complete", "{:?}", job.error);
+    let imported = root.join("Ambient/Comments/音.wav");
+    let after = lofty::read_from_path(&imported).unwrap();
+    assert!(after
+        .tags()
+        .iter()
+        .any(|t| t.genre().is_some_and(|g| g == "Original genre")));
+    assert!(after
+        .tags()
+        .iter()
+        .all(|t| t.get_string(ItemKey::Comment).is_none()));
+    assert_eq!(
+        hound::WavReader::open(&imported)
+            .unwrap()
+            .into_samples::<i16>()
+            .map(|s| s.unwrap())
+            .collect::<Vec<_>>(),
+        samples
+    );
+    assert_eq!(fs::hash(&audio).unwrap(), before);
+    let output = lib.profile.join("program-output/42/Output");
+    disk::create_dir_all(&output).unwrap();
+    disk::copy(&audio, output.join("Loose.wav")).unwrap();
+    disk::write(output.join("notes.txt"), b"new sidecar").unwrap();
+    let archive = output.join("Archive.zip");
+    let mut zip = zip::ZipWriter::new(disk::File::create(&archive).unwrap());
+    zip.start_file("inside.wav", zip::write::SimpleFileOptions::default())
+        .unwrap();
+    zip.write_all(&disk::read(&audio).unwrap()).unwrap();
+    zip.finish().unwrap();
+    let review = service.sources(vec![output.clone()], Some(42)).unwrap();
+    let job = wait(
+        &service,
+        service.import(options(&review, root_id, true)).unwrap(),
+    );
+    assert_eq!(job.state, "complete", "{:?}", job.error);
+    gone(&lib.profile.join("program-output/42"));
+    assert!(root.join("Ambient/Output/Archive/inside.wav").exists());
+    assert!(root.join("Ambient/Output/Archive.zip").exists());
+    assert!(root.join("Ambient/Output/notes.txt").exists());
+    service.shutdown();
+}
+#[test]
+#[ignore = "Explicit Windows helper process/tree and handoff check; run scripts/setup-m3-helper.ps1 first"]
+fn m3_native_program_fifo_output_stop() {
+    let lib = lib("m3-process");
+    let service = Service::new(lib.clone()).unwrap();
+    let helper = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .parent()
+        .unwrap()
+        .join(".local/selecta-m3-helper.exe");
+    assert!(helper.is_file(), "Build the generated helper first");
+    let cwd = lib.profile.join("generated/Working 東京");
+    disk::create_dir_all(&cwd).unwrap();
+    wave(&cwd.join("seed.wav"));
+    wave(&cwd.join("old-move.wav"));
+    disk::write(cwd.join("existing.txt"), b"original").unwrap();
+    let (exe, _) = service.choice(helper.clone(), "executable").unwrap();
+    let (dir, _) = service.choice(cwd.clone(), "directory").unwrap();
+    let make = |mode: &str, auto| ProgramDraft {
+        id: None,
+        label: format!("Generated {mode}"),
+        executable_choice: Some(exe),
+        arguments: vec![
+            mode.into(),
+            "{url}".into(),
+            "{amazonUrl}".into(),
+            "C:\\A B\\\"literal\"".into(),
+        ],
+        directory_choice: Some(dir),
+        selected_root: false,
+        root_id: None,
+        auto_open: auto,
+    };
+    let program = service.save_program(make("success", true)).unwrap();
+    let fail = service.save_program(make("fail", false)).unwrap();
+    let address = "https://example.invalid/record?a=1&literal=$value";
+    let dest = lib.profile.join("generated/Music");
+    disk::create_dir_all(dest.join("Ambient")).unwrap();
+    let root = lib.add_root(&dest).unwrap().id;
+    let first = service
+        .enqueue_run(program.id, address.into(), None)
+        .unwrap();
+    let second = service.enqueue_run(fail.id, address.into(), None).unwrap();
+    let first_job = wait(&service, first);
+    assert!(service.remove(first).is_err());
+    assert!(service.remove(second).is_err());
+    assert_eq!(first_job.state, "awaitingReview", "{:?}", first_job.error);
+    assert_eq!(
+        service
+            .overview()
+            .unwrap()
+            .jobs
+            .iter()
+            .find(|j| j.id == second)
+            .unwrap()
+            .state,
+        "queued"
+    );
+    let until = Instant::now() + Duration::from_secs(2);
+    let review = loop {
+        if let Some(r) = service.overview().unwrap().review {
+            break r;
+        }
+        assert!(Instant::now() < until);
+        std::thread::sleep(Duration::from_millis(20));
+    };
+    assert_eq!(review.from_run, Some(first));
+    let scratch = &review.sources[0].path;
+    assert!(scratch.join("New Album/track.wav").exists());
+    assert!(scratch.join("New Album/empty").is_dir());
+    assert!(!scratch.join("existing.txt").exists());
+    assert!(!scratch.join("seed.wav").exists());
+    assert!(!scratch.join("renamed-existing.wav").exists());
+    let received = disk::read_to_string(cwd.join("received-args.txt")).unwrap();
+    assert!(received.contains(address) && received.contains("C:\\A B\\\"literal\""));
+    let log = service.log(first).unwrap();
+    assert!(
+        log.len() <= 32768
+            && !log.contains('\u{1b}')
+            && !log.contains("hidden-title")
+            && log.contains("END")
+    );
+    assert!(
+        !dest.join("Ambient/New Album").exists(),
+        "auto-open must never auto-import"
+    );
+    let imported = service.import(options(&review, root, true)).unwrap();
+    assert_eq!(wait(&service, imported).state, "complete");
+    assert!(cwd.join("New Album/track.wav").exists());
+    assert!(dest.join("Ambient/New Album/cover.txt").exists());
+    assert!(!dest
+        .join(format!("Ambient/Program output {first}"))
+        .exists());
+    let failed = wait(&service, second);
+    assert_eq!(failed.state, "failed");
+    assert_eq!(failed.exit_code, Some(7));
+    assert!(disk::metadata(cwd.join("failed-output.txt")).is_ok());
+    service.remove(second).unwrap();
+    assert!(cwd.join("failed-output.txt").exists());
+    assert!(service.overview().unwrap().chain.is_none());
+    let slow_dir = lib.profile.join("generated/Slow");
+    disk::create_dir(&slow_dir).unwrap();
+    wave(&slow_dir.join("seed.wav"));
+    let (slow_choice, _) = service.choice(slow_dir.clone(), "directory").unwrap();
+    let mut draft = make("slow", false);
+    draft.directory_choice = Some(slow_choice);
+    let slow = service.save_program(draft).unwrap();
+    let slow_id = service.enqueue_run(slow.id, address.into(), None).unwrap();
+    let until = Instant::now() + Duration::from_secs(5);
+    while !slow_dir.join("child-pid.txt").exists() {
+        assert!(Instant::now() < until, "helper child never started");
+        std::thread::sleep(Duration::from_millis(30));
+    }
+    let child_id = disk::read_to_string(slow_dir.join("child-pid.txt"))
+        .unwrap()
+        .parse::<u32>()
+        .unwrap();
+    service.cancel(slow_id).unwrap();
+    assert_eq!(wait(&service, slow_id).state, "cancelled");
+    std::thread::sleep(Duration::from_millis(150));
+    let stamp = disk::metadata(slow_dir.join("heartbeat.txt"))
+        .ok()
+        .and_then(|m| m.modified().ok());
+    std::thread::sleep(Duration::from_millis(250));
+    assert_eq!(
+        stamp,
+        disk::metadata(slow_dir.join("heartbeat.txt"))
+            .ok()
+            .and_then(|m| m.modified().ok()),
+        "Stop left child running"
+    );
+    use windows_sys::Win32::{Foundation::*, System::Threading::*};
+    let child = unsafe {
+        OpenProcess(
+            PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_SYNCHRONIZE,
+            0,
+            child_id,
+        )
+    };
+    if !child.is_null() {
+        assert_eq!(unsafe { WaitForSingleObject(child, 1000) }, WAIT_OBJECT_0);
+        unsafe {
+            CloseHandle(child);
+        }
+    }
+    let second_root = lib.profile.join("generated/Second root");
+    disk::create_dir(&second_root).unwrap();
+    lib.add_root(&second_root).unwrap();
+    let mut root_draft = make("success", false);
+    root_draft.selected_root = true;
+    root_draft.root_id = None;
+    let root_program = service.save_program(root_draft).unwrap();
+    assert!(service
+        .enqueue_run(root_program.id, address.into(), None)
+        .is_err());
+    service.shutdown();
+    let restored = Service::new(lib.clone()).unwrap();
+    assert_eq!(restored.overview().unwrap().programs.len(), 4);
+    assert!(restored
+        .overview()
+        .unwrap()
+        .jobs
+        .iter()
+        .any(|j| j.id == imported && j.state == "complete"));
+    assert!(restored
+        .overview()
+        .unwrap()
+        .jobs
+        .iter()
+        .all(|j| j.kind == "import"));
+    restored.shutdown();
+    let report = serde_json::json!({"milestone":"M3","passed":true,"profile":library::display_path(&lib.profile),"directArgumentRoundTrip":true,"fifoAndReviewBarrier":true,"newOutputOnlyIncludingSidecarsAndEmptyDirs":true,"modifiedAndRenamedExistingExcluded":true,"boundedSanitizedLiveOutput":true,"autoOpenDidNotImport":true,"explicitHandoffImported":true,"failedExit7RetainedOutputNoHandoff":true,"stopKilledChildTree":child_id,"rootAmbiguityRejected":true,"configAndImportJournalRestart":true,"programHistorySessionOnly":true});
+    disk::write(
+        lib.profile.join("m3-process-report.json"),
+        serde_json::to_vec_pretty(&report).unwrap(),
+    )
+    .unwrap();
+    println!(
+        "M3_REPORT={}",
+        lib.profile.join("m3-process-report.json").display()
+    );
+}
+#[test]
+fn failed_program_run_retries_in_place_with_first_baseline() {
+    let lib = lib("program-retry");
+    let service = Service::new(lib.clone()).unwrap();
+    let cwd = lib.profile.join("generated/Retry work");
+    disk::create_dir_all(&cwd).unwrap();
+    let windir = std::env::var_os("SystemRoot").unwrap();
+    let exe = PathBuf::from(windir).join("System32/where.exe");
+    let (exe, _) = service.choice(exe, "executable").unwrap();
+    let (dir, _) = service.choice(cwd.clone(), "directory").unwrap();
+    let program = service
+        .save_program(ProgramDraft {
+            id: None,
+            label: "Generated failing".into(),
+            executable_choice: Some(exe),
+            arguments: vec!["{url}".into()],
+            directory_choice: Some(dir),
+            selected_root: false,
+            root_id: None,
+            auto_open: false,
+        })
+        .unwrap();
+    let id = service
+        .enqueue_run(program.id, "https://example.invalid/a".into(), None)
+        .unwrap();
+    let job = wait(&service, id);
+    assert_eq!(job.state, "failed", "{:?}", job.error);
+    assert!(job.retryable);
+    let baseline = service.data().unwrap().retries[&id].baseline.clone();
+    // A file left by the stopped attempt must not join the baseline on retry.
+    wave(&cwd.join("partial.wav"));
+    service.retry_run(id).unwrap();
+    assert!(
+        service.retry_run(id).is_err(),
+        "queued runs cannot retry twice"
+    );
+    let job = wait(&service, id);
+    assert_eq!(job.state, "awaitingReview", "{:?}", job.error);
+    assert!(!job.retryable && job.exit_code.is_some_and(|c| c != 0));
+    assert!(!service.data().unwrap().retries.contains_key(&id));
+    assert!(baseline.is_empty());
+    assert!(service.log(id).unwrap().contains("--- Retry 1 ---"));
+    assert!(lib
+        .profile
+        .join(format!(
+            "program-output/{id}-retry1/Program output/partial.wav"
+        ))
+        .exists());
+    assert_eq!(service.overview().unwrap().jobs.len(), 1);
+    service.shutdown();
+}

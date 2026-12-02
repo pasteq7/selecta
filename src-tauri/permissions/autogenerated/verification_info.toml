@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-verification-info"
+description = "Enables the verification_info command without any pre-configured scope."
+commands.allow = ["verification_info"]
+
+[[permission]]
+identifier = "deny-verification-info"
+description = "Denies the verification_info command without any pre-configured scope."
+commands.deny = ["verification_info"]

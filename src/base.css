@@ -1,0 +1,305 @@
+/* Global element resets shared by every screen. Imported after themes.css. */
+* {
+  box-sizing: border-box;
+}
+body {
+  margin: 0;
+  background: var(--panel);
+  color: var(--ink);
+  font:
+    14px 'Segoe UI',
+    sans-serif;
+  overflow: hidden;
+}
+button,
+input,
+select {
+  font: inherit;
+}
+button {
+  cursor: pointer;
+  border-radius: 6px;
+  transition: background 0.12s;
+}
+button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+button:hover:enabled {
+  filter: brightness(1.12);
+}
+button:focus-visible,
+input:focus-visible,
+select:focus-visible,
+summary:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}
+input,
+select {
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  background: var(--panel);
+  color: var(--ink);
+  padding: 8px;
+  min-width: 0;
+}
+input::placeholder {
+  color: var(--muted);
+}
+button {
+  border: 0;
+  padding: 9px 13px;
+  background: var(--panel);
+  color: var(--ink);
+}
+input[type='checkbox'] {
+  accent-color: var(--accent);
+}
+/* One switch look for every instant on/off setting (checkboxes stay for picking items and form options). */
+input[role='switch'] {
+  appearance: none;
+  flex: none;
+  width: 36px;
+  height: 20px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background: var(--line);
+  position: relative;
+  cursor: pointer;
+  transition: background 0.18s;
+}
+input[role='switch']::after {
+  content: '';
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: var(--ink);
+  transition: transform 0.18s;
+}
+input[role='switch']:checked {
+  background: var(--accent);
+}
+input[role='switch']:checked::after {
+  transform: translateX(16px);
+  background: var(--on-accent, #fff);
+}
+input[role='switch']:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+input[role='switch']:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+@media (prefers-reduced-motion: reduce) {
+  input[role='switch'],
+  input[role='switch']::after {
+    transition: none;
+  }
+}
+.primary {
+  background: var(--accent);
+  color: var(--panel);
+  font-size: 12px;
+  font-weight: 600;
+}
+.secondary {
+  background: var(--panel);
+  color: var(--ink);
+  border: 1px solid var(--line);
+  font-size: 12px;
+}
+.quiet {
+  background: transparent;
+  color: var(--muted);
+  font-size: 11px;
+}
+.icon {
+  background: transparent;
+  color: var(--muted);
+  font-size: 18px;
+  padding: 5px 7px;
+}
+.muted {
+  color: var(--muted);
+}
+.eyebrow {
+  color: var(--muted);
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 1.7px;
+}
+
+/* Styled tooltip (src/lib/tooltip.ts). */
+.selecta-tooltip {
+  position: fixed;
+  inset: auto;
+  left: 0;
+  top: 0;
+  margin: 0;
+  overflow: visible;
+  max-width: 260px;
+  padding: 5px 9px;
+  font-size: 11.5px;
+  font-weight: 500;
+  line-height: 1.35;
+  letter-spacing: 0.01em;
+  color: var(--ink);
+  background: color-mix(in srgb, var(--panel) 94%, transparent);
+  backdrop-filter: blur(12px);
+  border: 1px solid color-mix(in srgb, var(--line) 70%, transparent);
+  border-radius: 7px;
+  box-shadow: 0 6px 18px rgb(0 0 0 / 0.25);
+  pointer-events: none;
+  opacity: 0;
+  transform: translateY(3px);
+  transition:
+    opacity 0.12s ease-out,
+    transform 0.12s ease-out;
+}
+.selecta-tooltip.shown {
+  opacity: 1;
+  transform: none;
+  @starting-style {
+    opacity: 0;
+    transform: translateY(3px);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .selecta-tooltip {
+    transition: none;
+  }
+}
+/* Theater enter/exit (lib/theaterMorph.ts): the cover grows from the player bar into Theater and shrinks back,
+   the rest cross-fades, and Theater's controls rise in just after the cover. Exit is a little quicker. */
+::view-transition-group(theater-cover) {
+  animation-duration: 380ms;
+  animation-timing-function: cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation-duration: 320ms;
+}
+::view-transition-new(theater-controls) {
+  animation: theater-rise 300ms 100ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+::view-transition-old(theater-controls) {
+  animation: theater-sink 140ms ease-in both;
+}
+:root[data-morph='exit']::view-transition-group(theater-cover) {
+  animation-duration: 260ms;
+  animation-timing-function: cubic-bezier(0.4, 0, 0.2, 1);
+}
+:root[data-morph='exit']::view-transition-old(root),
+:root[data-morph='exit']::view-transition-new(root) {
+  animation-duration: 240ms;
+}
+@keyframes theater-rise {
+  from {
+    opacity: 0;
+    transform: translateY(12px);
+  }
+}
+@keyframes theater-sink {
+  to {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+/* Like reward in the collection (lib/likeFx.ts), a small echo of Theater's: heart pop with a ring, a band of light
+   across the row, and a cover flash in an open album. Colour follows the album band when there is one. */
+.like-fx {
+  position: relative;
+  animation: like-fx-pop 0.5s cubic-bezier(0.3, 1.3, 0.5, 1);
+}
+.like-fx::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 1.4em;
+  aspect-ratio: 1;
+  margin: -0.7em 0 0 -0.7em;
+  border-radius: 50%;
+  box-shadow: 0 0 0 1px var(--album-emphasis, var(--accent));
+  pointer-events: none;
+  animation: like-fx-ring 0.9s ease-out forwards;
+}
+/* !important: the clicked row is hovered, and the rows' hover/playing `background:` shorthands would reset the image. */
+.like-fx-row {
+  background-image: linear-gradient(
+    105deg,
+    transparent 40%,
+    color-mix(in srgb, var(--album-emphasis, var(--accent)) 22%, transparent) 50%,
+    transparent 60%
+  ) !important;
+  background-size: 300% 100% !important;
+  background-repeat: no-repeat !important;
+  animation: like-fx-sweep 0.9s cubic-bezier(0.4, 0, 0.2, 1) forwards;
+}
+.like-fx-cover {
+  position: relative;
+}
+.like-fx-cover::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  pointer-events: none;
+  border-radius: inherit;
+  background: linear-gradient(105deg, transparent 42%, #ffffff40 50%, transparent 58%) no-repeat;
+  background-size: 300% 100%;
+  box-shadow:
+    inset 0 0 0 1px color-mix(in srgb, var(--album-emphasis, var(--accent)) 70%, #fff),
+    inset 0 0 28px color-mix(in srgb, var(--album-emphasis, var(--accent)) 45%, transparent);
+  opacity: 0;
+  animation: like-fx-flash 1.6s cubic-bezier(0.4, 0, 0.2, 1) forwards;
+}
+@keyframes like-fx-pop {
+  0% {
+    transform: scale(0.75);
+  }
+  60% {
+    transform: scale(1.22);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+@keyframes like-fx-ring {
+  from {
+    transform: scale(0.9);
+    opacity: 0.6;
+  }
+  to {
+    transform: scale(2.2);
+    opacity: 0;
+  }
+}
+@keyframes like-fx-sweep {
+  from {
+    background-position: 100% 0;
+  }
+  to {
+    background-position: 0 0;
+  }
+}
+@keyframes like-fx-flash {
+  0% {
+    opacity: 0;
+    background-position: 100% 0;
+  }
+  25% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    background-position: 0 0;
+  }
+}

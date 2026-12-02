@@ -1,0 +1,20 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "mini",
+  "description": "Local mini player window: reads the pushed player status, runs transport actions and switches back to the main window. Nothing else.",
+  "windows": [
+    "mini"
+  ],
+  "local": true,
+  "permissions": [
+    "allow-ui-watch",
+    "allow-mini-player",
+    "allow-library-player",
+    "allow-library-transport",
+    "core:event:allow-listen",
+    "core:event:allow-unlisten",
+    "core:window:allow-start-dragging",
+    "core:window:allow-set-always-on-top",
+    "core:window:allow-minimize"
+  ]
+}

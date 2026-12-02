@@ -1,0 +1,536 @@
+//! Local listening history: one row per counted play or skip, plus per-track totals.
+//! Rows copy the track's names so history survives rescans, moves and removals.
+use super::*;
+
+/// Heard time that makes a play: 30 s, or half of a shorter track.
+pub fn counts(heard: f64, duration: f64) -> bool {
+    heard >= 30. || (duration > 0. && heard >= duration / 2.)
+}
+
+/// The track being listened to right now; heard time only grows while it actually plays.
+#[derive(Clone, Debug)]
+pub struct Active {
+    pub track_id: i64,
+    pub started_at: i64,
+    pub heard: f64,
+    pub duration: f64,
+    last_position: Option<f64>,
+    names: [String; 4],
+}
+impl Active {
+    pub fn start(track: &query::Track) -> Self {
+        Self {
+            track_id: track.id,
+            started_at: unix_now(),
+            heard: 0.,
+            duration: track.duration,
+            last_position: None,
+            names: [
+                track.title.clone(),
+                track.artist.clone(),
+                track.album.clone(),
+                track.genre.clone(),
+            ],
+        }
+    }
+    /// Adds the time since the last observation when playing forward normally; seeks and pauses add nothing.
+    pub fn observe(&mut self, position: f64, playing: bool) {
+        if let Some(last) = self.last_position {
+            let step = position - last;
+            if playing && step > 0. && step < 1.5 {
+                self.heard += step;
+            }
+        }
+        self.last_position = position.is_finite().then_some(position);
+    }
+    /// The row to keep, if any: counted plays, and skips of tracks that were heard but not counted.
+    pub fn finish(self, skipped: bool) -> Option<Listen> {
+        let counted = counts(self.heard, self.duration);
+        if !counted && !(skipped && self.heard >= 1.) {
+            return None;
+        }
+        let [title, artist, album, genre] = self.names;
+        Some(Listen {
+            track_id: self.track_id,
+            started_at: self.started_at,
+            heard_ms: (self.heard * 1000.).round() as i64,
+            duration_ms: (self.duration * 1000.).round() as i64,
+            counted,
+            skipped: skipped && !counted,
+            title,
+            artist,
+            album,
+            genre,
+        })
+    }
+}
+
+#[derive(Clone, Debug)]
+pub struct Listen {
+    pub track_id: i64,
+    pub started_at: i64,
+    pub heard_ms: i64,
+    pub duration_ms: i64,
+    pub counted: bool,
+    pub skipped: bool,
+    pub title: String,
+    pub artist: String,
+    pub album: String,
+    pub genre: String,
+}
+
+pub fn unix_now() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs() as i64
+}
+
+/// Writes listens and their per-track totals in one transaction.
+pub fn record(db: &mut Connection, listens: &[Listen]) -> rusqlite::Result<()> {
+    let tx = db.transaction()?;
+    for l in listens {
+        tx.execute(
+            "INSERT INTO listens(track_id,started_at,heard_ms,duration_ms,counted,skipped,title,artist,album,genre) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10)",
+            params![l.track_id, l.started_at, l.heard_ms, l.duration_ms, l.counted, l.skipped, l.title, l.artist, l.album, l.genre],
+        )?;
+        let (plays, skips) = (l.counted as i64, l.skipped as i64);
+        let played = l.counted.then_some(l.started_at);
+        tx.execute(
+            "INSERT INTO track_stats(track_id,plays,skips,heard_ms,first_played,last_played) VALUES(?1,?2,?3,?4,?5,?5)
+             ON CONFLICT(track_id) DO UPDATE SET plays=plays+excluded.plays,skips=skips+excluded.skips,heard_ms=heard_ms+excluded.heard_ms,
+             first_played=coalesce(first_played,excluded.first_played),last_played=coalesce(excluded.last_played,last_played)",
+            params![l.track_id, plays, skips, l.heard_ms, played],
+        )?;
+    }
+    scrobble::enqueue(&tx, listens)?;
+    tx.commit()
+}
+
+/// Whether the user paused listening history; paused listens are dropped, not queued.
+pub fn paused(db: &Connection) -> bool {
+    db.query_row(
+        "SELECT value FROM library_meta WHERE key='history_paused'",
+        [],
+        |r| r.get::<_, i64>(0),
+    )
+    .is_ok_and(|v| v != 0)
+}
+pub fn set_paused(lib: &Library, paused: bool) -> Result<()> {
+    lib.connect()?
+        .execute(
+            "INSERT INTO library_meta VALUES('history_paused',?1) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+            [paused as i64],
+        )
+        .map(|_| ())
+        .map_err(err)
+}
+/// Deletes all listening history and play counts.
+pub fn clear(lib: &Library) -> Result<()> {
+    lib.connect()?
+        .execute_batch("BEGIN IMMEDIATE;DELETE FROM listens;DELETE FROM track_stats;COMMIT;")
+        .map_err(err)
+}
+
+/// Counted plays newest first, one page at a time. `before` is the last row of the previous page
+/// as (started_at, id), so pages stay stable while new plays arrive.
+pub fn recent(lib: &Library, before: Option<(i64, i64)>, limit: i64) -> Result<serde_json::Value> {
+    let limit = limit.clamp(1, 200);
+    let db = lib.connect()?;
+    let (at, id) = before.unwrap_or((i64::MAX, i64::MAX));
+    let rows = db
+        .prepare(
+            "SELECT l.id,l.track_id,l.started_at,l.title,l.artist,l.album,t.art_key,CASE WHEN t.removed=0 THEN t.album_key END
+             FROM listens l LEFT JOIN library_tracks t ON t.id=l.track_id
+             WHERE l.counted=1 AND (l.started_at<?1 OR (l.started_at=?1 AND l.id<?2))
+             ORDER BY l.started_at DESC,l.id DESC LIMIT ?3",
+        )
+        .map_err(err)?
+        .query_map(params![at, id, limit + 1], |r| {
+            Ok(serde_json::json!({"id":r.get::<_,i64>(0)?,"trackId":r.get::<_,i64>(1)?,"at":r.get::<_,i64>(2)?,
+                "title":r.get::<_,String>(3)?,"artist":r.get::<_,String>(4)?,"album":r.get::<_,String>(5)?,
+                "artKey":r.get::<_,Option<String>>(6)?,"albumKey":r.get::<_,Option<String>>(7)?}))
+        })
+        .map_err(err)?
+        .collect::<std::result::Result<Vec<_>, _>>()
+        .map_err(err)?;
+    let more = rows.len() as i64 > limit;
+    let rows: Vec<_> = rows.into_iter().take(limit as usize).collect();
+    Ok(serde_json::json!({"listens": rows, "more": more, "paused": paused(&db)}))
+}
+
+const DAY: i64 = 86_400;
+/// Consecutive days with a counted play ending today (or yesterday), and the longest run.
+fn streaks(mut days: Vec<i64>, today: i64) -> (i64, i64) {
+    days.sort_unstable_by(|a, b| b.cmp(a));
+    days.dedup();
+    let (mut current, mut best, mut run) = (0, 0, 0);
+    let mut previous: Option<i64> = None;
+    for (i, day) in days.iter().enumerate() {
+        run = if previous == Some(day + 1) {
+            run + 1
+        } else {
+            1
+        };
+        best = best.max(run);
+        if i as i64 + 1 == run && days[0] >= today - 1 {
+            current = run;
+        }
+        previous = Some(*day);
+    }
+    (current, best)
+}
+
+/// Bounded listening summary since `from` (Unix seconds, 0 = all time); `offset` is the
+/// viewer's UTC offset in seconds so days and hours are local.
+pub fn stats(lib: &Library, from: i64, to: Option<i64>, offset: i64) -> Result<serde_json::Value> {
+    let to = to.unwrap_or(i64::MAX);
+    if from < 0 || to <= from || offset.abs() > 14 * 3600 {
+        return Err("Invalid stats range".into());
+    }
+    let db = lib.connect()?;
+    db.execute_batch("BEGIN").map_err(err)?;
+    let (heard, plays, skips, tracks, artists, albums): (i64, i64, i64, i64, i64, i64) = db
+        .query_row(
+            "SELECT coalesce(sum(heard_ms),0),coalesce(sum(counted),0),coalesce(sum(skipped),0),
+             count(DISTINCT CASE WHEN counted=1 THEN track_id END),count(DISTINCT CASE WHEN counted=1 THEN artist END),
+             count(DISTINCT CASE WHEN counted=1 THEN artist||char(31)||album END) FROM listens WHERE started_at>=?1 AND started_at<?3",
+            [from, offset, to],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?)),
+        )
+        .map_err(err)?;
+    let rows = |sql: &str,
+                values: &[&dyn rusqlite::ToSql],
+                read: &dyn Fn(&rusqlite::Row<'_>) -> rusqlite::Result<serde_json::Value>|
+     -> Result<Vec<serde_json::Value>> {
+        db.prepare(sql)
+            .map_err(err)?
+            .query_map(values, |r| read(r))
+            .map_err(err)?
+            .collect::<std::result::Result<Vec<_>, _>>()
+            .map_err(err)
+    };
+    let top_tracks = rows(
+        "SELECT l.track_id,min(l.title),min(l.artist),min(l.album),count(*) AS n,sum(l.heard_ms),t.art_key,
+         CASE WHEN t.removed=0 THEN t.album_key END FROM listens l LEFT JOIN library_tracks t ON t.id=l.track_id
+         WHERE l.started_at>=?1 AND started_at<?3 AND l.counted=1 GROUP BY l.track_id ORDER BY n DESC,sum(l.heard_ms) DESC,l.track_id LIMIT 50",
+        &[&from, &offset, &to],
+        &|r| {
+            Ok(serde_json::json!({"id":r.get::<_,i64>(0)?,"title":r.get::<_,String>(1)?,"artist":r.get::<_,String>(2)?,
+                "album":r.get::<_,String>(3)?,"plays":r.get::<_,i64>(4)?,"heardMs":r.get::<_,i64>(5)?,
+                "artKey":r.get::<_,Option<String>>(6)?,"albumKey":r.get::<_,Option<String>>(7)?}))
+        },
+    )?;
+    let top_artists = rows(
+        "SELECT l.artist,count(*) AS n,sum(l.heard_ms),min(t.art_key),count(DISTINCT l.track_id) FROM listens l
+         LEFT JOIN library_tracks t ON t.id=l.track_id WHERE l.started_at>=?1 AND started_at<?3 AND l.counted=1 AND l.artist!=''
+         GROUP BY l.artist ORDER BY n DESC,sum(l.heard_ms) DESC,l.artist LIMIT 10",
+        &[&from, &offset, &to],
+        &|r| {
+            Ok(serde_json::json!({"name":r.get::<_,String>(0)?,"plays":r.get::<_,i64>(1)?,"heardMs":r.get::<_,i64>(2)?,
+                "artKey":r.get::<_,Option<String>>(3)?,"tracks":r.get::<_,i64>(4)?}))
+        },
+    )?;
+    let top_albums = rows(
+        "SELECT min(l.album),CASE WHEN count(DISTINCT l.artist)>1 THEN 'Various artists' ELSE min(l.artist) END,count(*) AS n,
+         sum(l.heard_ms),min(t.art_key),min(CASE WHEN t.removed=0 THEN t.album_key END) FROM listens l
+         LEFT JOIN library_tracks t ON t.id=l.track_id WHERE l.started_at>=?1 AND started_at<?3 AND l.counted=1 AND l.album!=''
+         GROUP BY coalesce(t.album_key,l.album) ORDER BY n DESC,sum(l.heard_ms) DESC,min(l.album) LIMIT 10",
+        &[&from, &offset, &to],
+        &|r| {
+            Ok(serde_json::json!({"label":r.get::<_,String>(0)?,"artist":r.get::<_,String>(1)?,"plays":r.get::<_,i64>(2)?,
+                "heardMs":r.get::<_,i64>(3)?,"artKey":r.get::<_,Option<String>>(4)?,"albumKey":r.get::<_,Option<String>>(5)?}))
+        },
+    )?;
+    let top_genres = rows(
+        "SELECT genre,count(*) AS n,sum(heard_ms) FROM listens WHERE started_at>=?1 AND started_at<?3 AND counted=1 AND genre!=''
+         GROUP BY genre ORDER BY n DESC,genre LIMIT 8",
+        &[&from, &offset, &to],
+        &|r| {
+            Ok(serde_json::json!({"name":r.get::<_,String>(0)?,"plays":r.get::<_,i64>(1)?,"heardMs":r.get::<_,i64>(2)?}))
+        },
+    )?;
+    let hours = rows(
+        "SELECT CAST(strftime('%w',started_at+?2,'unixepoch') AS INTEGER),CAST(strftime('%H',started_at+?2,'unixepoch') AS INTEGER),count(*)
+         FROM listens WHERE started_at>=?1 AND started_at<?3 AND counted=1 GROUP BY 1,2",
+        &[&from, &offset, &to],
+        &|r| Ok(serde_json::json!([r.get::<_, i64>(0)?, r.get::<_, i64>(1)?, r.get::<_, i64>(2)?])),
+    )?;
+    let mut daily = rows(
+        "SELECT (started_at+?2)/86400 AS d,count(*),sum(heard_ms) FROM listens WHERE started_at>=?1 AND started_at<?3 AND counted=1
+         GROUP BY d ORDER BY d DESC LIMIT 366",
+        &[&from, &offset, &to],
+        &|r| {
+            Ok(serde_json::json!({"day":r.get::<_,i64>(0)?*DAY,"plays":r.get::<_,i64>(1)?,"heardMs":r.get::<_,i64>(2)?}))
+        },
+    )?;
+    daily.reverse();
+    let mut monthly = rows(
+        "SELECT strftime('%Y-%m',started_at+?2,'unixepoch') AS m,count(*),sum(heard_ms) FROM listens WHERE started_at>=?1 AND started_at<?3 AND counted=1
+         GROUP BY m ORDER BY m DESC LIMIT 120",
+        &[&from, &offset, &to],
+        &|r| {
+            Ok(serde_json::json!({"month":r.get::<_,String>(0)?,"plays":r.get::<_,i64>(1)?,"heardMs":r.get::<_,i64>(2)?}))
+        },
+    )?;
+    monthly.reverse();
+    let days = db
+        .prepare("SELECT DISTINCT (started_at+?1)/86400 FROM listens WHERE counted=1 ORDER BY 1 DESC LIMIT 4000")
+        .map_err(err)?
+        .query_map([offset], |r| r.get::<_, i64>(0))
+        .map_err(err)?
+        .collect::<std::result::Result<Vec<_>, _>>()
+        .map_err(err)?;
+    let (streak, best_streak) = streaks(days, (unix_now() + offset) / DAY);
+    let new_artists: i64 = db
+        .query_row(
+            "SELECT count(*) FROM (SELECT min(started_at) AS f FROM listens WHERE counted=1 AND artist!='' GROUP BY artist) WHERE f>=?1 AND f<?2",
+            [from, to],
+            |r| r.get(0),
+        )
+        .map_err(err)?;
+    let discovery = rows(
+        "SELECT l.artist,count(*) AS n,sum(l.heard_ms),min(t.art_key) FROM listens l LEFT JOIN library_tracks t ON t.id=l.track_id
+         WHERE l.started_at>=?1 AND l.started_at<?3 AND l.counted=1 AND l.artist!=''
+         AND l.artist NOT IN (SELECT artist FROM listens WHERE counted=1 AND started_at<?1)
+         GROUP BY l.artist ORDER BY n DESC,l.artist LIMIT 1",
+        &[&from, &offset, &to],
+        &|r| {
+            Ok(serde_json::json!({"name":r.get::<_,String>(0)?,"plays":r.get::<_,i64>(1)?,"heardMs":r.get::<_,i64>(2)?,"artKey":r.get::<_,Option<String>>(3)?}))
+        },
+    )?;
+    let (library_tracks, played_tracks): (i64, i64) = db
+        .query_row(
+            "SELECT count(*),count(s.track_id) FROM library_tracks t LEFT JOIN track_stats s ON s.track_id=t.id AND s.plays>0 WHERE t.removed=0",
+            [],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .map_err(err)?;
+    let formats = rows(
+        "SELECT lower(format),count(*),coalesce(sum(size),0),coalesce(sum(duration),0) FROM library_tracks WHERE removed=0
+         GROUP BY lower(format) ORDER BY 2 DESC,1",
+        &[],
+        &|r| {
+            Ok(serde_json::json!({"format":r.get::<_,String>(0)?,"tracks":r.get::<_,i64>(1)?,
+                "bytes":r.get::<_,i64>(2)?,"seconds":r.get::<_,f64>(3)?}))
+        },
+    )?;
+    let since: Option<i64> = db
+        .query_row("SELECT min(started_at) FROM listens", [], |r| r.get(0))
+        .map_err(err)?;
+    let paused = paused(&db);
+    db.execute_batch("COMMIT").map_err(err)?;
+    Ok(serde_json::json!({
+        "heardMs": heard, "plays": plays, "skips": skips, "tracks": tracks, "artists": artists, "albums": albums,
+        "newArtists": new_artists, "discovery": discovery.into_iter().next(), "streak": streak, "bestStreak": best_streak,
+        "libraryTracks": library_tracks, "playedTracks": played_tracks, "since": since, "paused": paused,
+        "topTracks": top_tracks, "topArtists": top_artists, "topAlbums": top_albums, "topGenres": top_genres,
+        "hours": hours, "daily": daily, "monthly": monthly, "formats": formats,
+    }))
+}
+
+/// Months (YYYY-MM, newest first, up to 36) and years with at least `minimum` counted plays, in local time.
+pub fn recaps(lib: &Library, offset: i64, minimum: i64) -> Result<serde_json::Value> {
+    if offset.abs() > 14 * 3600 {
+        return Err("Invalid time zone offset".into());
+    }
+    let db = lib.connect()?;
+    let list = |format: &str, limit: i64| -> Result<Vec<serde_json::Value>> {
+        db.prepare(&format!("SELECT strftime('{format}',started_at+?1,'unixepoch') AS p,count(*),sum(heard_ms) FROM listens WHERE counted=1 GROUP BY p HAVING count(*)>=?2 ORDER BY p DESC LIMIT ?3"))
+            .map_err(err)?
+            .query_map(params![offset, minimum, limit], |r| {
+                Ok(serde_json::json!({"period":r.get::<_,String>(0)?,"plays":r.get::<_,i64>(1)?,"heardMs":r.get::<_,i64>(2)?}))
+            })
+            .map_err(err)?
+            .collect::<std::result::Result<Vec<_>, _>>()
+            .map_err(err)
+    };
+    Ok(serde_json::json!({"months": list("%Y-%m", 36)?, "years": list("%Y", 20)?}))
+}
+
+/// Writes a recap image the page rendered; only PNG data up to 12 MB is accepted.
+pub fn write_png(path: &Path, data: &str) -> Result<()> {
+    use base64::Engine;
+    if data.len() > 16 * 1024 * 1024 {
+        return Err("Recap image is too large".into());
+    }
+    let bytes = base64::engine::general_purpose::STANDARD
+        .decode(data)
+        .map_err(|_| "Recap image data is invalid")?;
+    if !bytes.starts_with(&[0x89, b'P', b'N', b'G', 0x0d, 0x0a, 0x1a, 0x0a]) {
+        return Err("Recap image must be a PNG".into());
+    }
+    if !path
+        .extension()
+        .is_some_and(|e| e.eq_ignore_ascii_case("png"))
+    {
+        return Err("Save the recap as a .png file".into());
+    }
+    std::fs::write(path, bytes).map_err(|e| format!("Could not save the recap image: {e}"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    fn track(id: i64, duration: f64) -> query::Track {
+        query::Track {
+            id,
+            root_id: 1,
+            title: format!("Generated {id}"),
+            artist: "Generated Artist".into(),
+            album: "Generated Album".into(),
+            album_artist: "Generated Artist".into(),
+            genre: "Test".into(),
+            year: None,
+            track: 1,
+            disc: 1,
+            duration,
+            format: "flac".into(),
+            metadata_status: "ok".into(),
+            art_key: None,
+            relative: "a.flac".into(),
+            root_label: "Generated".into(),
+            root_status: "online".into(),
+            favorite: false,
+            rating: 0,
+            album_key: "k".into(),
+            plays: 0,
+            skips: 0,
+            last_played: None,
+            sample_rate: 0,
+            bit_depth: 0,
+            bitrate: 0,
+            channels: 0,
+            composer: String::new(),
+            conductor: String::new(),
+            performer: String::new(),
+            rip: 0,
+            dr: None,
+            cutoff: None,
+            suspect: 0,
+            work: String::new(),
+            movement: String::new(),
+            movement_number: 0,
+            movement_total: 0,
+        }
+    }
+    fn play(a: &mut Active, from: f64, to: f64, playing: bool) {
+        let mut p = from;
+        while p <= to {
+            a.observe(p, playing);
+            p += 0.2;
+        }
+    }
+    #[test]
+    fn heard_time_ignores_seeks_and_pauses_and_thresholds_apply() {
+        let mut a = Active::start(&track(1, 240.));
+        play(&mut a, 0., 20., true);
+        play(&mut a, 20., 60., false); // paused: position frozen in reality, but nothing counts
+        a.observe(200., true); // seek forward
+        play(&mut a, 200., 205., true);
+        assert!((a.heard - 25.).abs() < 0.5, "heard {}", a.heard);
+        let skip = a.clone().finish(true).unwrap();
+        assert!(skip.skipped && !skip.counted);
+        assert!(a.clone().finish(false).is_none());
+        play(&mut a, 205., 212., true);
+        let counted = a.finish(true).unwrap();
+        assert!(counted.counted && !counted.skipped);
+        // Short tracks count at half their length; a one-second-or-less skip is ignored.
+        let mut short = Active::start(&track(2, 20.));
+        play(&mut short, 0., 10.4, true);
+        assert!(short.finish(false).unwrap().counted);
+        let mut blip = Active::start(&track(3, 200.));
+        play(&mut blip, 0., 0.6, true);
+        assert!(blip.finish(true).is_none());
+    }
+    #[test]
+    fn streaks_count_runs_ending_today_or_yesterday() {
+        assert_eq!(streaks(vec![], 100), (0, 0));
+        assert_eq!(streaks(vec![100, 99, 98, 90, 89, 88, 87], 100), (3, 4));
+        assert_eq!(streaks(vec![99, 98], 100), (2, 2));
+        assert_eq!(streaks(vec![97, 96], 100), (0, 2));
+    }
+    #[test]
+    fn record_keeps_history_and_totals() {
+        let profile = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(format!(
+            "../.local/tests/listens-{}-{}",
+            std::process::id(),
+            now()
+        ));
+        let lib = Library::new(&profile).unwrap();
+        let mut db = lib.connect().unwrap();
+        let mut a = Active::start(&track(7, 100.));
+        play(&mut a, 0., 60., true);
+        let first = a.finish(false).unwrap();
+        let mut b = Active::start(&track(7, 100.));
+        play(&mut b, 0., 5., true);
+        let skip = b.finish(true).unwrap();
+        record(&mut db, &[first.clone(), skip, first]).unwrap();
+        let (plays, skips, heard, last): (i64, i64, i64, Option<i64>) = db
+            .query_row(
+                "SELECT plays,skips,heard_ms,last_played FROM track_stats WHERE track_id=7",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+            )
+            .unwrap();
+        assert_eq!((plays, skips), (2, 1));
+        assert!(heard > 120_000);
+        assert!(last.is_some());
+        let rows: i64 = db
+            .query_row(
+                "SELECT count(*) FROM listens WHERE title='Generated 7'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(rows, 3);
+        drop(db);
+        let summary = stats(&lib, 0, None, 3600).unwrap();
+        assert_eq!(summary["plays"], 2);
+        assert_eq!(summary["skips"], 1);
+        assert_eq!(summary["topTracks"][0]["plays"], 2);
+        assert_eq!(summary["topArtists"][0]["name"], "Generated Artist");
+        assert_eq!(summary["streak"], 1);
+        assert!(stats(&lib, 0, None, 20 * 3600).is_err());
+        assert!(stats(&lib, 10, Some(10), 0).is_err());
+        assert_eq!(summary["discovery"]["name"], "Generated Artist");
+        let past = stats(&lib, 0, Some(1000), 0).unwrap();
+        assert_eq!(past["plays"], 0);
+        // Recent: counted plays only, newest first, paged by (started_at, id); removed tracks keep names but no album key.
+        let page = recent(&lib, None, 1).unwrap();
+        assert_eq!(page["listens"].as_array().unwrap().len(), 1);
+        assert_eq!(page["more"], true);
+        assert_eq!(page["listens"][0]["title"], "Generated 7");
+        assert!(page["listens"][0]["albumKey"].is_null());
+        let last = &page["listens"][0];
+        let next = recent(
+            &lib,
+            Some((last["at"].as_i64().unwrap(), last["id"].as_i64().unwrap())),
+            10,
+        )
+        .unwrap();
+        assert_eq!(next["listens"].as_array().unwrap().len(), 1);
+        assert_eq!(next["more"], false);
+        assert!(next["listens"][0]["id"].as_i64() < last["id"].as_i64());
+        let recaps = recaps(&lib, 0, 1).unwrap();
+        assert_eq!(recaps["months"][0]["plays"], 2);
+        assert_eq!(recaps["years"].as_array().unwrap().len(), 1);
+        let png = profile.join("recap.png");
+        assert!(write_png(&png, "aGVsbG8=").is_err());
+        write_png(&png, "iVBORw0KGgo=").unwrap();
+        assert!(write_png(&profile.join("recap.txt"), "iVBORw0KGgo=").is_err());
+        set_paused(&lib, true).unwrap();
+        assert!(paused(&lib.connect().unwrap()));
+        clear(&lib).unwrap();
+        assert_eq!(stats(&lib, 0, None, 0).unwrap()["plays"], 0);
+        for sort in [query::Sort::Plays, query::Sort::LastPlayed] {
+            let request = query::Request {
+                sort,
+                descending: true,
+                ..Default::default()
+            };
+            assert!(query::resolve(&lib, &request).unwrap().is_empty());
+        }
+        let _ = std::fs::remove_dir_all(profile);
+    }
+}

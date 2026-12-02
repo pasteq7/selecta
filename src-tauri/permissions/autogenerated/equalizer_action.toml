@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-equalizer-action"
+description = "Enables the equalizer_action command without any pre-configured scope."
+commands.allow = ["equalizer_action"]
+
+[[permission]]
+identifier = "deny-equalizer-action"
+description = "Denies the equalizer_action command without any pre-configured scope."
+commands.deny = ["equalizer_action"]

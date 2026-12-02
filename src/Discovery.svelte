@@ -1,0 +1,1401 @@
+<script lang="ts">
+  import { onMount, untrack, type Snippet } from 'svelte';
+  import { invoke } from '@tauri-apps/api/core';
+  import { message, type Root, type Session, type DiscoveryReference } from './lib/types';
+  import AlbumContext from './AlbumContext.svelte';
+  import CatalogProgress from './CatalogProgress.svelte';
+  import DiscoveryEmpty from './DiscoveryEmpty.svelte';
+  import DiscoverySearch from './DiscoverySearch.svelte';
+  import DiscoveryTuning from './DiscoveryTuning.svelte';
+  import ErrorBanner from './ErrorBanner.svelte';
+  import ListenBar from './ListenBar.svelte';
+  import ProviderGate from './ProviderGate.svelte';
+  import ProviderSettings from './ProviderSettings.svelte';
+  import PromptSettings from './PromptSettings.svelte';
+  import RecordCard from './RecordCard.svelte';
+  import ReleaseInspector from './ReleaseInspector.svelte';
+  import ResultToolbar from './ResultToolbar.svelte';
+  import SettingsDialog from './SettingsDialog.svelte';
+  import ShelfNotice from './ShelfNotice.svelte';
+  import WishlistFilters from './WishlistFilters.svelte';
+  import WishlistPager from './WishlistPager.svelte';
+  import { fly, fade } from 'svelte/transition';
+  import { flip } from 'svelte/animate';
+  import { discoveryAction as act, type Provider, type ProviderConfig } from './lib/discovery';
+  import {
+    errorHelp as helpFor,
+    type ContextPage,
+    type DiscoverMode,
+    type EmptyKind,
+    type Found,
+    type Preferences,
+    type ReleaseType,
+    type Review,
+  } from './lib/discoveryView';
+  import { applyAppearance, loadCustomFont, loadSavedAppearance, type SavedAppearance } from './lib/appearance.svelte';
+  import { previewNav } from './lib/previewNav.svelte';
+  import './discovery-shared.css';
+  let {
+    reference = $bindable(null),
+    tab = $bindable(),
+    settingsOpen = $bindable(false),
+    roots,
+    onplay,
+    playbackSettings,
+    librarySettings,
+    onrun,
+    onactivity,
+    onjobs,
+    libraryVersion = 0,
+  }: {
+    reference?: DiscoveryReference | null;
+    tab: 'discover' | 'wishlist';
+    settingsOpen?: boolean;
+    roots: Root[];
+    onplay: () => void;
+    playbackSettings: Snippet;
+    librarySettings: Snippet;
+    onrun: (id: number) => void;
+    onactivity: () => void;
+    onjobs: (jobs: import('./lib/discovery').DiscoveryJob[]) => void;
+    libraryVersion?: number;
+  } = $props();
+  type RecordRow = import('./lib/discovery').DiscoveryRecord;
+  type Job = import('./lib/discovery').DiscoveryJob;
+  let configs = $state<ProviderConfig[]>([]),
+    jobs = $state<Job[]>([]),
+    provider = $state<Provider>('gemini'),
+    model = $state(''),
+    ollamaUrl = $state('http://127.0.0.1:11434'),
+    key = $state(''),
+    error = $state(''),
+    notice = $state('');
+  let scopeChoice = $state(''),
+    scopeLabel = $state(''),
+    country = $state('US'),
+    folderId = $state<number | null>(null),
+    genre = $state(''),
+    genres = $state<string[]>([]),
+    direction = $state(''),
+    distance = $state('adjacent'),
+    count = $state(8),
+    scopeMode = $state<'genre' | 'folder'>('genre'),
+    folderChoice = $state('');
+  let review = $state<Review | null>(null),
+    context = $state<ContextPage | null>(null),
+    contextOffset = $state(0),
+    records = $state<RecordRow[]>([]),
+    generation = $state<number | null>(null),
+    withPreviews = $state(false),
+    shelfState = $state('wish'),
+    group = $state('genre'),
+    shelfOffset = $state(0),
+    shelfTotal = $state(0),
+    selected = $state<string[]>([]),
+    undo = $state(''),
+    listening = $state(false);
+  let youtube = $state(false),
+    youtubeReady = $state(false),
+    pendingId = $state<string | null>(null);
+  // "Describe a memory": the text box, the text of the run on screen, and whether results came from it.
+  let aiMode = $state<'taste' | 'memory'>('taste'),
+    memory = $state(''),
+    memoryText = '',
+    memoryRun = $state(false);
+  const motion = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 1;
+  function paneSize(node: HTMLElement) {
+    const set = () => node.style.setProperty('--pane-h', `${node.clientHeight}px`);
+    set();
+    const o = new ResizeObserver(set);
+    o.observe(node);
+    return { destroy: () => o.disconnect() };
+  }
+  function checkingNow(r: RecordRow) {
+    return catalogBusy && (!r.catalog.checkedAt || r.catalog.status === 'error');
+  }
+  function retryMode(r: RecordRow) {
+    return !playable(r) && !checkingNow(r) && r.catalog.status === 'error';
+  }
+  function playable(r: RecordRow) {
+    return !!r.catalog.preview || r.catalog.previewProvider === 'YouTube' || (youtube && youtubeReady);
+  }
+  function source(r: RecordRow) {
+    if (!r.catalog.preview && r.catalog.previewProvider !== 'YouTube')
+      return youtube && youtubeReady ? 'YouTube on play' : '';
+    const from = r.catalog.previewProvider ?? r.catalog.provider ?? '';
+    return r.catalog.previewMatch === 'artist'
+      ? `${from} · artist sample`
+      : r.catalog.previewMatch === 'search'
+        ? `${from} · best guess`
+        : from;
+  }
+  let inspectorOrigin: HTMLElement | null = null;
+  function inspectRelease(id: string, event?: MouseEvent) {
+    inspectorOrigin =
+      event?.currentTarget instanceof HTMLElement
+        ? event.currentTarget
+        : document.activeElement instanceof HTMLElement
+          ? document.activeElement
+          : null;
+    inspectId = id;
+  }
+  function closeInspector() {
+    inspectId = null;
+    inspectorOrigin?.focus();
+  }
+  let inspectId = $state<string | null>(null),
+    previewTrackKey = $state<string | null>(null);
+  let focusId = $state<string | null>(null),
+    previewId = $state<string | null>(null),
+    previewBusy = $state(false),
+    settingsSection = $state('library'),
+    preparing = $state(false),
+    starting = $state(false),
+    contextLoading = $state(false),
+    configReady = $state(false),
+    errorSource = $state(''),
+    configDirty = $state(false);
+  let contextEpoch = 0,
+    shelfEpoch = 0,
+    previewEpoch = 0,
+    active = true,
+    polling = false,
+    lastTab = '',
+    lastGeneration = '',
+    lastFailure = 0;
+  let prepareTimer: ReturnType<typeof setTimeout> | undefined,
+    preferenceTimer: ReturnType<typeof setTimeout> | undefined;
+  let cancellation: Promise<unknown> = Promise.resolve(),
+    prepareWork: Promise<unknown> = Promise.resolve(),
+    preferenceWork: Promise<unknown> = Promise.resolve();
+  let discoveryRecords = $state<RecordRow[]>([]);
+  let query = $state(''),
+    searchMode = $state(false),
+    searchBusy = $state(false),
+    hits = $state<Found['artists']>([]),
+    pick = $state<number | 'albums' | null>(null),
+    albumMatches = $state<RecordRow[]>([]),
+    ownedIds = $state<string[]>([]),
+    counts = $state({ album: 0, ep: 0, single: 0 }),
+    kind = $state(''),
+    searchEpoch = 0;
+  const pickLabel = $derived(
+    typeof pick === 'number'
+      ? (hits.find((h) => h.id === pick)?.name ?? 'Artist')
+      : pick === 'albums'
+        ? `Albums matching "${query}"`
+        : 'No match'
+  );
+  const typeTotal = $derived(
+    kind === 'all' ? counts.album + counts.ep + counts.single : kind ? (counts[kind as ReleaseType] ?? 0) : 0
+  );
+  const aiRecords = $derived(searchMode ? discoveryRecords : records);
+  function isOwned(r: RecordRow) {
+    return r.state === 'owned' || ownedIds.includes(r.id);
+  }
+  function leaveSearch() {
+    if (!searchMode) return;
+    searchEpoch++;
+    searchMode = false;
+    searchBusy = false;
+    query = '';
+    hits = [];
+    albumMatches = [];
+    pick = null;
+    ownedIds = [];
+    counts = { album: 0, ep: 0, single: 0 };
+    kind = '';
+    inspectId = null;
+    focusId = null;
+    if (listening || previewId || previewBusy) void stopListen();
+    records = discoveryRecords;
+  }
+  let lane = $state<'ai' | 'search'>('search');
+  function setLane(next: 'ai' | 'search') {
+    if (next === lane) return;
+    lane = next;
+    inspectId = null;
+    focusId = null;
+    if (next === 'ai') {
+      leaveSearch();
+      query = '';
+      records = discoveryRecords;
+    } else {
+      records = [];
+    }
+  }
+  function clearSearch() {
+    if (searchMode) leaveSearch();
+    else query = '';
+  }
+  function showFound(f: Found) {
+    ownedIds = [...new Set([...ownedIds, ...f.owned])];
+    records = f.records;
+    inspectId = null;
+    focusId = null;
+    const ids = f.records.slice(0, 16).map((r) => r.id);
+    if (ids.length) void act('hydrate', { ids, retry: false }).catch((e) => failure(e));
+  }
+  async function openArtist(id: number, token = ++searchEpoch, type?: string) {
+    const hit = hits.find((h) => h.id === id);
+    if (!hit) return;
+    searchBusy = true;
+    pick = id;
+    try {
+      const f = await act<Found>('artistAlbums', { id, name: hit.name, releaseType: type ?? null });
+      if (token !== searchEpoch) return;
+      counts = f.counts;
+      kind = f.kind;
+      showFound(f);
+    } catch (e) {
+      if (token === searchEpoch) failure(e);
+    } finally {
+      if (token === searchEpoch) searchBusy = false;
+    }
+  }
+  function openAlbums() {
+    searchEpoch++;
+    searchBusy = false;
+    pick = 'albums';
+    counts = { album: 0, ep: 0, single: 0 };
+    kind = '';
+    showFound({ artists: [], records: albumMatches, owned: [], counts, kind });
+  }
+  async function search() {
+    const q = query.trim();
+    if (!q || searchBusy) return;
+    const token = ++searchEpoch;
+    searchBusy = true;
+    error = '';
+    notice = '';
+    try {
+      if (listening || previewId || previewBusy) await stopListen();
+      const f = await act<Found>('searchCatalog', { query: q });
+      if (token !== searchEpoch) return;
+      searchMode = true;
+      hits = f.artists;
+      albumMatches = f.records;
+      ownedIds = [...f.owned];
+      const lower = q.toLowerCase(),
+        top = f.artists[0],
+        name = top?.name.toLowerCase() ?? '';
+      if (top && (name.includes(lower) || lower.includes(name) || !f.records.length)) await openArtist(top.id, token);
+      else {
+        pick = f.records.length ? 'albums' : null;
+        showFound(f);
+      }
+    } catch (e) {
+      if (token === searchEpoch) failure(e);
+    } finally {
+      if (token === searchEpoch) searchBusy = false;
+    }
+  }
+  const providerLabel = $derived(provider === 'openai' ? 'OpenAI' : provider === 'gemini' ? 'Gemini' : 'Ollama');
+  const providerReady = $derived(
+    configReady &&
+      configs.some(
+        (c) => c.config.provider === provider && !!c.config.model && (provider === 'ollama' || c.credentialPresent)
+      )
+  );
+  const scopeChosen = $derived(!!reference || (scopeMode === 'genre' ? !!genre.trim() : !!folderChoice));
+  let generationSnapshot = $state<Job | null>(null);
+  const generationJob = $derived(
+    jobs.find((j) => j.id === generation) ?? (generationSnapshot?.id === generation ? generationSnapshot : undefined)
+  );
+  const generationBusy = $derived(
+    starting || (generation !== null && (!generationJob || ['running', 'retrying'].includes(generationJob.state)))
+  );
+  const contextPage = $derived(context);
+  const catalogBusy = $derived(jobs.some((j) => j.kind === 'catalog' && ['running', 'retrying'].includes(j.state)));
+  let catalogDone = $state(false),
+    wasBusy = false,
+    doneTimer: ReturnType<typeof setTimeout> | undefined;
+  $effect(() => {
+    const b = catalogBusy;
+    if (b) {
+      wasBusy = true;
+      catalogDone = false;
+      clearTimeout(doneTimer);
+    } else if (wasBusy) {
+      wasBusy = false;
+      catalogDone = true;
+      doneTimer = setTimeout(() => {
+        catalogDone = false;
+      }, 6000);
+    }
+  });
+  const visible = $derived(
+    records.filter(
+      (r) =>
+        (!withPreviews || playable(r)) &&
+        (tab === 'wishlist' || searchMode || r.state !== 'rejected') &&
+        // Memory suggestions the catalog could not confirm are likely invented, so they are dropped.
+        !(memoryRun && tab === 'discover' && !searchMode && r.catalog.status === 'unverified' && r.catalog.checkedAt)
+    )
+  );
+  const inspectorRecord = $derived(records.find((r) => r.id === inspectId));
+  const errorHelp = $derived(helpFor(error));
+  function failure(e: unknown, source = 'other') {
+    error = message(e).replace(/^Error:\s*/, '');
+    errorSource = source;
+  }
+  function setConfig() {
+    const c = configs.find((c) => c.config.provider === provider)?.config;
+    model = c?.model ?? '';
+    ollamaUrl = c?.ollamaUrl ?? 'http://127.0.0.1:11434';
+    key = '';
+    configDirty = false;
+    scopeChanged();
+    void act('selectProvider', { provider }).catch((e) => failure(e));
+  }
+  function savePreferences() {
+    clearTimeout(preferenceTimer);
+    if (!Number.isInteger(count) || count < 1 || count > 24) return;
+    preferenceTimer = setTimeout(() => {
+      const preferences: Preferences = { scopeChoice, distance, direction, count, country, youtube };
+      preferenceWork = preferenceWork.then(() => act('discoveryPreferences', { preferences })).catch((e) => failure(e));
+    }, 250);
+  }
+  function setYoutube(on: boolean) {
+    youtube = on;
+    savePreferences();
+  }
+  function setDistance(value: string) {
+    if (distance === value) return;
+    distance = value;
+    tuningChanged();
+  }
+  function chooseScope(value: string, label: string, save = true) {
+    if (save) reference = null;
+    scopeChoice = value;
+    scopeLabel = label;
+    if (value.startsWith('genre:')) {
+      scopeMode = 'genre';
+      genre = value.slice(6) || 'Unknown genre';
+      folderChoice = '';
+    } else {
+      scopeMode = 'folder';
+      folderChoice = value;
+      genre = '';
+    }
+    scopeChanged();
+    if (save) savePreferences();
+  }
+  let lastReference: DiscoveryReference | null = null;
+  $effect(() => {
+    const next = reference;
+    if (configReady && next !== lastReference) {
+      lastReference = next;
+      // A new reference opens "For you", where it is used.
+      if (next) setLane('ai');
+      if (next && aiMode !== 'taste') setAiMode('taste');
+      else scopeChanged();
+    }
+  });
+  function tuningChanged() {
+    scopeChanged();
+    savePreferences();
+  }
+  async function status(initial = false) {
+    if (polling) return;
+    polling = true;
+    try {
+      const first = initial || !configReady;
+      const s = await invoke<{
+        providers: typeof configs;
+        jobs: Job[];
+        generation: Job | null;
+        appearance: SavedAppearance;
+        activeProvider: Provider;
+        discoveryPreferences: Preferences;
+        youtubeReady: boolean;
+      }>('discovery_status');
+      if (!active) return;
+      youtubeReady = s.youtubeReady;
+      generationSnapshot = s.generation;
+      jobs = s.jobs;
+      onjobs(s.jobs);
+      configs = s.providers;
+      configReady = true;
+      if (errorSource === 'status') error = '';
+      if (first) {
+        provider = s.activeProvider;
+        loadSavedAppearance(s.appearance);
+        void loadCustomFont().catch((e) => failure(e));
+        applyAppearance();
+        const c = configs.find((c) => c.config.provider === provider)?.config;
+        if (c) {
+          model = c.model;
+          ollamaUrl = c.ollamaUrl;
+        }
+        lastFailure = Math.max(0, ...jobs.map((j) => j.id));
+        const p = s.discoveryPreferences;
+        distance = p.distance;
+        direction = p.direction;
+        count = p.count;
+        country = p.country;
+        youtube = !!p.youtube;
+        if (p.scopeChoice && !scopeChoice && !reference)
+          chooseScope(
+            p.scopeChoice,
+            p.scopeChoice.startsWith('genre:') ? p.scopeChoice.slice(6) || 'Unknown genre' : 'Music folder',
+            false
+          );
+        else if (scopeChosen) scopeChanged();
+      }
+      const id = generation,
+        epoch = contextEpoch,
+        job = jobs.find((j) => j.id === id) ?? (generationSnapshot?.id === id ? generationSnapshot : undefined);
+      if (job && lastGeneration !== String(id) && ['success', 'failed', 'cancelled'].includes(job.state)) {
+        if (job.state === 'success') {
+          const result = await act<RecordRow[]>('records', { ids: job.resultIds });
+          if (id !== generation || epoch !== contextEpoch) return;
+          discoveryRecords = result;
+          if (tab === 'discover' && !searchMode) records = result;
+          notice = '';
+        } else if (job.state === 'failed') {
+          failure(job.error || 'The provider could not find records.', 'generate');
+          notice = '';
+        } else notice = 'Discovery cancelled. You can try again.';
+        lastGeneration = String(id);
+        generation = null;
+      }
+      const failed = jobs.find((j) => j.state === 'failed' && j.id > lastFailure && j.id !== generation);
+      if (failed && settingsOpen) failure(failed.error || 'Discovery work failed');
+      lastFailure = Math.max(lastFailure, ...jobs.map((j) => j.id));
+      if ((tab === 'discover' || tab === 'wishlist') && records.length) {
+        const ids = records.map((r) => r.id),
+          currentTab = tab,
+          updated = await act<RecordRow[]>('records', { ids });
+        if (epoch === contextEpoch && tab === currentTab && ids.join() === records.map((r) => r.id).join()) {
+          records = updated;
+          if (tab === 'discover' && !searchMode) discoveryRecords = updated;
+        }
+      }
+      if (previewId) {
+        const state = await invoke<Session>('library_player');
+        if (!state.preview) {
+          previewId = null;
+          previewTrackKey = null;
+          listening = false;
+        } else if (listening && !previewBusy && state.previewEnded) {
+          await stepListen(1, true);
+        }
+      }
+    } catch (e) {
+      failure(e, 'status');
+    } finally {
+      polling = false;
+    }
+  }
+  function invalidate() {
+    contextEpoch++;
+    clearTimeout(prepareTimer);
+    review = null;
+    context = null;
+    preparing = false;
+    contextLoading = false;
+    generation = null;
+    starting = false;
+    discoveryRecords = [];
+    memoryRun = false;
+    if (tab === 'discover') records = [];
+    focusId = null;
+    inspectId = null;
+    if (listening || previewId || previewBusy) void stopListen();
+    cancellation = act('cancelGeneration').catch((e) => failure(e));
+  }
+  function scopeChanged() {
+    leaveSearch();
+    invalidate();
+    error = '';
+    notice = '';
+    if (scopeChosen && providerReady && tab === 'discover') prepareTimer = setTimeout(() => void prepare(), 350);
+  }
+  async function genrePage() {
+    try {
+      genres = await invoke<string[]>('library_facets', { request: { kind: 'genre', prefix: '', offset: 0 } });
+    } catch (e) {
+      failure(e);
+    }
+  }
+  async function prepare() {
+    if (!scopeChosen || !providerReady) return;
+    if (!Number.isInteger(count) || count < 1 || count > 24) {
+      failure('Choose between 1 and 24 records.', 'context');
+      return;
+    }
+    const epoch = ++contextEpoch;
+    preparing = true;
+    review = null;
+    context = null;
+    error = '';
+    notice = '';
+    const isGenre = scopeMode === 'genre',
+      id = Number(folderChoice.split(':')[1]);
+    const scopeRoot = !isGenre && folderChoice.startsWith('root:') ? id : null;
+    folderId = !isGenre && folderChoice.startsWith('folder:') ? id : null;
+    const { label: referenceLabel, ...nativeReference } = reference ?? { label: '' };
+    void referenceLabel;
+    const request = {
+      provider,
+      scope: {
+        reference: reference ? nativeReference : null,
+        rootId: reference ? null : scopeRoot,
+        folderId: reference ? null : folderId,
+        genre: reference ? null : isGenre ? (genre === 'Unknown genre' ? '' : genre.trim()) : null,
+        distance,
+        direction,
+        count,
+      },
+    };
+    const work = prepareWork.then(async () => {
+      await cancellation;
+      if (epoch !== contextEpoch || !active) return null;
+      return act<Review>('prepare', request);
+    });
+    prepareWork = work.catch(() => null);
+    try {
+      const next = await work;
+      if (!next || epoch !== contextEpoch || !active) return;
+      const page = await act<ContextPage>('context', { id: next.id, offset: 0 });
+      if (epoch === contextEpoch && active) {
+        review = next;
+        context = page;
+        contextOffset = 0;
+      }
+    } catch (e) {
+      if (epoch === contextEpoch) failure(e, 'context');
+    } finally {
+      if (epoch === contextEpoch) preparing = false;
+    }
+  }
+  async function contextAt(offset: number) {
+    if (!review || contextLoading) return;
+    const epoch = contextEpoch,
+      id = review.id;
+    contextLoading = true;
+    try {
+      const result = await act<ContextPage>('context', { id, offset });
+      if (epoch === contextEpoch) {
+        context = result;
+        contextOffset = offset;
+      }
+    } catch (e) {
+      if (epoch === contextEpoch) failure(e, 'context');
+    } finally {
+      if (epoch === contextEpoch) contextLoading = false;
+    }
+  }
+  async function generate(fresh = false) {
+    if (!review || preparing || generationBusy) return;
+    leaveSearch();
+    const id = review.id,
+      epoch = contextEpoch;
+    starting = true;
+    error = '';
+    notice = '';
+    try {
+      await preferenceWork;
+      const next = await act<number>('generate', { contextId: id, fresh, explain: null });
+      if (epoch !== contextEpoch) return;
+      generation = next;
+      lastGeneration = '';
+      await status();
+    } catch (e) {
+      if (epoch === contextEpoch) failure(e, 'generate');
+    } finally {
+      if (epoch === contextEpoch) starting = false;
+    }
+  }
+  async function retry() {
+    if (errorSource === 'status') {
+      error = '';
+      await status(!configReady);
+    } else if (errorSource === 'generate' && review && !/changed|expired|review again/i.test(error))
+      await generate(true);
+    else if (memoryRun) {
+      if (await prepareMemory(memoryText)) await generate(false);
+    } else await prepare();
+  }
+  /** Prepares a describe-a-memory request (no album seeds); the result is generated like any other review. */
+  async function prepareMemory(text: string) {
+    if (!providerReady) return false;
+    const epoch = ++contextEpoch;
+    preparing = true;
+    review = null;
+    context = null;
+    error = '';
+    const request = {
+      provider,
+      scope: {
+        reference: null,
+        rootId: null,
+        folderId: null,
+        genre: null,
+        distance: 'adjacent',
+        direction: '',
+        count,
+        memory: text,
+      },
+    };
+    const work = prepareWork.then(async () => {
+      await cancellation;
+      if (epoch !== contextEpoch || !active) return null;
+      return act<Review>('prepare', request);
+    });
+    prepareWork = work.catch(() => null);
+    try {
+      const next = await work;
+      if (!next || epoch !== contextEpoch || !active) return false;
+      review = next;
+      return true;
+    } catch (e) {
+      if (epoch === contextEpoch) failure(e, 'context');
+      return false;
+    } finally {
+      if (epoch === contextEpoch) preparing = false;
+    }
+  }
+  const mode = $derived<DiscoverMode>(lane === 'search' ? 'catalog' : aiMode === 'memory' ? 'ask' : 'taste');
+  const canGenerate = $derived(
+    !!review && providerReady && !preparing && !generationBusy && Number.isInteger(count) && count >= 1 && count <= 24
+  );
+  const emptyKind = $derived<EmptyKind>(
+    mode === 'taste' && !generationBusy && !scopeChosen && configReady
+      ? 'scope'
+      : mode === 'taste' && scopeChosen && providerReady && !generationBusy && !aiRecords.length
+        ? 'press'
+        : mode === 'ask' &&
+            configReady &&
+            providerReady &&
+            !generationBusy &&
+            !preparing &&
+            !starting &&
+            !records.length
+          ? 'ask'
+          : mode === 'catalog' && !searchMode && !searchBusy && !records.length
+            ? 'search'
+            : null
+  );
+  function submitSearch() {
+    if (mode === 'ask') void findByMemory();
+    else {
+      if (mode === 'taste') setSource('catalog');
+      void search();
+    }
+  }
+  function cancelGeneration() {
+    void act('cancelGeneration').catch((e) => failure(e));
+  }
+  async function exportShelf(csv: boolean) {
+    try {
+      notice = (await act<string>('export', { csv })) ?? '';
+    } catch (e) {
+      failure(e);
+    }
+  }
+  function setSource(next: DiscoverMode) {
+    if (next === mode) return;
+    if (next === 'catalog') setLane('search');
+    else {
+      setLane('ai');
+      setAiMode(next === 'ask' ? 'memory' : 'taste');
+    }
+  }
+  function setAiMode(next: 'taste' | 'memory') {
+    if (next === aiMode) return;
+    aiMode = next;
+    inspectId = null;
+    if (next === 'taste') scopeChanged();
+    else {
+      leaveSearch();
+      invalidate();
+    }
+    error = '';
+    notice = '';
+  }
+  async function findByMemory() {
+    const text = memory.trim();
+    if (!text || !providerReady || preparing || generationBusy || starting) return;
+    leaveSearch();
+    invalidate();
+    notice = '';
+    memoryText = text;
+    memoryRun = true;
+    if (await prepareMemory(text)) await generate(false);
+  }
+  function configure() {
+    settingsSection = 'providers';
+    settingsOpen = true;
+  }
+  async function shelf() {
+    const token = ++shelfEpoch;
+    try {
+      const result = await act<{ records: RecordRow[]; total: number }>('shelf', {
+        state: shelfState,
+        group,
+        offset: shelfOffset,
+      });
+      if (token === shelfEpoch && tab === 'wishlist') {
+        records = result.records;
+        shelfTotal = result.total;
+        selected = [];
+        if (records.length) await act('hydrate', { ids: records.map((r) => r.id), retry: false });
+      }
+    } catch (e) {
+      if (token === shelfEpoch) failure(e);
+    }
+  }
+  async function shelve(ids: string[], state: string) {
+    try {
+      undo = await act<string>('shelve', { ids, state });
+      review = null;
+      if (tab === 'wishlist') await shelf();
+      else if (searchMode) records = await act('records', { ids: records.map((r) => r.id) });
+      else {
+        records = await act('records', { ids: records.map((r) => r.id) });
+        discoveryRecords = records;
+        await (memoryRun ? prepareMemory(memoryText) : prepare());
+      }
+      notice =
+        state === 'wish'
+          ? 'Saved to Wishlist.'
+          : state === 'rejected'
+            ? 'Hidden. Less like this feedback saved.'
+            : 'Removed from Wishlist.';
+    } catch (e) {
+      failure(e);
+    }
+  }
+  async function undoShelf() {
+    try {
+      await act('undo', { token: undo });
+      undo = '';
+      if (tab === 'wishlist') await shelf();
+      else if (searchMode) records = await act('records', { ids: records.map((r) => r.id) });
+      else {
+        records = await act('records', { ids: records.map((r) => r.id) });
+        discoveryRecords = records;
+        await (memoryRun ? prepareMemory(memoryText) : prepare());
+      }
+      notice = 'Shelf choice undone.';
+    } catch (e) {
+      failure(e);
+    }
+  }
+  async function regionChanged() {
+    clearTimeout(preferenceTimer);
+    try {
+      await Promise.all(
+        jobs
+          .filter((j) => j.kind === 'catalog' && ['running', 'retrying'].includes(j.state))
+          .map((j) => act('cancel', { id: j.id }))
+      );
+      const preferences: Preferences = { scopeChoice, distance, direction, count, country, youtube };
+      preferenceWork = preferenceWork.then(() => act('discoveryPreferences', { preferences }));
+      await preferenceWork;
+      if (records.length) await act('hydrate', { ids: records.map((r) => r.id), retry: true });
+    } catch (e) {
+      failure(e);
+    }
+  }
+  async function explain(r: RecordRow) {
+    if (!review) return;
+    try {
+      await act('generate', { contextId: review.id, fresh: false, explain: r.id });
+      notice = 'Explanation requested. See AI activity.';
+    } catch (e) {
+      failure(e);
+    }
+  }
+  async function retryCatalog(id: string) {
+    try {
+      await act('hydrate', { ids: [id], retry: true });
+      await status();
+    } catch (e) {
+      failure(e);
+    }
+  }
+  function connection(r: RecordRow) {
+    const a = contextPage?.albums.find((a) => a.key === r.candidate.connections[0]?.ownedKey);
+    return a ? `For your ${a.artist} side.` : (r.candidate.connections[0]?.reason ?? r.candidate.reason ?? '');
+  }
+  /** The album a suggested track is on; the catalog's answer wins over the AI's. */
+  function albumOf(r: RecordRow) {
+    return r.candidate.kind === 'track' ? (r.catalog.album ?? r.candidate.album ?? '') : '';
+  }
+  async function preview(r: RecordRow, trackKey?: string, reveal = true) {
+    if (reveal) inspectId = r.id;
+    if (previewBusy) return false;
+    previewBusy = true;
+    pendingId = r.id;
+    const token = ++previewEpoch;
+    try {
+      if (previewId === r.id && (!trackKey || previewTrackKey === trackKey)) {
+        await stopListen();
+        return false;
+      }
+      await act('preview', { id: r.id, trackKey: trackKey ?? null });
+      if (token !== previewEpoch) {
+        await invoke('library_transport', { action: { kind: 'return' } });
+        return false;
+      }
+      previewId = r.id;
+      previewTrackKey = trackKey ?? null;
+      onplay();
+      return true;
+    } catch (e) {
+      if (token === previewEpoch) failure(e);
+      return false;
+    } finally {
+      previewBusy = false;
+      pendingId = null;
+    }
+  }
+  async function listen(at = 0) {
+    const clips = visible.filter(playable);
+    if (!listening || at >= clips.length) {
+      await stopListen();
+      return;
+    }
+    const reveal = inspectId === null || inspectId === focusId;
+    focusId = clips[at].id;
+    if (previewId !== focusId && !(await preview(clips[at], undefined, reveal))) listening = false;
+  }
+  async function openListen() {
+    listening = true;
+    inspectId = null;
+    await listen(0);
+  }
+  async function stepListen(delta: number, finish = false) {
+    const clips = visible.filter(playable),
+      at = clips.findIndex((r) => r.id === focusId) + delta;
+    if (at >= 0 && at < clips.length) await listen(at);
+    else if (finish) await stopListen();
+  }
+  /** Player bar Next/Previous during a preview: the adjacent playable clip in the visible list. */
+  async function stepPreview(delta: 1 | -1) {
+    if (listening) return stepListen(delta, delta > 0);
+    if (!previewId) return;
+    const clips = visible.filter(playable),
+      from = clips.findIndex((r) => r.id === previewId),
+      target = from < 0 ? undefined : clips[from + delta];
+    if (target) await preview(target, undefined, inspectId === null || inspectId === previewId);
+  }
+  $effect(() => {
+    previewNav.step = stepPreview;
+    return () => {
+      if (previewNav.step === stepPreview) previewNav.step = null;
+    };
+  });
+  async function stopListen() {
+    const token = ++previewEpoch;
+    previewBusy = true;
+    try {
+      await act('cancelPreview');
+      await invoke('library_transport', { action: { kind: 'return' } });
+      if (token === previewEpoch) {
+        listening = false;
+        previewId = null;
+        previewTrackKey = null;
+      }
+      onplay();
+    } catch (e) {
+      failure(e);
+    } finally {
+      if (token === previewEpoch) previewBusy = false;
+    }
+  }
+
+  $effect(() => {
+    applyAppearance();
+  });
+  $effect(() => {
+    if (!notice) return;
+    const shown = notice;
+    const t = setTimeout(() => {
+      if (notice === shown) {
+        notice = '';
+        undo = '';
+      }
+    }, 5000);
+    return () => clearTimeout(t);
+  });
+  const listenRecord = $derived(listening ? records.find((r) => r.id === focusId) : undefined);
+  async function skipFocused() {
+    const r = listenRecord;
+    if (!r) return;
+    const clips = visible.filter(playable),
+      next = clips[clips.findIndex((c) => c.id === r.id) + 1];
+    await shelve([r.id], 'rejected');
+    if (next && listening) await listen(visible.filter(playable).findIndex((c) => c.id === next.id));
+    else await stopListen();
+  }
+  function keys(e: KeyboardEvent) {
+    if (tab !== 'discover' && tab !== 'wishlist') return;
+    if (e.ctrlKey || e.metaKey || e.altKey || e.defaultPrevented) return;
+    const t = e.target as HTMLElement | null;
+    if (t?.closest('input,textarea,select,[contenteditable],dialog')) return;
+    if (e.key === 'Escape' && (listening || previewId)) {
+      e.preventDefault();
+      void stopListen();
+      return;
+    }
+    if (!listening) return;
+    if (e.key === 'ArrowRight' || e.key === 'n') {
+      e.preventDefault();
+      void stepListen(1, true);
+    } else if (e.key === 'ArrowLeft' || e.key === 'p') {
+      e.preventDefault();
+      void stepListen(-1);
+    } else if (e.key === 'l' && listenRecord && !isOwned(listenRecord)) {
+      e.preventDefault();
+      void shelve([listenRecord.id], listenRecord.state === 'wish' ? 'available' : 'wish');
+    } else if (e.key === 'x') {
+      e.preventDefault();
+      void skipFocused();
+    }
+  }
+  $effect(() => {
+    if (tab !== lastTab) {
+      lastTab = tab;
+      shelfEpoch++;
+      error = '';
+      if (tab !== 'discover') leaveSearch();
+      if (tab === 'wishlist') {
+        records = [];
+        void shelf();
+      } else if (tab === 'discover') {
+        records = discoveryRecords;
+        if (scopeChosen) void prepare();
+      }
+      if (tab !== 'discover' && tab !== 'wishlist' && (listening || previewId)) void stopListen();
+    }
+  });
+  $effect(() => {
+    const version = libraryVersion;
+    if (version > 0)
+      untrack(() => {
+        if (tab === 'wishlist') {
+          shelfOffset = 0;
+          void shelf();
+        } else if (tab === 'discover' && scopeChosen && providerReady) void prepare();
+      });
+  });
+  onMount(() => {
+    active = true;
+    void status(true);
+    void genrePage();
+    const timer = setInterval(() => !document.hidden && void status(), 1000);
+    return () => {
+      active = false;
+      contextEpoch++;
+      clearInterval(timer);
+      clearTimeout(prepareTimer);
+      clearTimeout(preferenceTimer);
+    };
+  });
+</script>
+
+<svelte:window onkeydown={keys} />
+<section class="discovery" use:paneSize aria-label={tab}>
+  <header hidden={tab === 'discover'}>
+    <h1>{tab === 'wishlist' ? 'Your Wishlist' : 'Discover'}</h1>
+  </header>
+  <ErrorBanner
+    {error}
+    help={errorHelp}
+    hidden={settingsOpen}
+    actions={tab === 'discover'}
+    busy={preparing || generationBusy}
+    {motion}
+    ondismiss={() => (error = '')}
+    onretry={retry}
+    onconfigure={configure}
+    {onactivity}
+  />
+  {#if tab === 'discover'}
+    <section class="discover-start" aria-label="Discovery collection">
+      <DiscoverySearch
+        {mode}
+        bind:memory
+        bind:query
+        {searchMode}
+        {searchBusy}
+        {generationBusy}
+        {preparing}
+        {starting}
+        {providerReady}
+        {memoryRun}
+        hasReview={!!review}
+        recordCount={records.length}
+        {hits}
+        {albumMatches}
+        {pick}
+        {pickLabel}
+        {counts}
+        {kind}
+        {typeTotal}
+        onsubmit={submitSearch}
+        onclear={clearSearch}
+        oncancel={cancelGeneration}
+        onmore={() => generate(true)}
+        onsource={setSource}
+        onartist={(id, type) => openArtist(id, undefined, type)}
+        onalbums={openAlbums}
+      />
+      {#if mode === 'taste'}
+        <DiscoveryTuning
+          {reference}
+          {scopeChoice}
+          scopeLabel={scopeMode === 'genre' ? genre : review?.label || scopeLabel}
+          {roots}
+          {distance}
+          bind:direction
+          bind:count
+          bind:country
+          {provider}
+          {youtube}
+          {youtubeReady}
+          {canGenerate}
+          {generationBusy}
+          hasRecords={aiRecords.length > 0}
+          {motion}
+          onclearreference={() => {
+            reference = null;
+            scopeChanged();
+          }}
+          onchoose={chooseScope}
+          ondistance={setDistance}
+          ontune={tuningChanged}
+          ongenerate={() => generate(aiRecords.length > 0)}
+          oncancel={cancelGeneration}
+          onregion={regionChanged}
+          onprovider={(next) => {
+            provider = next;
+            setConfig();
+          }}
+          onyoutube={setYoutube}
+          onconfigure={configure}
+          {onactivity}
+        />
+      {/if}
+      <ProviderGate show={mode !== 'catalog'} {configReady} {providerReady} {motion} onsetup={configure} />
+      {#if mode === 'taste' && review && contextPage}
+        <AlbumContext
+          {review}
+          page={contextPage}
+          offset={contextOffset}
+          loading={contextLoading}
+          busy={generationBusy || preparing}
+          label={reference ? reference.label : scopeMode === 'genre' ? genre : review.label}
+          {providerLabel}
+          {count}
+          {distance}
+          {motion}
+          onpage={contextAt}
+          onrefresh={prepare}
+        />
+      {:else if mode === 'taste' && preparing}<p class="context-progress dsc" role="status">
+          <span class="spinner" aria-hidden="true"></span>Reading your albums…
+        </p>{/if}
+      <DiscoveryEmpty
+        kind={emptyKind}
+        {genres}
+        {motion}
+        onscope={chooseScope}
+        onexample={(text) => {
+          memory = text;
+          void findByMemory();
+        }}
+      />
+    </section>
+  {:else if tab === 'wishlist'}
+    <WishlistFilters
+      bind:shelfState
+      bind:group
+      selected={selected.length}
+      onchange={() => void shelf()}
+      onreset={() => (shelfOffset = 0)}
+      onbulk={() => shelve(selected, shelfState === 'rejected' ? 'available' : 'removed')}
+      onexport={exportShelf}
+    />
+  {/if}
+  {#if tab === 'discover' || tab === 'wishlist'}
+    <ResultToolbar
+      hidden={tab === 'discover' && !records.length}
+      label={`${records.length} ${tab === 'discover' ? (searchMode ? 'releases' : 'finds') : 'records'}`}
+      bind:withPreviews
+      {listening}
+      canListen={visible.some(playable) && !previewBusy}
+      returnable={!!previewId}
+      onlisten={openListen}
+      onstop={stopListen}
+    />
+    {#if records.length && (catalogBusy || catalogDone)}<CatalogProgress {records} busy={catalogBusy} />{/if}
+    <div class="discovery-workspace" class:with-inspector={!!inspectorRecord}>
+      <div class="records-grid">
+        {#if tab === 'discover' && ((generationBusy && !searchMode) || searchBusy) && !records.length}{#each Array.from({ length: Math.min(count, 12) }, (_, i) => i) as i (i)}<div
+              class="ghost"
+              style={`animation-delay:${i * 60}ms`}
+              aria-hidden="true"
+            >
+              <div></div>
+              <span></span><span></span>
+            </div>{/each}{/if}
+        {#each visible as r, i (r.id)}
+          <div
+            class="record-slot"
+            in:fly={{ y: 14, duration: 320 * motion, delay: Math.min(i, 12) * 40 * motion }}
+            animate:flip={{ duration: 240 * motion }}
+          >
+            <RecordCard
+              record={r}
+              shelf={tab === 'wishlist'}
+              shelfLabel={group === 'genre' ? r.candidate.genre : r.scopeLabel}
+              selected={selected.includes(r.id)}
+              inspected={inspectId === r.id}
+              playing={previewId === r.id}
+              pending={pendingId === r.id}
+              owned={isOwned(r)}
+              playable={playable(r)}
+              checking={checkingNow(r)}
+              retrying={retryMode(r)}
+              {previewBusy}
+              source={source(r)}
+              connection={connection(r)}
+              album={albumOf(r)}
+              canExplain={!!review && !generationBusy}
+              {motion}
+              onselect={(on) => (selected = on ? [...selected, r.id] : selected.filter((id) => id !== r.id))}
+              oninspect={(e) => inspectRelease(r.id, e)}
+              onpreview={() => preview(r, undefined, false)}
+              onretry={() => retryCatalog(r.id)}
+              onshelve={(state) => shelve([r.id], state)}
+              onexplain={() => explain(r)}
+            />
+          </div>
+        {/each}
+      </div>
+      {#if inspectorRecord}{#key inspectorRecord.id}<div class:listen-view={listening}>
+            <ReleaseInspector
+              record={inspectorRecord}
+              {roots}
+              {previewId}
+              {previewTrackKey}
+              {previewBusy}
+              playable={playable(inspectorRecord)}
+              source={source(inspectorRecord)}
+              onpreview={preview}
+              onclose={closeInspector}
+              {onrun}
+              onprograms={() => {
+                settingsSection = 'programs';
+                settingsOpen = true;
+              }}
+              onsave={() => shelve([inspectorRecord!.id], inspectorRecord!.state === 'wish' ? 'available' : 'wish')}
+            />
+          </div>{/key}{/if}
+    </div>
+    {#if !visible.length && (tab === 'wishlist' || records.length > 0 || (searchMode && !searchBusy) || generationJob?.state === 'success')}<p
+        class="empty"
+        in:fade={{ duration: 200 * motion }}
+      >
+        {records.length
+          ? memoryRun && !withPreviews
+            ? 'The catalog could not confirm any of these tracks. Try describing it another way.'
+            : 'No playable finds yet. Turn off the headphones filter to see all.'
+          : searchMode
+            ? 'No releases listed for this search.'
+            : tab === 'wishlist'
+              ? 'No records on this shelf.'
+              : 'No new records this time. Try another direction.'}
+      </p>{/if}
+    {#if tab === 'wishlist'}<WishlistPager
+        total={shelfTotal}
+        offset={shelfOffset}
+        pageSize={50}
+        onpage={(next) => {
+          shelfOffset = next;
+          void shelf();
+        }}
+      />{/if}
+    {#if listenRecord}<ListenBar
+        record={listenRecord}
+        source={source(listenRecord)}
+        owned={isOwned(listenRecord)}
+        {motion}
+        onprevious={() => stepListen(-1)}
+        onstop={stopListen}
+        onnext={() => stepListen(1, true)}
+        onsave={() => shelve([listenRecord!.id], listenRecord!.state === 'wish' ? 'available' : 'wish')}
+        onskip={skipFocused}
+      />{/if}
+  {/if}
+  <ShelfNotice
+    {notice}
+    hidden={settingsOpen}
+    canUndo={!!undo && (tab === 'discover' || tab === 'wishlist')}
+    {motion}
+    onundo={undoShelf}
+  />
+</section>
+
+<SettingsDialog
+  bind:open={settingsOpen}
+  bind:section={settingsSection}
+  bind:error
+  bind:notice
+  {errorHelp}
+  {roots}
+  {playbackSettings}
+  {librarySettings}
+  {providerSettings}
+  onerror={(e) => failure(e)}
+/>
+
+{#snippet providerSettings()}
+  <ProviderSettings
+    bind:provider
+    bind:model
+    bind:ollamaUrl
+    bind:key
+    bind:dirty={configDirty}
+    {configs}
+    {jobs}
+    onprovider={setConfig}
+    onsaved={() => {
+      if (scopeChosen) void prepare();
+    }}
+    refresh={() => status()}
+    onnotice={(text) => (notice = text)}
+    onerror={(e) => failure(e)}
+  />
+  <PromptSettings onnotice={(text) => (notice = text)} onerror={(e) => failure(e)} />
+{/snippet}
+
+<style>
+  .discovery {
+    overflow: auto;
+    min-height: 0;
+    flex: 1;
+    padding: 18px 22px;
+    color: var(--ink);
+    position: relative;
+  }
+  h1 {
+    font-size: 26px;
+    font-weight: 450;
+    letter-spacing: -0.5px;
+    margin: 8px 0;
+  }
+  header[hidden] {
+    display: none;
+  }
+  .discover-start {
+    margin: 0 0 18px;
+    position: relative;
+  }
+  .empty {
+    padding: 40px 10px;
+    color: var(--muted);
+    font-size: 13px;
+    text-align: center;
+  }
+  .context-progress {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    color: var(--muted);
+    margin: 12px 0 0;
+    font-size: 11px;
+  }
+
+  /* Cards */
+  .records-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 172px), 1fr));
+    gap: 26px 20px;
+  }
+  .record-slot {
+    min-width: 0;
+  }
+  .ghost {
+    animation: breathe 1.4s ease-in-out infinite both;
+  }
+  .ghost div {
+    aspect-ratio: 1;
+    border-radius: 8px;
+    background: var(--panel);
+  }
+  .ghost span {
+    display: block;
+    height: 9px;
+    border-radius: 5px;
+    background: var(--panel);
+    margin-top: 12px;
+    width: 75%;
+  }
+  .ghost span + span {
+    width: 45%;
+    margin-top: 7px;
+  }
+  @keyframes breathe {
+    0%,
+    100% {
+      opacity: 0.45;
+    }
+    50% {
+      opacity: 1;
+    }
+  }
+  .discovery-workspace {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 26px;
+    align-items: start;
+  }
+  .discovery-workspace.with-inspector {
+    grid-template-columns: minmax(0, 1fr) minmax(280px, 32%);
+  }
+  .discovery-workspace > div {
+    min-width: 0;
+  }
+  .discovery-workspace .listen-view {
+    display: block;
+  }
+  .discovery-workspace.with-inspector .records-grid {
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 160px), 1fr));
+  }
+  @media (min-width: 1500px) {
+    .discovery-workspace.with-inspector {
+      grid-template-columns: minmax(0, 1fr) 360px;
+    }
+  }
+  @media (min-width: 761px) {
+    .discovery-workspace.with-inspector > div:last-child {
+      position: sticky;
+      top: 0;
+      align-self: start;
+    }
+  }
+  @media (max-width: 760px) {
+    .discovery-workspace.with-inspector {
+      grid-template-columns: minmax(0, 1fr);
+    }
+    .discovery-workspace.with-inspector > div:last-child {
+      grid-row: 1;
+    }
+    .records-grid,
+    .discovery-workspace.with-inspector .records-grid {
+      grid-template-columns: repeat(auto-fill, minmax(min(100%, 140px), 1fr));
+      gap: 20px 14px;
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .ghost {
+      animation: none;
+    }
+  }
+</style>

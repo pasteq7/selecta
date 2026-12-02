@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 256 256">
+  <defs>
+    <path id="cuecut-arm" d="M205 29c7 0 12 6 12 14v35c0 10-3 18-10 24l-17 14v16c0 8-4 12-11 12h-11c-7 0-11-4-11-11v-7c0-5 3-9 7-12l24-20c7-6 9-11 9-18V42c0-9 3-13 8-13Z"/>
+    <mask id="cuecut-disc" maskUnits="userSpaceOnUse" x="0" y="0" width="256" height="256">
+      <rect width="256" height="256" fill="#fff"/>
+      <use href="#cuecut-arm" fill="#000" stroke="#000" stroke-width="20" stroke-linejoin="round"/>
+    </mask>
+  </defs>
+  <rect width="256" height="256" rx="56" fill="#c4de9a"/>
+  <g fill="#233019">
+    <circle cx="118" cy="143" r="86" mask="url(#cuecut-disc)"/>
+    <use href="#cuecut-arm"/>
+  </g>
+  <circle cx="115" cy="145" r="24" fill="#c4de9a"/>
+  <circle cx="115" cy="145" r="6" fill="#233019"/>
+</svg>

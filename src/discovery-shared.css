@@ -1,0 +1,142 @@
+/*
+ * Base controls shared by the parts of the Discover / Wishlist screen (Discovery.svelte and the
+ * components it composes). Put `dsc` on a part's root element to opt in. Selectors are scoped to
+ * `.dsc`, with the same specificity the old single-file styles had, so nothing leaks into
+ * unrelated components such as RecordCard or ReleaseInspector.
+ */
+.dsc label {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 11px;
+  color: var(--muted);
+}
+.dsc input,
+.dsc select {
+  background: var(--field);
+  color: var(--ink);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 8px 9px;
+  font: inherit;
+  max-width: 100%;
+  min-width: 0;
+}
+.dsc button {
+  background: var(--field);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 8px 11px;
+  color: var(--ink);
+  font: inherit;
+  font-size: 11px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  transition:
+    background 0.15s,
+    color 0.15s,
+    opacity 0.15s,
+    transform 0.15s,
+    border-color 0.15s;
+}
+.dsc button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.dsc .primary {
+  background: var(--accent);
+  color: var(--on-accent);
+  font-weight: 500;
+  border-color: transparent;
+}
+.dsc .primary:not(:disabled):hover {
+  filter: brightness(1.08);
+}
+.dsc .icon-button {
+  border: 0;
+  background: transparent;
+  padding: 6px;
+  border-radius: 50%;
+  color: var(--muted);
+  justify-content: center;
+  line-height: 0;
+}
+.dsc .icon-button:not(:disabled):hover {
+  background: var(--panel);
+  color: var(--ink);
+}
+.dsc .sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+.dsc small {
+  color: var(--muted);
+  font-size: 11px;
+}
+.dsc summary {
+  cursor: pointer;
+}
+.dsc :is(input, select, button, summary):focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.dsc .scope-hint {
+  font-size: 12px;
+  color: var(--muted);
+  line-height: 1.7;
+}
+.dsc .spinner {
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  border: 2px solid currentColor;
+  border-right-color: transparent;
+  display: inline-block;
+  animation: dsc-spin 0.7s linear infinite;
+  flex: none;
+}
+@keyframes dsc-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+/* A pill-shaped segmented control (radiogroup of buttons). */
+.dsc .distance {
+  display: inline-flex;
+  padding: 3px;
+  border-radius: 999px;
+  background: var(--panel);
+  gap: 2px;
+}
+.dsc .distance button {
+  border: 0;
+  background: transparent;
+  border-radius: 999px;
+  padding: 6px 12px;
+  color: var(--muted);
+}
+.dsc .distance button.on {
+  background: var(--field);
+  color: var(--ink);
+  box-shadow: 0 1px 3px #0002;
+}
+/* Popover entrance, used by the artist picker and the options panel. */
+@keyframes dsc-pop {
+  from {
+    opacity: 0;
+    transform: translateY(-4px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}

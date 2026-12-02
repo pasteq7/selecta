@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-seed-fixture"
+description = "Enables the seed_fixture command without any pre-configured scope."
+commands.allow = ["seed_fixture"]
+
+[[permission]]
+identifier = "deny-seed-fixture"
+description = "Denies the seed_fixture command without any pre-configured scope."
+commands.deny = ["seed_fixture"]

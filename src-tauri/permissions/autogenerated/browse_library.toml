@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-browse-library"
+description = "Enables the browse_library command without any pre-configured scope."
+commands.allow = ["browse_library"]
+
+[[permission]]
+identifier = "deny-browse-library"
+description = "Denies the browse_library command without any pre-configured scope."
+commands.deny = ["browse_library"]

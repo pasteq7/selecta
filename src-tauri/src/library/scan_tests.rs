@@ -1,0 +1,494 @@
+use super::*;
+
+/// Interactive writes (settings, likes) must succeed while a scan is running; the scan
+/// commits in short batches instead of holding the single SQLite writer for the walk.
+#[test]
+fn writes_succeed_while_scan_is_running() {
+    let base = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .parent()
+        .unwrap()
+        .join(".local/tests")
+        .join(format!(
+            "scan-lock-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+    let lib = Library::new(&base).unwrap();
+    let music = base.with_extension("generated-music");
+    for i in 0..1600 {
+        fixtures::create_wav(&music.join(format!("Album {}/{i}.wav", i % 80)), 0.2).unwrap();
+    }
+    lib.add_root(&music).unwrap();
+    let done = Arc::new(AtomicBool::new(false));
+    let scanner = {
+        let (lib, done) = (lib.clone(), done.clone());
+        std::thread::spawn(move || {
+            let result = lib.scan(None);
+            done.store(true, Ordering::SeqCst);
+            result
+        })
+    };
+    let (mut during, mut failures) = (0, Vec::new());
+    while !done.load(Ordering::SeqCst) {
+        let db = lib.connect().unwrap();
+        let started = std::time::Instant::now();
+        let write = db.execute(
+            "UPDATE library_meta SET value=value WHERE key='revision'",
+            [],
+        );
+        if !done.load(Ordering::SeqCst) {
+            during += 1;
+        }
+        // A waiting write must get in well inside the 3 s busy timeout.
+        if let Err(e) = write {
+            failures.push(e.to_string());
+        } else if started.elapsed() > std::time::Duration::from_secs(1) {
+            failures.push(format!("write waited {:?}", started.elapsed()));
+        }
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    scanner.join().unwrap().unwrap();
+    assert!(failures.is_empty(), "writes blocked by scan: {failures:?}");
+    assert!(
+        during >= 3,
+        "scan finished too fast to exercise locking ({during})"
+    );
+    let total: i64 = lib
+        .connect()
+        .unwrap()
+        .query_row(
+            "SELECT count(*) FROM library_tracks WHERE removed=0",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(total, 1600);
+}
+
+#[test]
+fn filename_numbers_are_read_only_when_unambiguous() {
+    use super::scan::numbered_name;
+    assert_eq!(numbered_name("03. 경고"), Some((None, 3, "경고")));
+    assert_eq!(
+        numbered_name("04 - More Than I Can Say"),
+        Some((None, 4, "More Than I Can Say"))
+    );
+    assert_eq!(numbered_name("05_짝사랑"), Some((None, 5, "짝사랑")));
+    assert_eq!(
+        numbered_name("07-하루하루 (Original)"),
+        Some((None, 7, "하루하루 (Original)"))
+    );
+    assert_eq!(numbered_name("2-03 Title"), Some((Some(2), 3, "Title")));
+    assert_eq!(numbered_name("1979"), None);
+    assert_eq!(numbered_name("2024 Remaster"), None);
+    assert_eq!(numbered_name("00 Intro"), None);
+    assert_eq!(numbered_name("12."), None);
+    assert_eq!(numbered_name("Intro"), None);
+}
+
+#[test]
+fn cue_image_is_split_into_tracks_and_follows_its_sheet() {
+    let base = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .parent()
+        .unwrap()
+        .join(".local/tests")
+        .join(format!("cue-scan-{}", std::process::id()));
+    let lib = Library::new(&base).unwrap();
+    let music = base.with_extension("generated-music");
+    let dir = music.join("Generated Album");
+    fixtures::create_wav(&dir.join("image.wav"), 10.).unwrap();
+    let sheet = |title: &str| {
+        format!("PERFORMER \"Generated Band\"\nTITLE \"Generated Album\"\nFILE \"image.wav\" WAVE\n  TRACK 01 AUDIO\n    TITLE \"{title}\"\n    INDEX 01 00:00:00\n  TRACK 02 AUDIO\n    TITLE \"Second\"\n    PERFORMER \"Guest\"\n    INDEX 01 00:04:00\n  TRACK 03 AUDIO\n    TITLE \"Third\"\n    INDEX 01 00:07:30\n")
+    };
+    std::fs::write(dir.join("image.cue"), sheet("First")).unwrap();
+    lib.add_root(&music).unwrap();
+    lib.scan(None).unwrap();
+    let rows = |lib: &Library| -> Vec<(i64, String, String, f64, f64, String)> {
+        lib.connect()
+            .unwrap()
+            .prepare("SELECT id,title,artist,cue_start,duration,relative FROM library_tracks WHERE removed=0 ORDER BY track")
+            .unwrap()
+            .query_map([], |r| {
+                Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?))
+            })
+            .unwrap()
+            .collect::<std::result::Result<_, _>>()
+            .unwrap()
+    };
+    let first = rows(&lib);
+    assert_eq!(first.len(), 3, "one row per CUE track: {first:?}");
+    let titles: Vec<_> = first.iter().map(|r| r.1.as_str()).collect();
+    assert_eq!(titles, ["First", "Second", "Third"]);
+    assert_eq!(
+        first[0].2, "Generated Band",
+        "track artist falls back to the album performer"
+    );
+    assert_eq!(first[1].2, "Guest");
+    assert!((first[1].3 - 4.).abs() < 1e-6 && (first[2].3 - 7.4).abs() < 1e-6);
+    assert!(
+        (first[0].4 - 4.).abs() < 0.05
+            && (first[1].4 - 3.4).abs() < 0.05
+            && (first[2].4 - 2.6).abs() < 0.1
+    );
+    assert!(
+        first.iter().all(|r| r.5 == first[0].5),
+        "tracks share one audio file"
+    );
+    let (start, length) = query::playback_file(&lib, first[1].0).unwrap().cue.unwrap();
+    assert!(
+        (start - 4.).abs() < 1e-6 && (length - 3.4).abs() < 0.05,
+        "{start} {length}"
+    );
+
+    // An unchanged rescan keeps the same rows.
+    lib.scan(None).unwrap();
+    assert_eq!(
+        rows(&lib).iter().map(|r| r.0).collect::<Vec<_>>(),
+        first.iter().map(|r| r.0).collect::<Vec<_>>()
+    );
+
+    // Editing the sheet updates the same tracks in place.
+    std::fs::write(dir.join("image.cue"), sheet("Renamed First")).unwrap();
+    lib.scan(None).unwrap();
+    let edited = rows(&lib);
+    assert_eq!(
+        edited.iter().map(|r| r.0).collect::<Vec<_>>(),
+        first.iter().map(|r| r.0).collect::<Vec<_>>()
+    );
+    assert_eq!(edited[0].1, "Renamed First");
+
+    // Without the sheet the image is one ordinary track again.
+    std::fs::remove_file(dir.join("image.cue")).unwrap();
+    lib.scan(None).unwrap();
+    let plain = rows(&lib);
+    assert_eq!(plain.len(), 1, "{plain:?}");
+    assert!((plain[0].4 - 10.).abs() < 0.1);
+    assert!(query::playback_file(&lib, plain[0].0)
+        .unwrap()
+        .cue
+        .is_none());
+}
+
+#[test]
+fn dsd_files_are_indexed_with_their_tags_and_play_as_pcm() {
+    use super::dsd::fixtures;
+    let base = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .parent()
+        .unwrap()
+        .join(".local/tests")
+        .join(format!("dsd-scan-{}", std::process::id()));
+    let lib = Library::new(&base).unwrap();
+    let music = base.with_extension("generated-music");
+    let dir = music.join("Generated DSD");
+    std::fs::create_dir_all(&dir).unwrap();
+    let tag = fixtures::id3("Tagged Tone", "Generated Band", "Generated DSD Album");
+    std::fs::write(
+        dir.join("01 Tagged Tone.dsf"),
+        fixtures::dsf(1.0, 0.5, Some(&tag)),
+    )
+    .unwrap();
+    std::fs::write(dir.join("02 Plain Tone.dff"), fixtures::dff(2.0, 0.5, None)).unwrap();
+    std::fs::write(dir.join("03 Broken.dsf"), b"DSD not really").unwrap();
+    lib.add_root(&music).unwrap();
+    lib.scan(None).unwrap();
+    type Row = (i64, String, String, String, f64, i64, i64, String);
+    let rows: Vec<Row> = lib
+        .connect()
+        .unwrap()
+        .prepare("SELECT id,title,album,format,duration,sample_rate,bit_depth,metadata_status FROM library_tracks WHERE removed=0 ORDER BY relative")
+        .unwrap()
+        .query_map([], |r| {
+            Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?, r.get(6)?, r.get(7)?))
+        })
+        .unwrap()
+        .collect::<std::result::Result<_, _>>()
+        .unwrap();
+    assert_eq!(rows.len(), 3, "{rows:?}");
+    let (tagged, plain, broken) = (&rows[0], &rows[1], &rows[2]);
+    assert_eq!(
+        (tagged.1.as_str(), tagged.2.as_str(), tagged.3.as_str()),
+        ("Tagged Tone", "Generated DSD Album", "dsf")
+    );
+    assert_eq!(tagged.7, "tagged");
+    assert!((tagged.4 - 1.).abs() < 0.01 && (plain.4 - 2.).abs() < 0.01);
+    assert_eq!((tagged.5, tagged.6), (2_822_400, 1));
+    // No tag: the file name gives the title, the folder the album.
+    assert_eq!(
+        (plain.1.as_str(), plain.2.as_str(), plain.3.as_str()),
+        ("Plain Tone", "Generated DSD", "dff")
+    );
+    assert_eq!(broken.7, "unreadable metadata");
+    // The player sees the PCM rate mpv decodes DSD64 to.
+    let file = query::playback_file(&lib, tagged.0).unwrap();
+    assert_eq!(
+        (file.sample_rate(), file.channels()),
+        (Some(352_800.), Some(2))
+    );
+    // DSD counts as lossless and hi-res.
+    let db = lib.connect().unwrap();
+    for quality in ["lossless", "hires"] {
+        let n: i64 = db
+            .query_row(
+                &format!(
+                    "SELECT count(*) FROM library_tracks t WHERE t.removed=0 AND {}",
+                    match quality {
+                        "lossless" => super::query::LOSSLESS_SQL.to_owned(),
+                        _ => format!(
+                            "{} AND (t.bit_depth>16 OR t.sample_rate>48000)",
+                            super::query::LOSSLESS_SQL
+                        ),
+                    }
+                ),
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert!(n >= 2, "{quality}: {n}");
+    }
+    drop(db);
+    drop(file);
+    drop(lib);
+    let _ = std::fs::remove_dir_all(&base);
+    let _ = std::fs::remove_dir_all(&music);
+}
+
+#[test]
+fn classical_tags_are_indexed_searchable_and_browsable() {
+    use lofty::{
+        config::WriteOptions,
+        file::TaggedFileExt,
+        tag::{ItemKey, TagExt},
+    };
+    let base = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .parent()
+        .unwrap()
+        .join(".local/tests")
+        .join(format!("composer-scan-{}", std::process::id()));
+    let lib = Library::new(&base).unwrap();
+    let music = base.with_extension("generated-music");
+    let dir = music.join("Generated Symphony");
+    for (n, name) in ["one.wav", "two.wav"].iter().enumerate() {
+        let path = dir.join(name);
+        fixtures::create_wav(&path, 1.).unwrap();
+        fixtures::tag(
+            &path,
+            fixtures::Tags {
+                title: name,
+                artist: "Generated Orchestra",
+                album: "Generated Symphony",
+                genre: "Classical",
+                year: 2001,
+                track: n as u32 + 1,
+                disc: 1,
+                edition: "",
+                picture: None,
+            },
+        )
+        .unwrap();
+    }
+    let path = dir.join("two.wav");
+    let mut file = lofty::read_from_path(&path).unwrap();
+    let tag = file.primary_tag_mut().unwrap();
+    tag.insert_text(ItemKey::Composer, "Generated Composer".into());
+    tag.insert_text(ItemKey::Work, "Symphony No. 9".into());
+    tag.insert_text(ItemKey::Movement, "Scherzo".into());
+    tag.insert_text(ItemKey::MovementNumber, "2/4".into());
+    tag.insert_text(ItemKey::Conductor, "Generated Conductor".into());
+    tag.save_to_path(&path, WriteOptions::default()).unwrap();
+    lib.add_root(&music).unwrap();
+    lib.scan(None).unwrap();
+
+    let tracks = |filter: query::Filter| {
+        query::browse(
+            &lib,
+            query::Request {
+                view: query::View::Tracks,
+                filter,
+                ..Default::default()
+            },
+        )
+        .unwrap()
+        .tracks
+    };
+    let all = tracks(query::Filter::default());
+    assert_eq!(all.len(), 2);
+    let tagged = all.iter().find(|t| t.title == "two.wav").unwrap();
+    assert_eq!(
+        (
+            tagged.composer.as_str(),
+            tagged.work.as_str(),
+            tagged.movement.as_str(),
+            tagged.movement_number,
+            tagged.movement_total
+        ),
+        ("Generated Composer", "Symphony No. 9", "Scherzo", 2, 4)
+    );
+    assert_eq!(tagged.conductor, "Generated Conductor");
+    assert!(
+        tagged.performer.is_empty(),
+        "ID3 has no generic performer key"
+    );
+    let plain = all.iter().find(|t| t.title == "one.wav").unwrap();
+    assert!(plain.composer.is_empty() && plain.work.is_empty() && plain.movement_number == 0);
+
+    for search in [
+        "generated composer",
+        "symphony no. 9",
+        "scherzo",
+        "generated conductor",
+    ] {
+        let found = tracks(query::Filter {
+            search: search.into(),
+            ..Default::default()
+        });
+        assert_eq!(found.len(), 1, "search {search:?}");
+    }
+    let by_composer = tracks(query::Filter {
+        composer: Some("Generated Composer".into()),
+        ..Default::default()
+    });
+    assert_eq!(
+        by_composer.iter().map(|t| t.id).collect::<Vec<_>>(),
+        [tagged.id]
+    );
+    let by_conductor = tracks(query::Filter {
+        conductor: Some("generated conductor".into()),
+        ..Default::default()
+    });
+    assert_eq!(
+        by_conductor.len(),
+        1,
+        "conductor filter is case-insensitive"
+    );
+    let facet = |prefix: &str| {
+        query::facets(
+            &lib,
+            query::FacetRequest {
+                kind: "composer".into(),
+                prefix: prefix.into(),
+                offset: 0,
+            },
+        )
+        .unwrap()
+    };
+    assert_eq!(
+        facet(""),
+        ["Generated Composer"],
+        "untagged tracks are not a composer"
+    );
+    assert_eq!(facet("gen"), ["Generated Composer"]);
+    assert!(facet("x").is_empty());
+    let conductors = query::facets(
+        &lib,
+        query::FacetRequest {
+            kind: "conductor".into(),
+            prefix: String::new(),
+            offset: 0,
+        },
+    )
+    .unwrap();
+    assert_eq!(conductors, ["Generated Conductor"]);
+
+    drop(lib);
+    let _ = std::fs::remove_dir_all(&base);
+    let _ = std::fs::remove_dir_all(&music);
+}
+
+#[test]
+fn performers_are_distinct_and_joined() {
+    use lofty::tag::{ItemKey, ItemValue, Tag, TagItem, TagType};
+    let mut tag = Tag::new(TagType::VorbisComments);
+    for name in ["First Soloist", " Second Soloist ", "First Soloist", ""] {
+        tag.push(TagItem::new(
+            ItemKey::Performer,
+            ItemValue::Text(name.into()),
+        ));
+    }
+    assert_eq!(scan::performers(&tag), "First Soloist; Second Soloist");
+    assert_eq!(scan::performers(&Tag::new(TagType::VorbisComments)), "");
+}
+
+#[test]
+fn rip_logs_mark_their_folder_and_follow_changes() {
+    let base = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .parent()
+        .unwrap()
+        .join(".local/tests")
+        .join(format!("riplog-scan-{}", std::process::id()));
+    let lib = Library::new(&base).unwrap();
+    let music = base.with_extension("generated-music");
+    let dir = music.join("Generated Rip");
+    fixtures::create_wav(&dir.join("01.wav"), 1.).unwrap();
+    fixtures::create_wav(&music.join("Other").join("02.wav"), 1.).unwrap();
+    let log = |second: &str, summary: &str| {
+        format!("Exact Audio Copy V1.6 from 23. October 2020\n\nUsed drive  : GENERATED   Adapter: 1  ID: 0\n\nRead mode               : Secure\n\nTrack  1\n\n     Accurately ripped (confidence 5)  [A]  (AR v2)\n     Copy OK\n\nTrack  2\n\n{second}\n\n{summary}\n\nEnd of status report\n")
+    };
+    std::fs::write(
+        dir.join("Generated Rip.log"),
+        log(
+            "     Accurately ripped (confidence 2)  [B]  (AR v2)",
+            "No errors occurred",
+        ),
+    )
+    .unwrap();
+    std::fs::write(dir.join("notes.log"), "not a rip log").unwrap();
+    lib.add_root(&music).unwrap();
+    lib.scan(None).unwrap();
+    let tracks = |quality: Option<&str>| {
+        query::browse(
+            &lib,
+            query::Request {
+                view: query::View::Tracks,
+                filter: query::Filter {
+                    quality: quality.map(Into::into),
+                    ..Default::default()
+                },
+                ..Default::default()
+            },
+        )
+        .unwrap()
+        .tracks
+    };
+    let rip = |title: &str| tracks(None).iter().find(|t| t.title == title).unwrap().rip;
+    assert_eq!(rip("01"), riplog::ACCURATE);
+    assert_eq!(rip("02"), riplog::NONE, "other folders are unaffected");
+    let accurate = tracks(Some("accurate"));
+    assert_eq!(accurate.len(), 1);
+    let details = personal::details(&lib, accurate[0].id).unwrap();
+    let logs = details.rip_logs.as_array().unwrap();
+    assert_eq!(logs.len(), 1, "only the EAC log is summarised: {logs:?}");
+    assert_eq!(logs[0]["ripper"], "EAC");
+    assert_eq!(logs[0]["accurate"], 2);
+
+    // Unchanged logs are not re-read; a changed log is.
+    lib.scan(None).unwrap();
+    assert_eq!(rip("01"), riplog::ACCURATE);
+    std::fs::write(
+        dir.join("Generated Rip.log"),
+        log(
+            "     Suspicious position 0:01:00\n     Copy finished",
+            "There were errors",
+        ),
+    )
+    .unwrap();
+    lib.scan(None).unwrap();
+    assert_eq!(rip("01"), riplog::PROBLEM);
+    assert_eq!(tracks(Some("ripissues")).len(), 1);
+
+    std::fs::remove_file(dir.join("Generated Rip.log")).unwrap();
+    lib.scan(None).unwrap();
+    assert_eq!(rip("01"), riplog::NONE);
+    assert!(personal::details(&lib, accurate[0].id)
+        .unwrap()
+        .rip_logs
+        .as_array()
+        .unwrap()
+        .is_empty());
+
+    drop(lib);
+    let _ = std::fs::remove_dir_all(&base);
+    let _ = std::fs::remove_dir_all(&music);
+}
