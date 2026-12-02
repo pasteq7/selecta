@@ -1,6 +1,6 @@
 [package]
 name = "selecta"
-version = "0.1.0"
+version = "0.1.1"
 edition = "2021"
 rust-version = "1.90"
 description = "Selecta: a local-first music player and library manager for Windows"
