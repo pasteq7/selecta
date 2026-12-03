@@ -108,6 +108,7 @@ export async function playGenre(value: string | null) {
     lib.genreNav++;
     resetFocus();
     lib.missingArtwork = false;
+    lib.quality = '';
     lib.rootId = null;
     lib.genre = value ?? '';
     lib.unknownGenre = value !== null && !value;

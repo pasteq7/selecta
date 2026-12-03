@@ -199,6 +199,9 @@ export function playing(id: number | null, follow: boolean, shuffled: boolean, s
   lib.followShuffled = shuffled;
   if (id === null) return;
   void tick().then(() => slideHighlight(from, trackRow(id)));
+  // Genre play moves the view to its own collection and reveals the track itself; following here would cancel
+  // that reveal and place the track against the previous genre's page.
+  if (lib.startingGenre !== undefined) return;
   // While the reader is browsing, the now-playing pill points the way instead of moving the list.
   if (lib.screen === 'library' && follow && (skipped || Date.now() - lib.lastBrowse > browseQuiet))
     void reveal(id, false, shuffled);

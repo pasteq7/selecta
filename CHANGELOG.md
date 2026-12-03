@@ -13,6 +13,7 @@ Test commands, verification notes and the reasoning behind a change belong in th
 - Track details is redesigned and always fits the window, with Save kept in reach at any text size.
 - The library no longer shows the "1–6 of 6" count below the list.
 - Release notes in Settings > Updates fold into one quiet line at the bottom of the page, opening into a compact list.
+- Playing a genre from the sidebar always switches the library to that genre and shows the playing track, also with "Jump to the playing track" on.
 
 ## [0.1.6] - 2026-12-03
 

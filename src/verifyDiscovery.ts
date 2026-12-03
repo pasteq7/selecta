@@ -156,6 +156,23 @@ export async function verifyDiscovery() {
   require(ordered.rows.map((r) => r.id).join() ===
     expected.tracks.map((t) => t.id).join(), 'Full genre starts in album order despite search');
   checks.push('Hover/focus play; complete genre in album order; unrelated search excluded');
+  // With "Jump to the playing track" on, the follow reveal must not cancel the switch to the played genre.
+  const otherGenre = Array.from(document.querySelectorAll<HTMLElement>('.genre-name[data-genre]'))
+    .map((node) => node.dataset.genre!)
+    .find((value) => value && value !== 'Ambient')!;
+  require(otherGenre, 'A second generated genre is listed');
+  await invoke('library_transport', { action: { kind: 'follow', enabled: true } });
+  document.querySelector<HTMLButtonElement>(`.genre-play[aria-label="Play ${otherGenre}"]`)!.click();
+  await until(async () => {
+    const s = await invoke<Session>('library_player');
+    return s.player.running && s.current?.genre === otherGenre;
+  }, 'Other genre starts with follow on');
+  await invoke('library_transport', { action: { kind: 'pause' } });
+  await revealed();
+  require(document.querySelector('.genre-name.selected')?.textContent?.trim() ===
+    otherGenre, 'Genre Play with follow on switches to the played genre');
+  await invoke('library_transport', { action: { kind: 'follow', enabled: false } });
+  checks.push('Genre Play with follow on switches collection and reveals the playing track');
   await until(() => !!document.querySelector('.player-bar [aria-label="Shuffle"]:not(:disabled)'), 'Shuffle available');
   document.querySelector<HTMLButtonElement>('.player-bar [aria-label="Shuffle"]')!.click();
   await until(async () => (await invoke<Session>('library_player')).shuffled, 'Footer enables native shuffle');
