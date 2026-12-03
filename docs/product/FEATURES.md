@@ -49,7 +49,7 @@ Current behaviour and the design decisions behind it, by area. Native boundaries
 
 ### Library reliability
 
-- Rust records Windows volume/file IDs for roots, folders and tracks. Two-second directory-stamp checks plus periodic identity audits reconnect renamed/moved folders without reparsing; `OpenFileById` catches same-volume moves made while Selecta was closed. Handles are not held (that would block renames). Cross-volume copies need an explicit rescan.
+- Rust records Windows volume/file IDs for roots, folders and tracks. Two-second directory-stamp checks plus periodic identity audits reconnect renamed/moved folders without reparsing; `OpenFileById` catches same-volume moves made while Selecta was closed. Handles are not held (that would block renames). Cross-volume copies made while Selecta was closed need an explicit rescan. Roots without a folder watch (USB, SD, network, or a watch that failed) are polled: a known folder whose modified time changed in place is indexed like a watch's additions (the root's own folder refreshes the whole root, after 3 s of quiet, never pruning), so new music appears without a rescan; deletions there wait for a rescan or the startup prune.
 - Path checks detect in a read snapshot and apply a revision-checked plan in a short transaction; steady checks take no writer lock. Read/write transactions take the writer first to avoid WAL promotion failures.
 
 ### Artwork

@@ -149,8 +149,22 @@ impl Library {
                 let relink = idle && changes.take_relink(RELINK_QUIET);
                 if idle && (relink || std::time::Instant::now() >= next_check) {
                     let started = std::time::Instant::now();
-                    if lib.synchronize(false).unwrap_or(false) {
+                    let mut touched = Vec::new();
+                    if lib.synchronize_with(false, &mut touched).unwrap_or(false) {
                         roots_read = None;
+                    }
+                    // Roots without a watch (USB, SD, network, or a watch that failed) learn
+                    // of new music from their folders' changed times instead: index the
+                    // folders that changed, the way a watch's additions are.
+                    for (root, relative) in touched {
+                        if watches.watched(root) {
+                            continue;
+                        }
+                        if relative.is_empty() {
+                            changes.restore(root, Vec::new(), true);
+                        } else {
+                            changes.restore(root, vec![PathBuf::from(relative)], false);
+                        }
                     }
                     // Unwatched roots: every 2 s, but 19x as long as a pass took when that is
                     // more, so a big library never keeps a core busy (at most ~5%).
@@ -359,6 +373,11 @@ impl Library {
         self.synchronize(true)
     }
     fn synchronize(&self, wait: bool) -> Result<bool> {
+        self.synchronize_with(wait, &mut Vec::new())
+    }
+    /// `synchronize`, also listing (root id, relative path) of known folders whose modified
+    /// time changed in place since the last pass: something inside was added or removed.
+    fn synchronize_with(&self, wait: bool, touched: &mut Vec<(i64, String)>) -> Result<bool> {
         // Filesystem work uses a read snapshot. Never reserve the SQLite writer while
         // opening hundreds of directories: interactive likes/settings must stay writable.
         let db = self.connect()?;
@@ -488,6 +507,13 @@ impl Library {
                 }
                 let stamp = file.metadata().map_err(err)?.modified().map_err(err)?;
                 next_stamps.insert((root.id, id), stamp);
+                if next == relative
+                    && old_stamps
+                        .get(&(root.id, id))
+                        .is_some_and(|old| *old != stamp)
+                {
+                    touched.push((root.id, relative.clone()));
+                }
                 if old_stamps.get(&(root.id, id)) != Some(&stamp) || next != relative {
                     let updates = plan_filenames(&db, root.id, id, &actual, &path)?;
                     changed |= !updates.is_empty();
@@ -695,4 +721,37 @@ fn plan_filenames(
         }
     }
     Ok(updates)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn folders_changed_in_place_are_reported_for_polling() {
+        let base = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .parent()
+            .unwrap()
+            .join(".local/tests")
+            .join(format!("poll-roots-{}-{}", std::process::id(), now()));
+        let lib = Library::new(&base).unwrap();
+        let music = base.with_extension("generated-music");
+        fixtures::create_wav(&music.join("Album/01.wav"), 0.2).unwrap();
+        lib.add_root(&music).unwrap();
+        lib.scan(None).unwrap();
+        let pass = || {
+            let mut touched = Vec::new();
+            lib.synchronize_with(false, &mut touched).unwrap();
+            touched
+        };
+        // The first pass only learns the folders' times.
+        pass();
+        assert!(pass().is_empty(), "nothing changed");
+        fixtures::create_wav(&music.join("Album/02.wav"), 0.2).unwrap();
+        let touched: Vec<String> = pass().into_iter().map(|(_, r)| r).collect();
+        assert_eq!(touched, ["Album"]);
+        std::fs::create_dir(music.join("New Album")).unwrap();
+        let touched: Vec<String> = pass().into_iter().map(|(_, r)| r).collect();
+        assert_eq!(touched, [""], "a new top-level folder touches the root");
+    }
 }

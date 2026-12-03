@@ -84,7 +84,7 @@ Full list: [FEATURES](docs/product/FEATURES.md).
 ## Good to know
 
 - Hotkeys work only while Selecta is running.
-- USB, SD and network folders need a rescan to pick up new files.
+- USB, SD and network folders pick up new music within about half a minute; files deleted there leave the library on the next rescan or restart.
 - Gapless joins tracks with the same sample rate.
 
 ## Uninstall

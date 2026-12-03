@@ -153,6 +153,12 @@ pub(super) struct Watches {
 impl Watches {
     /// Starts and stops watches to match `roots`. Returns true when every reachable root is
     /// watched, so the timed check can slow down.
+    /// Whether a live watch reports this root's changes.
+    pub(super) fn watched(&self, root: i64) -> bool {
+        self.active
+            .get(&root)
+            .is_some_and(|w| w.alive.load(Ordering::Relaxed))
+    }
     pub(super) fn update(&mut self, roots: &[Root], changes: &Arc<Changes>) -> bool {
         self.active.retain(|id, w| {
             w.alive.load(Ordering::Relaxed)
