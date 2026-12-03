@@ -1,3 +1,11 @@
+<script module lang="ts">
+  import type { Range, Summary, TopTrack } from './lib/stats';
+
+  // The last summary of each range, kept across visits: coming back to Stats shows the
+  // previous numbers at once while fresh ones load, instead of an empty page.
+  const cache = new Map<Range, Summary>();
+</script>
+
 <script lang="ts">
   import { invoke } from '@tauri-apps/api/core';
   import { message } from './lib/types';
@@ -8,7 +16,6 @@
   import StatsTrends from './StatsTrends.svelte';
   import { hours, plural, tzOffset } from './lib/statsFormat';
   import './stats-shared.css';
-  import type { Range, Summary, TopTrack } from './lib/stats';
 
   let {
     revision = null,
@@ -54,8 +61,9 @@
     ['year', 'This year'],
     ['all', 'All time'],
   ];
-  let range = $state<Range>(savedRange());
-  let data = $state<Summary | null>(null),
+  const initialRange = savedRange();
+  let range = $state<Range>(initialRange);
+  let data = $state<Summary | null>(cache.get(initialRange) ?? null),
     loading = $state(true),
     error = $state(''),
     confirmClear = $state(false);
@@ -78,12 +86,14 @@
 
   async function fetch() {
     const id = ++epoch;
+    const r = range;
     loading = true;
     error = '';
     try {
       const result = await invoke<Summary>('collection_action', {
-        action: { kind: 'stats', from: rangeStart(range), offset: tzOffset() },
+        action: { kind: 'stats', from: rangeStart(r), offset: tzOffset() },
       });
+      cache.set(r, result);
       if (id === epoch) data = result;
     } catch (e) {
       if (id === epoch) error = message(e);
@@ -92,7 +102,10 @@
     }
   }
   function pick(r: Range) {
+    if (r === range) return;
     range = r;
+    // Never show another range's numbers under this range's label.
+    data = cache.get(r) ?? null;
     try {
       localStorage.setItem('selecta.statsRange', r);
     } catch {}
@@ -115,6 +128,7 @@
     confirmClear = false;
     try {
       await invoke('collection_action', { action: { kind: 'clearHistory' } });
+      cache.clear();
       await fetch();
     } catch (e) {
       error = message(e);
@@ -143,6 +157,26 @@
     {#if error}<div class="note" role="alert">
         <p>{error}</p>
         <button class="secondary" onclick={() => void fetch()}>Retry</button>
+      </div>
+    {:else if !data}<div class="skeleton" role="status" aria-label="Loading stats">
+        <div class="hero">
+          <div class="lead"><i class="label"></i><i class="value"></i><i class="sub"></i></div>
+          <div class="facts">
+            {#each { length: 4 }, i (i)}<div><i class="label"></i><i class="fact"></i></div>{/each}
+          </div>
+        </div>
+        <div class="trends">
+          {#each { length: 2 }, i (i)}<div class="card"><i class="label"></i><i class="chart"></i></div>{/each}
+        </div>
+        <div class="section-head"><i class="label"></i></div>
+        <div class="shelf">
+          {#each { length: 7 }, i (i)}<div><i class="cover"></i><i class="sub"></i><i class="label"></i></div>{/each}
+        </div>
+        <div class="lists">
+          {#each { length: 2 }, i (i)}<div class="card">
+              <i class="label"></i>{#each { length: 6 }, j (j)}<i class="row"></i>{/each}
+            </div>{/each}
+        </div>
       </div>
     {:else if data && !data.plays}<div class="note">
         <strong>{data.since ? 'Nothing played in this range' : 'No listening history yet'}</strong>
@@ -318,6 +352,74 @@
   }
   .note p {
     margin: 6px 0 0;
+  }
+
+  /* Loading skeleton: the page's own boxes, with bars where the numbers will be */
+  .skeleton i {
+    display: block;
+    border-radius: 5px;
+    background: color-mix(in srgb, var(--muted) 14%, transparent);
+    animation: pulse 1.4s ease-in-out infinite;
+  }
+  .skeleton .label {
+    width: 72px;
+    height: 10px;
+  }
+  .skeleton .value {
+    width: 150px;
+    height: 44px;
+    margin: 4px 0;
+    border-radius: 8px;
+  }
+  .skeleton .sub {
+    width: 110px;
+    height: 12px;
+  }
+  .skeleton .fact {
+    width: 56px;
+    height: 20px;
+    margin-top: 6px;
+  }
+  .skeleton .chart {
+    height: 161px;
+    margin-top: 24px;
+    border-radius: 8px;
+  }
+  .skeleton .section-head {
+    margin-top: 40px;
+  }
+  .skeleton .shelf {
+    display: grid;
+    grid-auto-flow: column;
+    grid-auto-columns: 148px;
+    gap: 16px;
+    overflow: hidden;
+  }
+  .skeleton .shelf div {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .skeleton .cover {
+    aspect-ratio: 1;
+    border-radius: 10px;
+  }
+  .skeleton .row {
+    height: 14px;
+    margin-top: 14px;
+  }
+  .skeleton .row:nth-child(odd) {
+    width: 82%;
+  }
+  @keyframes pulse {
+    50% {
+      opacity: 0.45;
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .skeleton i {
+      animation: none;
+    }
   }
 
   /* Hero summary */

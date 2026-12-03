@@ -141,6 +141,8 @@ pub fn initialize(db: &Connection) -> Result<()> {
         CREATE INDEX IF NOT EXISTS idx_library_conductor ON library_tracks(removed,conductor_sort,album_sort,disc,track,id);
         -- Covers the genre facet: few distinct genres means it reads every row, and without `genre` in an index that is a full table read (about 1 s on a cold disk at 20k tracks).
         CREATE INDEX IF NOT EXISTS idx_library_genre_facet ON library_tracks(removed,genre_sort,genre);
+        -- Covers the Stats formats breakdown, which also reads every row: same full-table read otherwise.
+        CREATE INDEX IF NOT EXISTS idx_library_formats ON library_tracks(removed,format,size,duration);
         CREATE TABLE IF NOT EXISTS selected_artwork(track_id INTEGER PRIMARY KEY REFERENCES library_tracks(id),art_key TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS playlists(id INTEGER PRIMARY KEY AUTOINCREMENT,name TEXT NOT NULL COLLATE NOCASE UNIQUE,created INTEGER NOT NULL);
         CREATE TABLE IF NOT EXISTS listens(id INTEGER PRIMARY KEY,track_id INTEGER NOT NULL,started_at INTEGER NOT NULL,heard_ms INTEGER NOT NULL,duration_ms INTEGER NOT NULL,counted INTEGER NOT NULL CHECK(counted IN(0,1)),skipped INTEGER NOT NULL CHECK(skipped IN(0,1)),title TEXT NOT NULL,artist TEXT NOT NULL,album TEXT NOT NULL,genre TEXT NOT NULL);
