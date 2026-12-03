@@ -140,7 +140,7 @@ export async function playGenre(value: string | null) {
     lib.currentId = result.current?.id ?? null;
     lib.playerModes = { shuffled: result.shuffled, repeat: result.repeat };
     lib.playerToken++;
-    lib.notice = `${value === null ? 'All genres' : value || 'Unknown genre'} · ${result.selectionCount.toLocaleString()} tracks${result.likedOnly ? ' · liked only' : ''}${result.shuffled ? ' · shuffled' : ''}.`;
+    lib.notice = `${value === null ? 'All genres' : value || 'Unknown genre'} · ${(result.likedOnly ? result.playableCount : result.selectionCount).toLocaleString()} tracks${result.likedOnly ? ' · liked only' : ''}${result.shuffled ? ' · shuffled' : ''}.`;
     if (lib.view === 'albums') {
       lib.sort = 'album';
       lib.descending = false;

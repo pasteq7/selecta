@@ -207,6 +207,9 @@ impl Session {
                     .and_then(|set| ids.iter().position(|id| set.contains(id)))
             })
             .unwrap_or(0);
+        self.playable = liked.as_ref().map_or(ids.len(), |set| {
+            ids.iter().filter(|id| set.contains(id)).count()
+        });
         self.ids = ids;
         self.selection += 1;
         self.errors.clear();
