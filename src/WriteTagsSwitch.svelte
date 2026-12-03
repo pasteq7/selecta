@@ -4,7 +4,6 @@
   import { message } from './lib/types';
   // One switch for "write tag edits into the audio files", shown in Library settings.
   let { on = $bindable(true), disabled = false }: { on?: boolean; disabled?: boolean } = $props();
-  let pending = $state(false);
   let error = $state('');
   const action = (kind: string, data: Record<string, unknown> = {}) =>
     invoke<{ writeTags: boolean }>('collection_action', { action: { kind, ...data } });
@@ -13,15 +12,15 @@
       .then((info) => (on = info.writeTags))
       .catch((e) => (error = message(e)));
   });
+  // Shows the new state at once rather than dimming the switch while it saves (a flicker).
   async function set(enabled: boolean) {
-    pending = true;
+    on = enabled;
     error = '';
     try {
       on = (await action('writeTags', { enabled })).writeTags;
     } catch (e) {
       error = message(e);
-    } finally {
-      pending = false;
+      on = !enabled;
     }
   }
 </script>
@@ -36,7 +35,7 @@
     role="switch"
     aria-label="Write tag edits to audio files"
     checked={on}
-    disabled={disabled || pending}
+    {disabled}
     onchange={(e) => void set(e.currentTarget.checked)}
   />
 </label>

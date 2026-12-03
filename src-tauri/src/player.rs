@@ -88,6 +88,27 @@ pub struct Snapshot {
     pub exclusive_requested: bool,
 }
 
+/// Runs mpv once in the background soon after launch, so the first Play does not pay for
+/// loading and virus-scanning the large binary (seconds on a cold start); later starts reuse
+/// the cached file and scan verdict. Failures are ignored: Play still starts mpv itself.
+pub fn prewarm(binary: &Path) {
+    let binary = binary.to_owned();
+    let _ = std::thread::Builder::new()
+        .name("mpv-prewarm".into())
+        .spawn(move || {
+            // Let the window and first library page load first.
+            std::thread::sleep(Duration::from_secs(2));
+            let _ = Command::new(&binary)
+                .args(["--no-config", "--version"])
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                // CREATE_NO_WINDOW | BELOW_NORMAL_PRIORITY_CLASS
+                .creation_flags(0x08000000 | 0x00004000)
+                .status();
+        });
+}
+
 impl Player {
     pub fn start(binary: &Path, wav: &Path) -> Result<Self, String> {
         Self::start_with_output(binary, wav, &[])

@@ -291,6 +291,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     let db = catalog::open(&profile.root.join("catalog.sqlite3"))?;
     let binary = exe_dir.join("selecta-mpv.exe");
     let runtime = library_api::Runtime::new(&profile.root, &binary)?;
+    player::prewarm(&binary);
     let transfers = transfer::Service::new(runtime.lib.clone())?;
     #[cfg(feature = "harness")]
     let (discoveries, discovery_stub) = verification::discovery_service(runtime.lib.clone())?;

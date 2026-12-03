@@ -134,40 +134,30 @@
       pending = false;
     }
   }
-  async function saveArt(enabled: boolean) {
-    pending = true;
+  // Quick switches show their new state at once and do not set `pending`: dimming every
+  // control in the panel for the few milliseconds a save takes made the whole panel flicker.
+  async function toggle(
+    kind: string,
+    field: 'saveArtwork' | 'replaceArtwork' | 'onlineLyrics',
+    enabled: boolean
+  ): Promise<boolean> {
+    if (info) info = { ...info, [field]: enabled };
     error = '';
     try {
-      info = await action<Info>('saveArtwork', { enabled });
+      info = await action<Info>(kind, { enabled });
+      return true;
     } catch (e) {
       error = message(e);
-    } finally {
-      pending = false;
+      await refresh();
+      return false;
     }
   }
-  async function replaceArt(enabled: boolean) {
-    pending = true;
-    error = '';
-    try {
-      info = await action<Info>('replaceArtwork', { enabled });
-    } catch (e) {
-      error = message(e);
-    } finally {
-      pending = false;
-    }
-  }
+  const saveArt = (enabled: boolean) => toggle('saveArtwork', 'saveArtwork', enabled);
+  const replaceArt = (enabled: boolean) => toggle('replaceArtwork', 'replaceArtwork', enabled);
   async function onlineLyrics(enabled: boolean) {
-    pending = true;
-    error = '';
-    try {
-      info = await action<Info>('onlineLyrics', { enabled });
-      onlineSetting.on = info.onlineLyrics;
-      clearLyricsCache();
-    } catch (e) {
-      error = message(e);
-    } finally {
-      pending = false;
-    }
+    if (!(await toggle('onlineLyrics', 'onlineLyrics', enabled)) || !info) return;
+    onlineSetting.on = info.onlineLyrics;
+    clearLyricsCache();
   }
   async function refreshAnalysis() {
     try {
@@ -354,7 +344,7 @@
         aria-label="Save downloaded artwork to album folders"
         type="checkbox"
         role="switch"
-        disabled={pending || !info}
+        disabled={!info}
         checked={info?.saveArtwork ?? false}
         onchange={(e) => saveArt(e.currentTarget.checked)}
       />
@@ -371,7 +361,7 @@
         aria-label="Replace existing folder cover"
         type="checkbox"
         role="switch"
-        disabled={pending || !info || !info.saveArtwork}
+        disabled={!info || !info.saveArtwork}
         checked={info?.replaceArtwork ?? false}
         onchange={(e) => replaceArt(e.currentTarget.checked)}
       />
@@ -400,7 +390,7 @@
         aria-label="Find lyrics online"
         type="checkbox"
         role="switch"
-        disabled={pending || !info}
+        disabled={!info}
         checked={info?.onlineLyrics ?? false}
         onchange={(e) => onlineLyrics(e.currentTarget.checked)}
       />

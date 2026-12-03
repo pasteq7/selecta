@@ -16,7 +16,10 @@
     return onUpdateStatus((s) => (status = s));
   });
 
+  // `pending` only blocks repeat clicks; it never disables controls, since dimming every button
+  // and switch for the few milliseconds a call takes made the whole panel flicker.
   async function run(task: () => Promise<UpdateStatus>) {
+    if (pending) return;
     pending = true;
     error = '';
     try {
@@ -28,10 +31,27 @@
     }
   }
 
+  // Switches show their new state at once; each save sends both values, so the last one wins.
+  let prefsSeq = 0;
+  async function setPrefs(autoCheck: boolean, autoDownload: boolean) {
+    if (!status) return;
+    const mine = ++prefsSeq;
+    status = { ...status, autoCheck, autoDownload };
+    error = '';
+    try {
+      const next = await updatePrefs(autoCheck, autoDownload);
+      if (mine === prefsSeq) status = next;
+    } catch (e) {
+      if (mine !== prefsSeq) return;
+      error = message(e);
+      status = await updateStatus().catch(() => status);
+    }
+  }
+
   const checked = (at: number | null) =>
     at ? new Date(at * 1000).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }) : '';
   const percent = (s: UpdateStatus) => (s.total ? Math.min(100, Math.floor((s.downloaded * 100) / s.total)) : null);
-  const busy = $derived(pending || status?.phase === 'checking' || status?.phase === 'downloading');
+  const busy = $derived(status?.phase === 'checking' || status?.phase === 'downloading');
 </script>
 
 <section class="update-settings" aria-label="Update settings">
@@ -99,12 +119,8 @@
           aria-label="Check for updates automatically"
           type="checkbox"
           role="switch"
-          disabled={pending}
           checked={status.autoCheck}
-          onchange={(e) => {
-            const on = e.currentTarget.checked;
-            void run(() => updatePrefs(on, status?.autoDownload ?? true));
-          }}
+          onchange={(e) => void setPrefs(e.currentTarget.checked, status?.autoDownload ?? true)}
         />
       </label>
       {#if status.mode !== 'notify'}<label class="row check">
@@ -116,12 +132,9 @@
             aria-label="Download updates automatically"
             type="checkbox"
             role="switch"
-            disabled={pending || !status.autoCheck}
+            disabled={!status.autoCheck}
             checked={status.autoDownload}
-            onchange={(e) => {
-              const on = e.currentTarget.checked;
-              void run(() => updatePrefs(status?.autoCheck ?? true, on));
-            }}
+            onchange={(e) => void setPrefs(status?.autoCheck ?? true, e.currentTarget.checked)}
           />
         </label>{/if}
       <p class="privacy">
