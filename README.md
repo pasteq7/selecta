@@ -42,43 +42,17 @@ Plays **FLAC, MP3, AAC/M4A, ALAC, Ogg, Opus, WAV, AIFF, APE** and **WavPack**.
 
 ## ✨ Features
 
-<table>
-<tr>
-<td width="50%" valign="top">
-
-**📚 Library**<br>
-Albums, artists, tracks, folders · instant search and filters · cover art
-
-**🎧 Playback**<br>
-Gapless · ReplayGain · EQ · exclusive mode · global hotkeys · mini player
-
-**🌌 Theater**<br>
-Full-screen visuals that react to the music, coloured by the album art
-
-**🎶 Playlists**<br>
-Drag to reorder · M3U8 export · mood mixes (Calm, Focus, Upbeat…)
-
-**🏷️ Tags**<br>
-Likes, ratings and notes stay in the app · optional safe tag editing
-
-</td>
-<td width="50%" valign="top">
-
-**📊 Stats**<br>
-History, top lists, heatmap, shareable recap cards · ListenBrainz scrobbling
-
-**📥 Import**<br>
-Drop folders or ZIPs: checked, then added, never overwriting
-
-**🔍 Discover**<br>
-Optional: search a catalog or ask your own AI provider for recommendations
-
-**🎨 Look**<br>
-Light/dark themes · album colours · text size · custom fonts
-
-</td>
-</tr>
-</table>
+| | |
+| --- | --- |
+| 📚 **Library** | Albums, artists, tracks and folders, with instant search, filters and cover art |
+| 🎧 **Playback** | Gapless, ReplayGain, EQ, exclusive mode, global hotkeys, mini player |
+| 🌌 **Theater** | Full-screen visuals that react to the music, coloured by the album art |
+| 🎶 **Playlists** | Drag to reorder, M3U8 export, mood mixes (Calm, Focus, Upbeat…) |
+| 🏷️ **Tags** | Likes, ratings and notes stay in the app; optional safe tag editing |
+| 📊 **Stats** | History, top lists, heatmap, shareable recap cards, ListenBrainz scrobbling |
+| 📥 **Import** | Drop folders or ZIPs: checked, then added, never overwriting |
+| 🔍 **Discover** | Optional: search a catalog or ask your own AI provider for recommendations |
+| 🎨 **Look** | Light/dark themes, album colours, text size, custom fonts |
 
 Full list: [FEATURES](docs/product/FEATURES.md).
 
@@ -89,6 +63,15 @@ Full list: [FEATURES](docs/product/FEATURES.md).
 <td width="33%" align="center"><img src="docs/images/stats.png" alt="Listening stats: listening time, plays per day, listening heatmap and top artists"><br><sub><b>Stats</b>, history and heatmap</sub></td>
 </tr>
 </table>
+
+## 🛠️ Built with
+
+| | |
+| --- | --- |
+| **Shell** | [Tauri 2](https://tauri.app) (Rust backend, WebView2 front end) |
+| **UI** | [Svelte 5](https://svelte.dev), TypeScript, [Vite](https://vite.dev) |
+| **Audio** | [mpv](https://mpv.io) for playback, [Symphonia](https://github.com/pdeljanov/Symphonia) for decoding |
+| **Library** | SQLite ([rusqlite](https://github.com/rusqlite/rusqlite)), [lofty](https://github.com/Serial-ATA/lofty-rs) for tags |
 
 ## 🔒 Privacy
 
