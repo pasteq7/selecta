@@ -9,6 +9,7 @@ Test commands, verification notes and the reasoning behind a change belong in th
 
 - Restarting after an update no longer sits on a blank screen: the library backup is made while the update downloads.
 - Settings › Updates shows each step of an update and lets you read the notes of every release.
+- Stats opens faster, shows a loading skeleton instead of a blank page, and shows your last numbers at once on later visits while they refresh.
 
 ## [0.1.4] - 2026-12-03
 
