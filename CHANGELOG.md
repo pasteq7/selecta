@@ -12,6 +12,7 @@ Test commands, verification notes and the reasoning behind a change belong in th
 - Picking a genre in Albums or Artists view no longer hitches, even on large libraries.
 - Snappier library actions overall: database connections are reused instead of reopened on every call.
 - Match search, artwork search and ListenBrainz token saving no longer tie up background workers while waiting on the network.
+- Portable updates refresh the app icon in Explorer instead of keeping the old one.
 
 ## [0.1.3] - 2026-12-03
 
