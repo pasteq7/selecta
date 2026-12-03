@@ -1,11 +1,18 @@
-//! Read-only summaries of CD rip logs (Exact Audio Copy and X Lossless Decoder, English logs)
-//! found beside the audio. Nothing here verifies the logs' own checksums or signatures: their
-//! presence is reported, not their validity.
+//! Read-only summaries of CD rip logs (Exact Audio Copy and X Lossless Decoder) found beside the
+//! audio. Nothing here verifies the logs' own checksums or signatures: their presence is
+//! reported, not their validity.
+//!
+//! EAC writes its log in the interface language. English phrases are read in full; for any
+//! language the AccurateRip results are also read from their fixed shape (`[CRC]  (AR v2)`, a
+//! second `[CRC]` for a mismatch, "AccurateRip" without a CRC for a missing disc), track sections
+//! from a lone "<word> <number>" line and the checksum from its `====` line. Error lines and
+//! the read mode are only understood in English, so a translated log with errors and no full
+//! AccurateRip match reads as not verified rather than as having problems.
 use serde::Serialize;
 use std::collections::BTreeMap;
 
 /// Bump when parsing or verdict rules change: folders with logs are re-read on the next scan.
-pub const PARSER_VERSION: u32 = 2;
+pub const PARSER_VERSION: u32 = 3;
 /// Logs larger than this are not rip logs.
 pub const MAX_BYTES: u64 = 2 * 1024 * 1024;
 /// Folder verdicts, stored in `folders.rip_status` (higher is worse, so the worst log wins).
@@ -81,6 +88,50 @@ fn section(line: &str) -> Option<u32> {
     rest.trim().parse().ok()
 }
 
+/// A track section in any language: an unindented line of one word and a track number
+/// (`Track  3`, `Titel  3`, `Piste  3`).
+fn any_section(line: &str) -> Option<u32> {
+    if line.starts_with(char::is_whitespace) {
+        return None;
+    }
+    let mut words = line.split_whitespace();
+    let (word, number, None) = (words.next()?, words.next()?, words.next()) else {
+        return None;
+    };
+    if !word.chars().all(char::is_alphabetic) {
+        return None;
+    }
+    number.parse().ok().filter(|n| (1..=99).contains(n))
+}
+
+/// An AccurateRip result read from its shape alone, for logs in any language.
+fn shape(line: &str) -> Match {
+    let crcs = line.matches('[').count();
+    if line.contains("(AR v") {
+        match crcs {
+            0 => Match::Unknown,
+            1 => Match::Accurate,
+            _ => Match::Inaccurate,
+        }
+    } else if line.contains("AccurateRip") && crcs == 0 {
+        Match::NotFound
+    } else {
+        Match::Unknown
+    }
+}
+
+/// A range rip's AccurateRip summary line in any language: `<word> <number> … (AR v2)`.
+fn any_summary(line: &str) -> Option<(u32, Match)> {
+    if !line.contains("(AR v") {
+        return None;
+    }
+    let mut words = line.split_whitespace();
+    let word = words.next()?;
+    let number: u32 = words.next()?.parse().ok()?;
+    (word.chars().all(char::is_alphabetic) && (1..=99).contains(&number))
+        .then(|| (number, shape(line)))
+}
+
 /// `Track  1  accurately ripped …` (EAC summary) or `Track 01 : OK (…)` (XLD summary).
 fn summary(line: &str) -> Option<(u32, String)> {
     let rest = line.trim().strip_prefix("Track")?;
@@ -123,7 +174,7 @@ pub fn parse(file: &str, bytes: &[u8]) -> Option<RipLog> {
     let text = decode(bytes);
     let mut lines = text.lines().map(|l| l.trim_end_matches('\r'));
     let first = lines.clone().map(str::trim).find(|l| !l.is_empty())?;
-    let ripper = if first.contains("Exact Audio Copy") || first.contains("EAC extraction logfile") {
+    let ripper = if first.contains("Exact Audio Copy") || first.starts_with("EAC ") {
         "EAC"
     } else if first.contains("X Lossless Decoder") {
         "XLD"
@@ -136,6 +187,14 @@ pub fn parse(file: &str, bytes: &[u8]) -> Option<RipLog> {
         version: first.chars().take(120).collect(),
         ..Default::default()
     };
+    // XLD logs are English only and name AccurateRip in lines that are not results.
+    let eac_shape = |line: &str| {
+        if ripper == "EAC" {
+            shape(line)
+        } else {
+            Match::Unknown
+        }
+    };
     let mut matches: BTreeMap<u32, Match> = BTreeMap::new();
     let mut errors: BTreeMap<u32, bool> = BTreeMap::new();
     let mut current: Option<u32> = None;
@@ -145,7 +204,7 @@ pub fn parse(file: &str, bytes: &[u8]) -> Option<RipLog> {
             continue;
         }
         let value = || line.split_once(':').map_or("", |(_, v)| v.trim());
-        if lower.starts_with("used drive") {
+        if lower.starts_with("used drive") || (log.drive.is_empty() && line.contains("Adapter:")) {
             log.drive = value()
                 .split("Adapter:")
                 .next()
@@ -163,7 +222,10 @@ pub fn parse(file: &str, bytes: &[u8]) -> Option<RipLog> {
             log.secure = Some(mode.contains("secure") || mode.contains("paranoia"));
             continue;
         }
-        if lower.contains("log checksum") || lower.contains("begin xld signature") {
+        if lower.contains("log checksum")
+            || lower.contains("begin xld signature")
+            || (ripper == "EAC" && lower.starts_with("====") && lower.len() > 40)
+        {
             log.checksum = true;
             continue;
         }
@@ -184,21 +246,26 @@ pub fn parse(file: &str, bytes: &[u8]) -> Option<RipLog> {
             current = None;
             continue;
         }
-        if let Some(n) = section(line) {
+        if let Some(n) = section(line).or_else(|| any_section(line)) {
             current = Some(n);
             matches.entry(n).or_insert(Match::Unknown);
             continue;
         }
         if let Some((n, status)) = summary(line) {
             let m = matches.entry(n).or_insert(Match::Unknown);
-            *m = (*m).max(classify(&status));
+            *m = (*m).max(classify(&status).max(eac_shape(line)));
+            continue;
+        }
+        if let Some((n, found)) = any_summary(line) {
+            let m = matches.entry(n).or_insert(Match::Unknown);
+            *m = (*m).max(found);
             continue;
         }
         let Some(n) = current else {
             continue;
         };
         let m = matches.entry(n).or_insert(Match::Unknown);
-        *m = (*m).max(classify(lower.trim_start_matches("->")));
+        *m = (*m).max(classify(lower.trim_start_matches("->")).max(eac_shape(line)));
         let bad = lower.starts_with("suspicious position")
             || ((lower.starts_with("read error")
                 || lower.starts_with("skipped (treated as error)")
@@ -416,6 +483,80 @@ X
         let log = parse("rip.log", text.as_bytes()).unwrap();
         assert_eq!((log.accurate, log.inaccurate, log.errors), (1, 1, 1));
         assert_eq!(log.status, PROBLEM);
+    }
+
+    /// The English log with every phrase replaced by made-up words, as a translated EAC writes it.
+    fn translated(text: &str) -> String {
+        [
+            (
+                "Exact Audio Copy V1.6 from 23. October 2020",
+                "Exact Audio Copy V1.6 vom 23. Oktober 2020",
+            ),
+            ("EAC extraction logfile from", "EAC Zorblatt vom"),
+            ("Used drive  :", "Gebruikt loopwerk  :"),
+            (
+                "Read mode               : Secure",
+                "Lesemodus               : Sicher",
+            ),
+            ("Track  ", "Titel  "),
+            ("Filename", "Dateiname"),
+            ("Track quality", "Titelqualitaet"),
+            (
+                "Accurately ripped (confidence",
+                "Genau gerippt (Zuverlaessigkeit",
+            ),
+            (
+                "Cannot be verified as accurate (confidence",
+                "Unpruefbar (Zuverlaessigkeit",
+            ),
+            ("AccurateRip returned", "AccurateRip lieferte"),
+            (
+                "Track not present in AccurateRip database",
+                "Titel fehlt in der AccurateRip-Datenbank",
+            ),
+            ("Copy OK", "Kopie OK"),
+            ("All tracks accurately ripped", "Alle Titel genau gerippt"),
+            ("No errors occurred", "Keine Fehler aufgetreten"),
+            ("End of status report", "Ende des Statusberichts"),
+            ("Log checksum", "Log-Pruefsumme"),
+        ]
+        .iter()
+        .fold(text.to_owned(), |t, (en, other)| t.replace(en, other))
+    }
+
+    #[test]
+    fn translated_eac_log_reads_accuraterip_results() {
+        let text = translated(EAC);
+        assert!(!text.contains("Track"), "every English phrase replaced");
+        let log = parse("rip.log", &utf16(&text)).unwrap();
+        assert_eq!(log.ripper, "EAC");
+        assert_eq!(log.drive, "GENERATED DRIVE");
+        assert_eq!((log.tracks, log.accurate, log.errors), (2, 2, 0));
+        assert!(log.checksum);
+        assert_eq!(log.status, ACCURATE);
+
+        let mismatch = translated(&EAC.replace(
+            "Accurately ripped (confidence 4)  [12345678]  (AR v2)",
+            "Cannot be verified as accurate (confidence 3)  [1], AccurateRip returned [2]  (AR v2)",
+        ));
+        let log = parse("rip.log", mismatch.as_bytes()).unwrap();
+        assert_eq!((log.accurate, log.inaccurate), (1, 1));
+        assert_eq!(log.status, UNVERIFIED);
+
+        let missing = translated(&EAC.replace(
+            "     Accurately ripped (confidence 4)  [12345678]  (AR v2)\r\n",
+            "     Track not present in AccurateRip database\r\n",
+        ));
+        let log = parse("rip.log", missing.as_bytes()).unwrap();
+        assert_eq!((log.accurate, log.not_found), (1, 1));
+        assert_eq!(log.status, UNVERIFIED);
+    }
+
+    #[test]
+    fn translated_range_rip_reads_its_summary() {
+        let text = "Exact Audio Copy V1.6 vom 23. Oktober 2020\n\nBereich\n\n     Kopie OK\n\nAccurateRip-Zusammenfassung\n\nTitel  1  genau gerippt (Zuverlaessigkeit 5)  [A]  (AR v2)\nTitel  2  unpruefbar (Zuverlaessigkeit 2)  [B], AccurateRip lieferte [C]  (AR v2)\n";
+        let log = parse("range.log", text.as_bytes()).unwrap();
+        assert_eq!((log.tracks, log.accurate, log.inaccurate), (2, 1, 1));
     }
 
     #[test]
