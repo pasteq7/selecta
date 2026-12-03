@@ -237,8 +237,8 @@ impl Service {
             return;
         }
         let service = self.clone();
-        std::thread::spawn(move || {
-            std::thread::sleep(FIRST_CHECK);
+        tauri::async_runtime::spawn(async move {
+            tokio::time::sleep(FIRST_CHECK).await;
             loop {
                 let due = {
                     let inner = service.state();
@@ -246,9 +246,9 @@ impl Service {
                         && !matches!(inner.phase, Phase::Downloading | Phase::Ready)
                 };
                 if due {
-                    tauri::async_runtime::block_on(service.clone().check(true));
+                    service.clone().check(true).await;
                 }
-                std::thread::sleep(RECHECK);
+                tokio::time::sleep(RECHECK).await;
             }
         });
     }

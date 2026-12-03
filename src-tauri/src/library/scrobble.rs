@@ -234,21 +234,26 @@ pub fn status(lib: &Library) -> Result<Value> {
         "lastSubmitted": s.last_ok,
     }))
 }
-pub fn set_token(lib: &Library, token: &str) -> Result<Value> {
-    let token = token.trim();
-    if !valid_token_shape(token) {
+/// Checks the token with ListenBrainz, then stores it encrypted.
+pub async fn set_token(lib: std::sync::Arc<Library>, token: &str) -> Result<Value> {
+    let token = token.trim().to_owned();
+    if !valid_token_shape(&token) {
         return Err("That doesn't look like a ListenBrainz user token".into());
     }
-    let user = tauri::async_runtime::block_on(validate(API, token))?;
-    let blob = crate::discovery::credentials::dpapi(&lib.profile, PURPOSE, token.as_bytes(), true)?;
-    prefs(lib)?
-        .execute(
-            "INSERT INTO scrobble_account VALUES(1,?1,?2) ON CONFLICT(id) DO UPDATE SET encrypted=excluded.encrypted,user=excluded.user",
-            params![blob, user],
-        )
-        .map_err(err)?;
-    *state() = State::default();
-    status(lib)
+    let user = validate(API, &token).await?;
+    blocking(move || {
+        let blob =
+            crate::discovery::credentials::dpapi(&lib.profile, PURPOSE, token.as_bytes(), true)?;
+        prefs(&lib)?
+            .execute(
+                "INSERT INTO scrobble_account VALUES(1,?1,?2) ON CONFLICT(id) DO UPDATE SET encrypted=excluded.encrypted,user=excluded.user",
+                params![blob, user],
+            )
+            .map_err(err)?;
+        *state() = State::default();
+        status(&lib)
+    })
+    .await
 }
 /// Forgets the token, turns scrobbling off and drops anything not yet submitted.
 pub fn remove_token(lib: &Library) -> Result<Value> {

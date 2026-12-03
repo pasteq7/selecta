@@ -319,6 +319,26 @@ pub async fn collection_action(
     let plans = state.like_plans.clone();
     let target = state.artwork_target.clone();
     let dropped = state.artwork_drop.clone();
+    // Actions that wait on the network are awaited here, not from a blocking thread.
+    let action = match action {
+        Action::MatchSearch { key, query } => {
+            return Ok(library::metadata_match::search(&lib, &key, &query).await?);
+        }
+        Action::MatchRelease { key, id } => {
+            return Ok(library::metadata_match::release(&lib, &key, &id).await?);
+        }
+        Action::ArtworkSearch { key, query } => {
+            return Ok(library::artwork_search::search(&lib, &key, &query).await?);
+        }
+        Action::ArtworkSelect { key, id } => {
+            let bytes = library::artwork_search::download(&lib, &key, &id).await?;
+            return Ok(library::blocking(move || apply_image(&lib, &session, &key, &bytes)).await?);
+        }
+        Action::ScrobbleToken { token } => {
+            return Ok(library::scrobble::set_token(lib, &token).await?);
+        }
+        action => action,
+    };
     tauri::async_runtime::spawn_blocking(move || -> library::Result<Value> {
         match action {
             Action::AlbumMetadata { key } => library::personal::album_details(&lib, &key),
@@ -334,12 +354,6 @@ pub async fn collection_action(
                     .map_err(|_| "Player unavailable")?
                     .refresh_current_metadata(&lib);
                 Ok(result)
-            }
-            Action::MatchSearch { key, query } => {
-                tauri::async_runtime::block_on(library::metadata_match::search(&lib, &key, &query))
-            }
-            Action::MatchRelease { key, id } => {
-                tauri::async_runtime::block_on(library::metadata_match::release(&lib, &key, &id))
             }
             Action::MatchApply {
                 key,
@@ -432,7 +446,6 @@ pub async fn collection_action(
                 Ok(Value::Null)
             }),
             Action::ScrobbleStatus {} => library::scrobble::status(&lib),
-            Action::ScrobbleToken { token } => library::scrobble::set_token(&lib, &token),
             Action::ScrobbleForget {} => {
                 crate::sqlite::retry_busy(|| library::scrobble::remove_token(&lib))
             }
@@ -512,17 +525,6 @@ pub async fn collection_action(
                 let (added, present) =
                     crate::sqlite::retry_busy(|| library::playlists::add(&lib, target, &ids))?;
                 Ok(json!({"playlist":target,"created":created,"added":added,"present":present}))
-            }
-            Action::ArtworkSearch { key, query } => {
-                tauri::async_runtime::block_on(library::artwork_search::search(&lib, &key, &query))
-            }
-            Action::ArtworkSelect { key, id } => {
-                let note = tauri::async_runtime::block_on(library::artwork_search::select(
-                    &lib, &key, &id,
-                ))?;
-                let mut player = session.lock().map_err(|_| "Player unavailable")?;
-                player.refresh_current_metadata(&lib);
-                Ok(json!(note))
             }
             Action::ArtworkFile { key } => {
                 let Some(path) = rfd::FileDialog::new()
@@ -651,6 +653,11 @@ pub async fn collection_action(
                 reveal(&lib, id)?;
                 Ok(Value::Null)
             }
+            Action::MatchSearch { .. }
+            | Action::MatchRelease { .. }
+            | Action::ArtworkSearch { .. }
+            | Action::ArtworkSelect { .. }
+            | Action::ScrobbleToken { .. } => unreachable!("awaited before the blocking pool"),
         }
     })
     .await

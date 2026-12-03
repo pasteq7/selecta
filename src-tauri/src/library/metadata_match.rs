@@ -283,15 +283,18 @@ pub async fn search(lib: &Library, key: &str, query: &str) -> Result<Value> {
     for (i, c) in candidates.iter().enumerate() {
         if let Some(url) = c.thumb.clone() {
             let client = client.clone();
+            let dir = lib.art_dir.clone();
             jobs.spawn(async move {
                 let response = client.get(&url).send().await.ok()?;
-                Some((i, bounded(response, 2 * 1024 * 1024).await.ok()?))
+                let bytes = bounded(response, 2 * 1024 * 1024).await.ok()?;
+                let art = super::blocking(move || artwork::cache(&dir, &bytes)).await;
+                Some((i, art.ok().flatten()?))
             });
         }
     }
     while let Some(done) = jobs.join_next().await {
-        if let Ok(Some((i, bytes))) = done {
-            candidates[i].art_key = artwork::cache(&lib.art_dir, &bytes).ok().flatten();
+        if let Ok(Some((i, art))) = done {
+            candidates[i].art_key = Some(art);
         }
     }
     Ok(json!({"query":query,"candidates":candidates,"failed":failed}))

@@ -214,7 +214,8 @@ async fn with_thumbnails(
         let Ok(bytes) = bounded(response, 2 * 1024 * 1024).await else {
             continue;
         };
-        let Ok(Some(art)) = artwork::cache(&lib.art_dir, &bytes) else {
+        let dir = lib.art_dir.clone();
+        let Ok(Some(art)) = super::blocking(move || artwork::cache(&dir, &bytes)).await else {
             continue;
         };
         out.push(serde_json::json!({"id":c.id,"source":source,"artist":c.artist,"title":c.title,"artKey":art}));
@@ -320,14 +321,14 @@ async fn full_image(client: &reqwest::Client, id: &str) -> Result<Vec<u8>> {
     };
     bounded(client.get(url).send().await.map_err(err)?, 10 * 1024 * 1024).await
 }
-pub async fn select(lib: &Library, key: &str, id: &str) -> Result<Option<String>> {
+/// Downloads the full-size cover of a catalog result, for [`use_image`].
+pub async fn download(lib: &Library, key: &str, id: &str) -> Result<Vec<u8>> {
     album(lib, key)?;
     if id.len() > 64 {
         return Err("Invalid catalog album".into());
     }
     let client = client()?;
-    let bytes = full_image(&client, id).await?;
-    use_image(lib, key, &bytes)
+    full_image(&client, id).await
 }
 /// Applies image bytes the user supplied (file picker, drop or paste) or a
 /// catalog returned. Undecodable or oversized data is rejected.

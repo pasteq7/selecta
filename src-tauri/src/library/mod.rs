@@ -52,6 +52,15 @@ use unicode_normalization::UnicodeNormalization;
 pub(crate) use error::err;
 pub use error::Error;
 pub type Result<T> = std::result::Result<T, Error>;
+/// Runs synchronous work (image decoding, file writes, a write transaction that may wait on a
+/// lock) on the blocking pool, so async code awaits it instead of stalling a runtime thread.
+pub async fn blocking<T: Send + 'static>(
+    work: impl FnOnce() -> Result<T> + Send + 'static,
+) -> Result<T> {
+    tauri::async_runtime::spawn_blocking(work)
+        .await
+        .map_err(err)?
+}
 pub fn fold(s: &str) -> String {
     s.nfkc().flat_map(char::to_lowercase).collect()
 }
