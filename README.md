@@ -1,7 +1,27 @@
+<div align="center">
+
+<img src="src-tauri/icon.svg" alt="Selecta logo" width="112" height="112">
+
 # Selecta
 
 **A fast, offline music player for your own collection on Windows.**
-Gapless playback · instant search · your files stay untouched · no account, no tracking.
+
+Gapless playback · instant search · your files stay untouched · no account, no tracking
+
+[![Latest release](https://img.shields.io/github/v/release/pasteq7/selecta?label=release&color=5b7fd6)](https://github.com/pasteq7/selecta/releases/latest)
+[![Downloads](https://img.shields.io/github/downloads/pasteq7/selecta/total?color=5b7fd6)](https://github.com/pasteq7/selecta/releases)
+![Windows 10 | 11](https://img.shields.io/badge/Windows-10%20%7C%2011-0078d4?logo=windows)
+[![License: MIT](https://img.shields.io/badge/license-MIT-lightgrey)](LICENSE)
+
+[**Download**](https://github.com/pasteq7/selecta/releases/latest) · [Features](docs/product/FEATURES.md) · [Report a bug](https://github.com/pasteq7/selecta/issues) · [Build from source](CONTRIBUTING.md)
+
+<br>
+
+<img src="docs/images/library.jpg" alt="Selecta's library: an album cover grid with the genre sidebar and the now-playing bar" width="860">
+
+</div>
+
+<br>
 
 ## ⬇️ Install
 
@@ -9,44 +29,75 @@ Gapless playback · instant search · your files stay untouched · no account, n
 2. Run it. No admin rights needed.
 3. If SmartScreen appears: **More info › Run anyway** (the app isn't code-signed).
 
-**Portable:** download the `.zip` from the same release, extract it, run `Selecta.exe`. Your data stays in the `profile` folder next to it.
+> [!TIP]
+> **Prefer portable?** Download the `.zip` from the same release, extract it and run `Selecta.exe`. Your data stays in the `profile` folder next to it.
 
-**Updates** install themselves when you quit (**Settings › Updates**).
-
-Requires Windows 10 or 11, 64-bit.
+Updates install themselves when you quit (**Settings › Updates**). Requires Windows 10 or 11, 64-bit.
 
 ## ▶️ Get started
 
 **Add music folder** → pick your music → play. New files show up on their own.
 
-Plays FLAC, MP3, AAC/M4A, ALAC, Ogg, Opus, WAV, AIFF, APE and WavPack.
+Plays **FLAC, MP3, AAC/M4A, ALAC, Ogg, Opus, WAV, AIFF, APE** and **WavPack**.
 
 ## ✨ Features
 
-| | |
-| --- | --- |
-| 📚 **Library** | Albums, artists, tracks, folders · instant search and filters · cover art |
-| 🎧 **Playback** | Gapless · ReplayGain · EQ · exclusive mode · global hotkeys · mini player |
-| 🌌 **Theater** | Full-screen visuals that react to the music, coloured by the album art |
-| 🎶 **Playlists** | Drag to reorder · M3U8 export · mood mixes (Calm, Focus, Upbeat…) |
-| 🏷️ **Tags** | Likes, ratings and notes stay in the app · optional safe tag editing |
-| 📊 **Stats** | History, top lists, heatmap, shareable recap cards · ListenBrainz scrobbling |
-| 📥 **Import** | Drop folders or ZIPs: checked, then added, never overwriting |
-| 🔍 **Discover** | Optional: search a catalog or ask your own AI provider for recommendations |
-| 🎨 **Look** | Light/dark themes · album colours · text size · custom fonts |
+<table>
+<tr>
+<td width="50%" valign="top">
 
-Details: [FEATURES](docs/product/FEATURES.md).
+**📚 Library**<br>
+Albums, artists, tracks, folders · instant search and filters · cover art
+
+**🎧 Playback**<br>
+Gapless · ReplayGain · EQ · exclusive mode · global hotkeys · mini player
+
+**🌌 Theater**<br>
+Full-screen visuals that react to the music, coloured by the album art
+
+**🎶 Playlists**<br>
+Drag to reorder · M3U8 export · mood mixes (Calm, Focus, Upbeat…)
+
+**🏷️ Tags**<br>
+Likes, ratings and notes stay in the app · optional safe tag editing
+
+</td>
+<td width="50%" valign="top">
+
+**📊 Stats**<br>
+History, top lists, heatmap, shareable recap cards · ListenBrainz scrobbling
+
+**📥 Import**<br>
+Drop folders or ZIPs: checked, then added, never overwriting
+
+**🔍 Discover**<br>
+Optional: search a catalog or ask your own AI provider for recommendations
+
+**🎨 Look**<br>
+Light/dark themes · album colours · text size · custom fonts
+
+</td>
+</tr>
+</table>
+
+Full list: [FEATURES](docs/product/FEATURES.md).
+
+<table>
+<tr>
+<td width="33%" align="center"><img src="docs/images/album.png" alt="An open album with its track list, tinted by the cover art"><br><sub><b>Albums</b>, tinted by their cover</sub></td>
+<td width="33%" align="center"><img src="docs/images/theater.jpg" alt="Theater view: full-window cover art and visuals"><br><sub><b>Theater</b>, full-screen visuals</sub></td>
+<td width="33%" align="center"><img src="docs/images/stats.png" alt="Listening stats: listening time, plays per day, listening heatmap and top artists"><br><sub><b>Stats</b>, history and heatmap</sub></td>
+</tr>
+</table>
 
 ## 🔒 Privacy
 
-- 🎵 **Music is read-only.** Files change only when you import music, save a tag edit or choose to save covers.
-- 💾 **Data stays local** in `%LOCALAPPDATA%\dev.selecta.a1e48c8e\profile` (portable: `profile` beside the app).
-- 📴 **Offline by default.** It goes online only for updates and the online features you use. AI providers never get audio, file names or paths.
-- 🔑 **API keys are encrypted** by Windows and never shown again.
-
-## 🗑️ Uninstall
-
-**Windows Settings › Apps › Selecta.** You choose whether to keep your Selecta data; music is never touched. Portable: delete the folder.
+| | |
+| --- | --- |
+| 🎵 **Music is read-only** | Files change only when you import music, save a tag edit or choose to save covers. |
+| 💾 **Data stays local** | In `%LOCALAPPDATA%\dev.selecta.a1e48c8e\profile` (portable: `profile` beside the app). |
+| 📴 **Offline by default** | Online only for updates and the online features you use. AI providers never get audio, file names or paths. |
+| 🔑 **Keys are encrypted** | API keys are protected by Windows and never shown again. |
 
 ## ℹ️ Good to know
 
@@ -54,9 +105,13 @@ Details: [FEATURES](docs/product/FEATURES.md).
 - USB, SD and network folders need a rescan to pick up new files.
 - Gapless joins tracks with the same sample rate.
 
+## 🗑️ Uninstall
+
+**Windows Settings › Apps › Selecta.** You choose whether to keep your Selecta data; music is never touched. Portable: delete the folder.
+
 ## 💬 Help
 
-[Report a bug or request a feature](https://github.com/pasteq7/selecta/issues) · [Security](SECURITY.md) · [Build from source](CONTRIBUTING.md)
+[Report a bug or request a feature](https://github.com/pasteq7/selecta/issues) · [Security](SECURITY.md) · [Build from source](CONTRIBUTING.md) · [Changelog](CHANGELOG.md)
 
 ## License
 

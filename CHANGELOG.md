@@ -9,6 +9,12 @@ Test commands, verification notes and the reasoning behind a change belong in th
 
 Nothing yet.
 
+## 0.1.3 (2026-12-03)
+
+- Theater: the spectrum no longer overlaps the track title at higher display zoom.
+- Refreshed app icon.
+- Faster startup: the window appears as soon as the splash is drawn, startup reads run together, and the genre list no longer waits on a full read of the track table.
+
 ## 0.1.2 (2026-12-03)
 
 - Genre play notice with Liked only now counts the liked tracks playback can actually reach, not the whole queue.

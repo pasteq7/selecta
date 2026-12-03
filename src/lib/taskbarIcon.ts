@@ -5,8 +5,8 @@ import mark from '../../src-tauri/icon.svg?raw';
  * record and arm in `--on-accent`, like the title bar logo. Pinned taskbar shortcuts keep the
  * file icon; this changes the icon of the running window. */
 const SIZE = 64;
-const TILE = '#c4de9a';
-const INK = '#233019';
+const TILE = '#7e9cd8';
+const INK = '#111a2e';
 
 export function followThemeIcon(): () => void {
   const root = document.documentElement;

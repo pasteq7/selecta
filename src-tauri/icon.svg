@@ -6,11 +6,11 @@
       <use href="#cuecut-arm" fill="#000" stroke="#000" stroke-width="20" stroke-linejoin="round"/>
     </mask>
   </defs>
-  <rect width="256" height="256" rx="56" fill="#c4de9a"/>
-  <g fill="#233019">
+  <rect width="256" height="256" rx="56" fill="#7e9cd8"/>
+  <g fill="#111a2e">
     <circle cx="118" cy="143" r="86" mask="url(#cuecut-disc)"/>
     <use href="#cuecut-arm"/>
   </g>
-  <circle cx="115" cy="145" r="24" fill="#c4de9a"/>
-  <circle cx="115" cy="145" r="6" fill="#233019"/>
+  <circle cx="115" cy="145" r="24" fill="#7e9cd8"/>
+  <circle cx="115" cy="145" r="6" fill="#111a2e"/>
 </svg>
