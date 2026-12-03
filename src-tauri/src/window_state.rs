@@ -105,7 +105,7 @@ impl Store {
         }
     }
 }
-/// Called by the UI once its first view is painted; reveals the window.
+/// Called by the UI once its splash is painted; reveals the window.
 #[tauri::command]
 pub fn app_ready(window: WebviewWindow) {
     if window.label() == "main" && !HIDDEN.load(std::sync::atomic::Ordering::Relaxed) {

@@ -44,10 +44,10 @@ export function loadFx(): { effect: EffectId; tunes: Record<string, Tune> } {
 export const BLUR_MAX = 8;
 export function loadBlur(): number {
   try {
-    const v = Number(JSON.parse(localStorage.getItem('selecta.theaterBlur') ?? 'null'));
-    return Number.isFinite(v) ? Math.min(BLUR_MAX, Math.max(0, v)) : 0.8;
+    const v = Number(JSON.parse(localStorage.getItem('selecta.theaterBlur2') ?? 'null'));
+    return Number.isFinite(v) ? Math.min(BLUR_MAX, Math.max(0, v)) : 1.2;
   } catch {
-    return 0.8;
+    return 1.2;
   }
 }
 

@@ -148,18 +148,21 @@
     lib.active = true;
     void (async () => {
       try {
-        const info = await invoke<{ profile: string }>('foundation_info');
+        // Independent reads run together; the window is already showing the splash (main.ts).
+        const [info] = await Promise.all([
+          invoke<{ profile: string }>('foundation_info'),
+          refreshRoots(),
+          refreshPlaylists(),
+        ]);
         lib.profile = info.profile;
-        await refreshRoots();
-        await refreshPlaylists();
         if (lib.playlistId !== null && !lib.playlists.some((p) => p.id === lib.playlistId)) {
           lib.playlistId = null;
           if (lib.sort === 'playlist') lib.sort = 'album';
         } else if (lib.playlistId === null && lib.sort === 'playlist') lib.sort = 'album';
-        await facets('genre');
-        await facets('artist');
-        await load(true, 'initial view');
-        await poll();
+        // Sidebar lists fill in when they arrive; the library view does not wait for them.
+        void facets('genre');
+        void facets('artist');
+        await Promise.all([load(true, 'initial view'), poll()]);
         await resumeInterrupted();
       } catch (e) {
         lib.error = message(e);
@@ -169,9 +172,6 @@
       await new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => r())));
       document.getElementById('app')?.classList.add('ready');
       document.getElementById('splash')?.classList.add('gone');
-      try {
-        await invoke('app_ready');
-      } catch {}
     })();
     // Rust pings on job progress and library changes while the window is visible (nothing while
     // hidden or minimized); showing the window reads once to catch up.
