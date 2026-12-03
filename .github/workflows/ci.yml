@@ -17,13 +17,17 @@ jobs:
         with:
           node-version: 22
           cache: npm
+      - id: deps
+        run: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/cache-key.ps1
+      # Keyed on the dependencies only, so a release version bump keeps the cache.
       - uses: actions/cache@v4
         with:
           path: |
             ~/.cargo/registry
             ~/.cargo/git
             src-tauri/target
-          key: cargo-${{ hashFiles('src-tauri/Cargo.lock', 'rust-toolchain.toml') }}
+          key: cargo-ci-${{ steps.deps.outputs.hash }}
+          restore-keys: cargo-ci-
       - run: npm ci
       # Windows PowerShell scripts: launched from pwsh they inherit its module path and lose
       # cmdlets such as Get-FileHash, so this step runs under Windows PowerShell itself.

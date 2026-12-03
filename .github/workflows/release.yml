@@ -30,13 +30,15 @@ jobs:
           cache: npm
       # Saved on main by release-cache.yml (a tag run cannot read its own earlier saves).
       # Keep the key in step with that workflow.
+      - id: deps
+        run: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/cache-key.ps1
       - uses: actions/cache/restore@v4
         with:
           path: |
             ~/.cargo/registry
             ~/.cargo/git
             src-tauri/target
-          key: cargo-release-${{ hashFiles('src-tauri/Cargo.lock', 'rust-toolchain.toml') }}
+          key: cargo-release-${{ steps.deps.outputs.hash }}
           restore-keys: cargo-release-
       - name: Check the tag matches every version field
         env:

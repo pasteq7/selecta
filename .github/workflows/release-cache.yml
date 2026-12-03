@@ -2,14 +2,16 @@ name: Release cache
 
 # Keeps a compiled release build cached so the Release workflow does not start from scratch.
 # A run on a tag can only restore caches saved on the default branch, so the cache is built here,
-# on main, and Release only reads it. It is rebuilt when the dependencies change, and checked
-# twice a week so GitHub does not evict it (unused caches go after 7 days).
+# on main, and Release only reads it. It is rebuilt when the dependencies change (a version bump
+# alone does not count: see scripts/cache-key.ps1), and checked twice a week so GitHub does not
+# evict it (unused caches go after 7 days).
 on:
   push:
     branches: [main]
     paths:
       - src-tauri/Cargo.lock
       - rust-toolchain.toml
+      - scripts/cache-key.ps1
       - .github/workflows/release-cache.yml
   schedule:
     - cron: '0 6 * * 1,4'
@@ -23,6 +25,8 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
+      - id: deps
+        run: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/cache-key.ps1
       # Keep the key in step with release.yml.
       - id: cache
         uses: actions/cache@v4
@@ -31,7 +35,7 @@ jobs:
             ~/.cargo/registry
             ~/.cargo/git
             src-tauri/target
-          key: cargo-release-${{ hashFiles('src-tauri/Cargo.lock', 'rust-toolchain.toml') }}
+          key: cargo-release-${{ steps.deps.outputs.hash }}
       - if: steps.cache.outputs.cache-hit != 'true'
         uses: actions/setup-node@v4
         with:
