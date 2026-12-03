@@ -585,12 +585,18 @@ pub fn browse(lib: &Library, r: Request) -> Result<Page> {
             .map_err(err)?;
         query_plan = plan(&db, &sql, &values)?;
     } else {
+        // Every index leads with `removed`, and its stats claim `removed=0` keeps a tenth of the
+        // rows when it keeps all of them. So under a genre filter SQLite groups by walking the
+        // album (or artist) index over the whole library, reading every track to keep a few:
+        // ~30 ms warm at 20k tracks, and on a cold disk a hitch on the first genre click. A
+        // unary `+` stops the GROUP BY column from steering the plan to that index.
+        let group_by = if r.filter.genre.is_some() { "+" } else { "" };
         let (base, mut values) = if r.view == View::Folders {
             (format!("SELECT CAST(f.id AS TEXT) AS group_key,f.name AS label,r.label||' · '||r.path||CASE WHEN f.relative='' THEN '' ELSE ' / '||f.relative END AS detail,count(t.id) AS amount,NULL AS year,coalesce(f.art_key,min(t.art_key)) AS art_key,f.path_key AS sort_key FROM library_tracks t JOIN folders f ON f.id=t.folder_id JOIN roots r ON r.id=f.root_id WHERE {} AND f.removed=0 GROUP BY f.id",p.sql),p.values.clone())
         } else if r.view == View::Artists {
-            (format!("SELECT t.artist_sort AS group_key,min(t.artist) AS label,count(DISTINCT t.album_key)||' albums · '||count(DISTINCT t.root_id)||' roots' AS detail,count(*) AS amount,NULL AS year,min(t.art_key) AS art_key,max(t.added_at) AS added_at,max(t.id) AS newest_id,t.artist_sort AS sort_key FROM library_tracks t WHERE {} GROUP BY t.artist_sort",p.sql),p.values)
+            (format!("SELECT t.artist_sort AS group_key,min(t.artist) AS label,count(DISTINCT t.album_key)||' albums · '||count(DISTINCT t.root_id)||' roots' AS detail,count(*) AS amount,NULL AS year,min(t.art_key) AS art_key,max(t.added_at) AS added_at,max(t.id) AS newest_id,t.artist_sort AS sort_key FROM library_tracks t WHERE {} GROUP BY {group_by}t.artist_sort",p.sql),p.values)
         } else {
-            (format!("SELECT t.album_key AS group_key,min(t.album) AS label,min(t.album_artist)||CASE WHEN min(t.edition)='' THEN '' ELSE ' · '||min(t.edition) END||' · '||min(r.label)||' / '||min(t.folder_key) AS detail,count(*) AS amount,min(t.year) AS year,min(t.art_key) AS art_key,max(t.added_at) AS added_at,max(t.id) AS newest_id,min(t.album_sort) AS sort_key,min(t.artist_sort) AS artist_sort,min(r.path)||'/'||min(t.folder_key) AS path_sort FROM library_tracks t JOIN roots r ON r.id=t.root_id WHERE {} GROUP BY t.album_key",p.sql),p.values)
+            (format!("SELECT t.album_key AS group_key,min(t.album) AS label,min(t.album_artist)||CASE WHEN min(t.edition)='' THEN '' ELSE ' · '||min(t.edition) END||' · '||min(r.label)||' / '||min(t.folder_key) AS detail,count(*) AS amount,min(t.year) AS year,min(t.art_key) AS art_key,max(t.added_at) AS added_at,max(t.id) AS newest_id,min(t.album_sort) AS sort_key,min(t.artist_sort) AS artist_sort,min(r.path)||'/'||min(t.folder_key) AS path_sort FROM library_tracks t JOIN roots r ON r.id=t.root_id WHERE {} GROUP BY {group_by}t.album_key",p.sql),p.values)
         };
         let group_column = match r.view {
             View::Albums => "t.album_key",
