@@ -235,6 +235,9 @@ impl Player {
                 "--volume=35",
                 "--pause=yes",
                 "--input-ipc-client=fd://0",
+                // Selecta registers the window with Windows media controls itself; mpv's own
+                // registration would add a second flyout entry that media keys can reach.
+                "--media-controls=no",
             ])
             .args(output_args)
             .stdin(Stdio::from(server))

@@ -365,6 +365,7 @@ pub(crate) fn decode_frames_mpv(
     command.args([
         "--no-config",
         "--load-scripts=no",
+        "--media-controls=no",
         "--no-terminal",
         "--input-terminal=no",
         "--video=no",
@@ -542,6 +543,7 @@ fn decode_mpv(binary: &Path, file: &Path, start: f64, length: u32) -> Result<Vec
             .args([
                 "--no-config",
                 "--load-scripts=no",
+                "--media-controls=no",
                 "--no-terminal",
                 "--input-terminal=no",
                 "--video=no",
