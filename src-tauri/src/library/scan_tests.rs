@@ -4,6 +4,8 @@ use super::*;
 /// commits in short batches instead of holding the single SQLite writer for the walk.
 #[test]
 fn writes_succeed_while_scan_is_running() {
+    // Enough for a scan of a few seconds, i.e. several 500 ms commit batches.
+    const TRACKS: i64 = 300;
     let base = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .parent()
         .unwrap()
@@ -18,8 +20,8 @@ fn writes_succeed_while_scan_is_running() {
         ));
     let lib = Library::new(&base).unwrap();
     let music = base.with_extension("generated-music");
-    for i in 0..1600 {
-        fixtures::create_wav(&music.join(format!("Album {}/{i}.wav", i % 80)), 0.2).unwrap();
+    for i in 0..TRACKS {
+        fixtures::create_wav(&music.join(format!("Album {}/{i}.wav", i % 20)), 0.2).unwrap();
     }
     lib.add_root(&music).unwrap();
     let done = Arc::new(AtomicBool::new(false));
@@ -65,7 +67,7 @@ fn writes_succeed_while_scan_is_running() {
             |r| r.get(0),
         )
         .unwrap();
-    assert_eq!(total, 1600);
+    assert_eq!(total, TRACKS);
 }
 
 #[test]
