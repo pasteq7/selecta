@@ -2,6 +2,8 @@
 
 Published releases and their notes are on [GitHub Releases](https://github.com/pasteq7/selecta/releases). These are development notes, newest first. "Not eyeballed" means the change was built and tested but not checked by hand in the running app.
 
+Release 0.1.2 (2026-12-03): version bumped in package.json, package-lock.json, Cargo.toml, Cargo.lock and tauri.conf.json, for the genre play notice and sidebar changes below. Verified: lockfile resolves (`cargo metadata --locked`).
+
 Genre play notice with Liked only (2026-12-03): the "All genres · N tracks · liked only" message showed the whole queue size, because Liked only skips unliked tracks at play time rather than filtering the queue; it now counts the liked tracks playback can reach (new `playableCount` on the session snapshot). Verified: `cargo check --locked`, `npm run check`. Not eyeballed.
 
 Sidebar on by default (2026-12-02): the Library sidebar now starts visible when no preference is saved; an explicit hide is still remembered. Verified: `npm run lint`. Not eyeballed.
