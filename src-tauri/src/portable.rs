@@ -185,7 +185,27 @@ pub fn swap(dir: &Path) -> Result<(), String> {
         fs::write(dir.join(OLD_LIST), left.join("\n")).map_err(|e| e.to_string())?;
     }
     let _ = fs::remove_dir_all(&stage);
+    placed.iter().for_each(|target| refresh_shell(target));
     Ok(())
+}
+
+/// Tells Explorer a file was replaced. A file renamed over an existing path otherwise keeps the
+/// old file's cached icon, so a portable copy kept showing the previous release's icon.
+fn refresh_shell(path: &Path) {
+    use std::os::windows::ffi::OsStrExt;
+    use windows_sys::Win32::UI::Shell::{
+        SHChangeNotify, SHCNE_UPDATEITEM, SHCNF_FLUSHNOWAIT, SHCNF_PATHW,
+    };
+    let wide: Vec<u16> = path.as_os_str().encode_wide().chain([0]).collect();
+    // SAFETY: `wide` is a NUL-terminated path that outlives the call; the second item is unused.
+    unsafe {
+        SHChangeNotify(
+            SHCNE_UPDATEITEM as i32,
+            SHCNF_PATHW | SHCNF_FLUSHNOWAIT,
+            wide.as_ptr().cast(),
+            std::ptr::null(),
+        );
+    }
 }
 
 /// The exe to start after an update.
