@@ -66,7 +66,7 @@ The optional equalizer uses one app-labeled mpv lavfi graph with double-precisio
 
 ## Safe imports and external tools
 
-Reuse maintained metadata/tagging libraries after checking read/write coverage against the formats in SCOPE.md. Do not write custom codec/tag parsers.
+Reuse maintained metadata/tagging libraries after checking read/write coverage against the supported formats. Do not write custom codec/tag parsers.
 
 Import stages outside watched destinations, verifies copies before edits, validates intentionally tagged output, preserves sidecars, publishes without overwriting albums and removes folder sources only after verified success. Retain ZIP originals. Journal recovery states and retained paths. Import indexing visits only verified publications and their ancestors, never pruning unvisited tracks; scan ownership waits are bounded and deferred indexing is reported explicitly. Reject unsafe archives, destinations and symlink/junction escapes.
 

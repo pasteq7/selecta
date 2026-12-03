@@ -54,7 +54,7 @@ Other builds:
 | `src-tauri/capabilities/`, `permissions/` | Tauri permissions for each native command |
 | `scripts/` | PowerShell and Node helpers for setup, running, packaging and verification |
 | `third-party/mpv/` | mpv provenance, checksums and licenses |
-| `docs/product/` | Feature behaviour, architecture, scope and workflow docs ([index](docs/product/README.md)) |
+| `docs/product/` | Feature behaviour, architecture and usage docs |
 
 ## Where things are
 
@@ -71,7 +71,7 @@ Run the checks that match your change, once, when you are done editing:
 | Native calls, dependencies, Tauri config or capabilities | `npm run desktop:build` |
 | Docs | links resolve |
 
-`npm run format` fixes formatting. The full table, and the opt-in native test harnesses, are in [docs/product/WORKFLOW.md](docs/product/WORKFLOW.md).
+`npm run format` fixes formatting.
 
 ## Ground rules
 
@@ -82,4 +82,4 @@ Run the checks that match your change, once, when you are done editing:
 - Do not commit `.env` files, keys, music, profiles, caches, build output or installers.
 - Keep changes small and focused. Update the matching section of [FEATURES](docs/product/FEATURES.md) when behaviour changes.
 
-More background: [ARCHITECTURE](docs/product/ARCHITECTURE.md), [SCOPE](docs/product/SCOPE.md), [STATUS](docs/product/STATUS.md) (short current state), [GUIDE](docs/product/GUIDE.md) (longer usage and verification notes) and the [CHANGELOG](CHANGELOG.md) (development log).
+More background: [ARCHITECTURE](docs/product/ARCHITECTURE.md), [GUIDE](docs/product/GUIDE.md) (longer usage and verification notes) and the [CHANGELOG](CHANGELOG.md) (development log).

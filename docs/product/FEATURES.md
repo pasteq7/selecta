@@ -1,6 +1,6 @@
 # Features
 
-Current behaviour and the design decisions behind it, by area. Acceptance criteria are in [SCOPE](SCOPE.md); native boundaries in [ARCHITECTURE](ARCHITECTURE.md). Update the relevant section when behaviour changes; don't add verification logs here.
+Current behaviour and the design decisions behind it, by area. Native boundaries in [ARCHITECTURE](ARCHITECTURE.md). Update the relevant section when behaviour changes; don't add verification logs here.
 
 ## Library and collection
 

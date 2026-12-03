@@ -18,7 +18,7 @@ npm run desktop:build
 powershell -NoProfile -ExecutionPolicy Bypass -File scripts/run.ps1 -Profile m3-verification
 ```
 
-`npm run desktop:build` runs `npm run build` (including Svelte checks) before the locked Rust release build; separate frontend checks/builds are useful during iteration but need not be repeated immediately beforehand on unchanged code. The helper/process test above is for M3 verification. For task-specific checks and native scenarios, use the [verification map](WORKFLOW.md#checks); start implementation tasks from the [current product handoff](STATUS.md).
+`npm run desktop:build` runs `npm run build` (including Svelte checks) before the locked Rust release build; separate frontend checks/builds are useful during iteration but need not be repeated immediately beforehand on unchanged code. The helper/process test above is for M3 verification. For task-specific checks and native scenarios, see the checks table in [CONTRIBUTING](../../CONTRIBUTING.md).
 
 The optimized internal build is `src-tauri/target/release/selecta.exe`, with its own `selecta-mpv.exe` sidecar and notices. The build produces no installer and does not modify an installed app.
 
@@ -74,8 +74,6 @@ cargo test --release --locked --manifest-path src-tauri/Cargo.toml -- --include-
 
 Generate M2 format fixtures and the M3 helper using their documented scripts before full native tests. Journey requires a fresh profile and uses only generated music, loopback stubs and dummy secrets. Scale reuses or creates the 50,000 physical WAV corpus; an additional 100k SQLite scenario is explicitly metadata-only. These checks do not establish foreground paint latency, bit-perfect playback or hardware gaplessness.
 
-[STATUS.md](STATUS.md) is the continuation checkpoint and source of actual verification results.
-
 ## Workspace cleanup
 
-`npm run clean` previews removable test-profile caches (it deletes nothing); add `-- -Apply` to remove them. Options and retention rules: [workspace maintenance](WORKFLOW.md#workspace-maintenance).
+`npm run clean` previews removable test-profile caches (it deletes nothing); add `-- -Apply` to remove them.
