@@ -194,6 +194,8 @@ pub struct Session {
     fading: bool,
     /// A fade is changing the volume while audio plays: the pump ticks every `FADE_TICK_MS`.
     quick_tick: bool,
+    /// Tracks Liked only lets playback reach, as of the last play (the whole queue when off).
+    playable: usize,
 }
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -201,6 +203,7 @@ pub struct Snapshot {
     pub player: player::Snapshot,
     pub current: Option<query::Track>,
     pub selection_count: usize,
+    pub playable_count: usize,
     pub selection_index: usize,
     pub selection_id: u64,
     pub shuffled: bool,
@@ -418,6 +421,7 @@ impl Session {
             fade_in: false,
             fading: false,
             quick_tick: false,
+            playable: 0,
         }
     }
     /// Player binary, file and id of the current library track, for spectrum analysis. None during previews.
@@ -588,6 +592,7 @@ impl Session {
             player: p,
             current: self.current.clone(),
             selection_count: self.ids.len(),
+            playable_count: self.playable.min(self.ids.len()),
             selection_index: self.index,
             selection_id: self.selection,
             shuffled: self.settings.shuffled,

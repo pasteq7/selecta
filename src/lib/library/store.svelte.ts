@@ -26,7 +26,7 @@ export type Source = { ids?: number[]; request?: Request };
 
 class LibraryStore {
   viewMode = $state<ViewMode>('full');
-  sidebarVisible = $state(localStorage.getItem('selecta.sidebarVisible') === 'true');
+  sidebarVisible = $state(localStorage.getItem('selecta.sidebarVisible') !== 'false');
   sidebarKind = $state<SideKind>(
     (['genre', 'artist', 'composer', 'conductor', 'album', 'track'] as const).find(
       (k) => k === localStorage.getItem('selecta.sidebarKind')
