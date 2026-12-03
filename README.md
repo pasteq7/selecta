@@ -16,7 +16,7 @@ Gapless playback · instant search · your files stay untouched · no account, n
 
 <br>
 
-<img src="docs/images/library.jpg" alt="Selecta's library: an album cover grid with the genre sidebar and the now-playing bar" width="860">
+<img src="docs/images/library-v2.jpg" alt="Selecta's library: an album cover grid with the genre sidebar and the now-playing bar" width="860">
 
 </div>
 
@@ -58,7 +58,7 @@ Full list: [FEATURES](docs/product/FEATURES.md).
 <table>
 <tr>
 <td width="33%" align="center"><img src="docs/images/album.jpg" alt="An open album with its track list, tinted by the cover art"><br><sub><b>Albums</b>, tinted by their cover</sub></td>
-<td width="33%" align="center"><img src="docs/images/theater.jpg" alt="Theater view: full-window cover art and visuals"><br><sub><b>Theater</b>, full-screen visuals</sub></td>
+<td width="33%" align="center"><img src="docs/images/theater-v2.jpg" alt="Theater view: full-window cover art and visuals"><br><sub><b>Theater</b>, full-screen visuals</sub></td>
 <td width="33%" align="center"><img src="docs/images/stats.png" alt="Listening stats: listening time, plays per day, listening heatmap and top artists"><br><sub><b>Stats</b>, history and heatmap</sub></td>
 </tr>
 </table>
