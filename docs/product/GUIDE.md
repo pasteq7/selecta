@@ -1,8 +1,6 @@
 # Using Selecta and verifying it
 
-Detailed usage notes and the full native verification recipes. For a quick start see the [root README](../../README.md); for what each feature does see [FEATURES](FEATURES.md). "M1"–"M5" below are the project's internal milestone names.
-
-M1 adds read-only multi-root scanning, collection groups, thumbnails and indexed substring search with combined filters. M2 adds the native queue, personal metadata, paused restore, transport/modes and audio settings. M3 adds staged verified folder/ZIP imports, recovery records and a FIFO external-program queue with explicit output-to-import review. Library and queue pages contain at most 50 rows; complete selections stay in Rust. M4 adds optional Gemini/OpenAI/Ollama discovery, private context review, verified Apple previews, Wishlist and shared record links. M5 adds generated native integration, restart and scale verification.
+Build, run and native verification recipes. For a quick start see the [root README](../../README.md); for what each feature does and how to use it see [FEATURES](FEATURES.md). The `m1`–`m5` names in some scripts, profiles and Diagnostics buttons are historical identifiers and are kept as-is.
 
 ## Build and run on Windows
 
@@ -18,7 +16,7 @@ npm run desktop:build
 powershell -NoProfile -ExecutionPolicy Bypass -File scripts/run.ps1 -Profile m3-verification
 ```
 
-`npm run desktop:build` runs `npm run build` (including Svelte checks) before the locked Rust release build; separate frontend checks/builds are useful during iteration but need not be repeated immediately beforehand on unchanged code. The helper/process test above is for M3 verification. For task-specific checks and native scenarios, see the checks table in [CONTRIBUTING](../../CONTRIBUTING.md).
+`npm run desktop:build` runs `npm run build` (including Svelte checks) before the locked Rust release build; separate frontend checks/builds are useful during iteration but need not be repeated immediately beforehand on unchanged code. The helper/process test above covers the import and external-program paths. For task-specific checks and native scenarios, see the checks table in [CONTRIBUTING](../../CONTRIBUTING.md).
 
 The optimized internal build is `src-tauri/target/release/selecta.exe`, with its own `selecta-mpv.exe` sidecar and notices. The build produces no installer and does not modify an installed app.
 
@@ -26,14 +24,6 @@ For development use `npm run desktop:dev` (loopback port 1420, `.local/profiles/
 
 After changing watcher settings, stop the dev terminal with Ctrl+C and run `npm run desktop:dev` again. Runtime profiles and generated junction fixtures are excluded from Vite/Tauri watches; do not delete music or profiles to resolve watcher errors. Provider credentials/preferences use `preferences.sqlite3` so they can save during a library scan. Existing settings are preserved automatically within this app's own profile.
 
-
-## Use the library and player
-
-1. Choose **Add music folder** through the native picker. Choose additional distinct, non-overlapping roots as needed. Scanning reads metadata and leaves source audio untouched.
-2. Browse Albums, Artists, Tracks or Folders. Expand a group inline; folder groups can include subfolders. Root paths distinguish equal folder names.
-3. Search across titles, artists, albums, tags, notes and relative paths. Genre/artist exact filters, year bounds, favorites and minimum rating combine. **Edit** on a row or **Details** in the player opens personal annotations and virtual fields; music files remain unchanged.
-4. Use **Play all matches** / **Shuffle all matches**, select a track/group, or **Enqueue** music. **Queue** offers reorder/remove/clear upcoming. **Sound** contains ReplayGain, device requests, follow and paused restore preferences. Clicking current artwork reveals the track. Space/media keys operate transport while this window has focus without taking text-field keys. Device changes pause; use Play afterward.
-5. Rescan explicitly after file changes. Unchanged files skip metadata parsing. Complete walks prune deleted files from browsing; offline roots retain their index. Errors and incomplete/cancelled walks stay visible. Root watching/removal and moved-file recovery are outside M1.
 
 ## Verify without personal music
 
@@ -45,7 +35,7 @@ The native report is `m1-report.json` inside the selected profile. **Measure 24 
 
 All profiles, generated music, dependencies, caches, binaries and build outputs are Git-ignored. mpv provenance/checksums/licenses are in `third-party/mpv/`. One low build-only deepmerge advisory remains documented; npm currently offers no fix. Public distribution and complete component/source compliance remain future release work.
 
-Playback behaviour and output limits: [FEATURES](FEATURES.md#playback). Gapless and bit-perfect playback are not claimed. M4 connects the native preview interface to validated, cached official Apple clips.
+Playback behaviour and output limits: [FEATURES](FEATURES.md#playback). Gapless and bit-perfect playback are not claimed.
 
 ## Imports and external programs
 
@@ -72,7 +62,7 @@ powershell -NoProfile -File scripts/verify-native.ps1 -Mode scale -Profile m1-ve
 cargo test --release --locked --manifest-path src-tauri/Cargo.toml -- --include-ignored --nocapture
 ```
 
-Generate M2 format fixtures and the M3 helper using their documented scripts before full native tests. Journey requires a fresh profile and uses only generated music, loopback stubs and dummy secrets. Scale reuses or creates the 50,000 physical WAV corpus; an additional 100k SQLite scenario is explicitly metadata-only. These checks do not establish foreground paint latency, bit-perfect playback or hardware gaplessness.
+Generate the format fixtures (`scripts/generate-m2-fixtures.ps1`) and the import helper using their documented scripts before full native tests. Journey requires a fresh profile and uses only generated music, loopback stubs and dummy secrets. Scale reuses or creates the 50,000 physical WAV corpus; an additional 100k SQLite scenario is explicitly metadata-only. These checks do not establish foreground paint latency, bit-perfect playback or hardware gaplessness.
 
 ## Workspace cleanup
 
