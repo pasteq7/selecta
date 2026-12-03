@@ -1,6 +1,6 @@
 <script lang="ts">
   // Developer-facing fixture generation, verification and query-trace tools.
-  // The M0 regression command exists only in harness builds (cargo feature `harness`).
+  // Import fixtures and the playback regression check exist only in harness builds (cargo feature `harness`).
   const harness = import.meta.env.DEV || import.meta.env.VITE_SELECTA_HARNESS === '1';
   import type { Job, Trace } from './lib/types';
 
@@ -42,17 +42,17 @@
     <span class="eyebrow">GENERATED MUSIC / ISOLATED PROFILE</span>
     <h2>Test with music made for this app.</h2>
     <p>
-      The small fixture library contains two roots, Unicode tags, multi-disc albums and untagged files. The complete M1
-      check creates 50,000 short WAVs and checks scanning, queries, thumbnails and native selection playback. These
-      tools refuse profiles containing personal music roots.
+      The small fixture library contains two roots, Unicode tags, multi-disc albums and untagged files. The complete
+      library check creates 50,000 short WAVs and checks scanning, queries, thumbnails and native selection playback.
+      These tools refuse profiles containing personal music roots.
     </p>
     <div class="actions">
       <button class="secondary" disabled={running || busy} onclick={ondemo}>
         Generate small fixture library
-      </button><button class="secondary" disabled={running || busy} onclick={onfixtures}>
-        Prepare M3 import / program fixtures
-      </button><button class="primary" disabled={running || busy} onclick={onverify}>
-        Run complete M1 verification
+      </button>{#if harness}<button class="secondary" disabled={running || busy} onclick={onfixtures}>
+          Prepare import / program fixtures
+        </button>{/if}<button class="primary" disabled={running || busy} onclick={onverify}>
+        Run complete library verification
       </button>
     </div>
     <small class="muted">
@@ -72,7 +72,7 @@
       <button class="secondary" disabled={running || busy || measuring || !totalTracks} onclick={onmeasure}>
         Measure 24 UI interactions
       </button>{#if harness}<button class="quiet" disabled={busy || running} onclick={oncheck}>
-          Run M0 regression check
+          Run playback regression check
         </button>{/if}
     </div>
     {#if traces.length}<p>
@@ -84,7 +84,7 @@
     </details>
   </section>
   {#if job?.report}<section class="diagnostic-card">
-      <span class="eyebrow">M1 NATIVE RESULT</span>
+      <span class="eyebrow">LIBRARY VERIFICATION RESULT</span>
       <h2>Verification passed.</h2>
       <details>
         <summary>Read the native report</summary>
@@ -92,7 +92,7 @@
       </details>
     </section>{/if}
   {#if foundationReport}<section class="diagnostic-card">
-      <h2>M0 regression result</h2>
+      <h2>Playback regression result</h2>
       <pre>{JSON.stringify(foundationReport, null, 2)}</pre>
     </section>{/if}
   <section class="diagnostic-card">

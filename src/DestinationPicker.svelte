@@ -39,7 +39,7 @@
   const deeper = $derived(found.filter((d) => !chips.some((c) => key(c) === key(d))));
   async function loadGenres() {
     try {
-      genres = await invoke<RunDestination[]>('m3_action', { action: { kind: 'genreFolders' } });
+      genres = await invoke<RunDestination[]>('transfer_action', { action: { kind: 'genreFolders' } });
       if (!value) {
         const last = localStorage.getItem('selecta.lastDestination');
         value = [...suggested, ...genres].find((d) => key(d) === last) ?? suggested[0] ?? null;
@@ -61,7 +61,7 @@
     try {
       const lists = await Promise.all(
         roots.map((r) =>
-          invoke<{ key: string; label: string }[]>('m3_action', {
+          invoke<{ key: string; label: string }[]>('transfer_action', {
             action: { kind: 'destinations', rootId: r.id, search: q, offset: 0 },
           }).then((ds) =>
             ds

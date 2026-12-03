@@ -5,6 +5,7 @@ use lofty::{
 };
 use rusqlite::OptionalExtension;
 use std::{fs, os::windows::fs::MetadataExt, time::SystemTime};
+use windows_sys::Win32::Storage::FileSystem::FILE_ATTRIBUTE_REPARSE_POINT;
 
 pub const FORMATS: &[&str] = &[
     "mp3", "flac", "m4a", "mp4", "aac", "ogg", "oga", "opus", "wav", "ape", "aif", "aiff", "wv",
@@ -95,7 +96,9 @@ fn folder_rip_logs(
         .filter(|p| ext_key(p) == "log")
         .filter_map(|p| fs::symlink_metadata(&p).ok().map(|m| (p, m)))
         .filter(|(_, m)| {
-            m.is_file() && m.file_attributes() & 0x400 == 0 && m.len() <= riplog::MAX_BYTES
+            m.is_file()
+                && m.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT == 0
+                && m.len() <= riplog::MAX_BYTES
         })
         .collect();
     logs.sort_by(|a, b| a.0.cmp(&b.0));
@@ -154,7 +157,10 @@ fn folder_cues(
         let Ok(meta) = fs::symlink_metadata(&path) else {
             continue;
         };
-        if !meta.is_file() || meta.file_attributes() & 0x400 != 0 || meta.len() > cue::MAX_BYTES {
+        if !meta.is_file()
+            || meta.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0
+            || meta.len() > cue::MAX_BYTES
+        {
             continue;
         }
         let Ok(file) = safe_fs::open(root, &path) else {
@@ -848,7 +854,8 @@ impl Library {
                     let Ok(meta) = fs::symlink_metadata(&path) else {
                         continue;
                     };
-                    if meta.file_attributes() & 0x400 != 0 || !meta.is_file() {
+                    if meta.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0 || !meta.is_file()
+                    {
                         continue;
                     }
                     let Ok(file_relative) = relative(root, &path) else {
@@ -944,7 +951,7 @@ impl Library {
                         continue;
                     }
                 };
-                if meta.file_attributes() & 0x400 != 0 {
+                if meta.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0 {
                     self.update(|j| j.skipped += 1);
                     continue;
                 }

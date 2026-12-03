@@ -1,6 +1,9 @@
 //! Remembers the main window's monitor, position, size and maximized state in the profile.
 use serde::{Deserialize, Serialize};
-use std::{path::PathBuf, sync::Mutex};
+use std::{
+    path::PathBuf,
+    sync::{Mutex, MutexGuard, PoisonError},
+};
 use tauri::{Manager, PhysicalPosition, PhysicalSize, WebviewWindow, WindowEvent};
 
 #[derive(Clone, Copy, Serialize, Deserialize, Default)]
@@ -17,6 +20,10 @@ pub struct Store {
     state: Mutex<Option<Saved>>,
 }
 impl Store {
+    /// The saved geometry is a plain value, so a panic elsewhere never leaves it half-written.
+    fn saved(&self) -> MutexGuard<'_, Option<Saved>> {
+        self.state.lock().unwrap_or_else(PoisonError::into_inner)
+    }
     pub fn open(root: &std::path::Path) -> Self {
         let path = root.join("window-state.json");
         let state = std::fs::read(&path)
@@ -30,7 +37,7 @@ impl Store {
     }
     /// Apply the saved geometry (only if it is still on a connected monitor) before the window is shown.
     pub fn restore(&self, window: &WebviewWindow) {
-        let Some(saved) = *self.state.lock().unwrap() else {
+        let Some(saved) = *self.saved() else {
             let _ = window.center();
             return;
         };
@@ -65,7 +72,7 @@ impl Store {
             return;
         }
         let maximized = window.is_maximized().unwrap_or(false);
-        let mut guard = self.state.lock().unwrap();
+        let mut guard = self.saved();
         if maximized {
             // Keep the last normal geometry so un-maximizing after a restart lands where it was.
             let mut s = guard.unwrap_or_default();
@@ -95,7 +102,7 @@ impl Store {
         }
     }
     pub fn flush(&self) {
-        if let Some(s) = *self.state.lock().unwrap() {
+        if let Some(s) = *self.saved() {
             if let Ok(bytes) = serde_json::to_vec(&s) {
                 let tmp = self.path.with_extension("tmp");
                 if std::fs::write(&tmp, bytes).is_ok() {

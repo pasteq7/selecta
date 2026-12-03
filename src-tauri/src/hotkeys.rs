@@ -319,14 +319,7 @@ impl Service {
                         .lock()
                         .map_err(|_| "Playback unavailable".to_string())?;
                     library_api::check_playback_job(&lib)?;
-                    if let Some(mut p) = foundation
-                        .lock()
-                        .map_err(|_| "Player unavailable".to_string())?
-                        .player
-                        .take()
-                    {
-                        p.shutdown()?;
-                    }
+                    crate::stop_harness_player(&foundation)?;
                     let mut s = session
                         .lock()
                         .map_err(|_| "Player unavailable".to_string())?;

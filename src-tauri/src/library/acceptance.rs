@@ -3,6 +3,7 @@ use super::query::{self, Filter, GroupFilter, Request, View};
 use super::*;
 use sha2::{Digest, Sha256};
 use std::{collections::BTreeMap, fs, time::Instant};
+use windows_sys::Win32::Storage::FileSystem::FILE_ATTRIBUTE_REPARSE_POINT;
 
 fn require(condition: bool, message: &str) -> Result<()> {
     if condition {
@@ -48,7 +49,7 @@ fn manifest_checked(
         for entry in fs::read_dir(dir).map_err(err)? {
             let path = entry.map_err(err)?.path();
             let meta = fs::symlink_metadata(&path).map_err(err)?;
-            if meta.file_attributes() & 0x400 != 0 {
+            if meta.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0 {
                 continue;
             }
             if meta.is_dir() {

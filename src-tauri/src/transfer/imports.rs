@@ -9,6 +9,7 @@ use std::{
     fs as disk,
     io::{Read, Seek, SeekFrom, Write},
 };
+use windows_sys::Win32::Storage::FileSystem::FILE_ATTRIBUTE_REPARSE_POINT;
 pub fn directories(root: &Path) -> Result<Vec<String>> {
     let mut out = vec![String::new()];
     let mut stack = vec![(root.to_owned(), 0)];
@@ -22,7 +23,7 @@ pub fn directories(root: &Path) -> Result<Vec<String>> {
             let item = item.map_err(err)?;
             let m = disk::symlink_metadata(item.path()).map_err(err)?;
             use std::os::windows::fs::MetadataExt;
-            if m.file_attributes() & 0x400 != 0 {
+            if m.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0 {
                 continue;
             }
             if m.is_dir() {
@@ -677,7 +678,10 @@ fn plan_merge(
             .to_string_lossy()
             .replace('\\', "/")
     };
-    if !existing.is_dir() || existing.file_attributes() & 0x400 != 0 || !from.is_dir() {
+    if !existing.is_dir()
+        || existing.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0
+        || !from.is_dir()
+    {
         return Err(format!(
             "Already in your library: {}. Nothing was overwritten; recovery copies retained.",
             shown()

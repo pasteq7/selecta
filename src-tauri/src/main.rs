@@ -54,9 +54,27 @@ struct Backend {
     db: rusqlite::Connection,
     #[cfg(feature = "harness")]
     binary: PathBuf,
+    /// The fixture player the harness transport commands drive; library playback stops it first.
+    #[cfg(feature = "harness")]
     player: Option<player::Player>,
 }
 type Shared = Arc<Mutex<Backend>>;
+/// Stops the harness fixture player before library playback takes the audio device.
+/// Release builds have no such player, so this never touches the lock there.
+fn stop_harness_player(shared: &Shared) -> Result<(), String> {
+    #[cfg(feature = "harness")]
+    if let Some(mut p) = shared
+        .lock()
+        .map_err(|_| "Player unavailable".to_string())?
+        .player
+        .take()
+    {
+        p.shutdown()?;
+    }
+    #[cfg(not(feature = "harness"))]
+    let _ = shared;
+    Ok(())
+}
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct Fault {
@@ -66,7 +84,7 @@ struct Fault {
 impl From<String> for Fault {
     fn from(message: String) -> Self {
         Self {
-            code: "M0_NATIVE",
+            code: "NATIVE",
             message,
         }
     }
@@ -129,7 +147,7 @@ async fn foundation_info(
     caller(&window)?;
     work(state.inner().clone(), |b| {
         #[cfg_attr(not(feature = "harness"), allow(unused_mut))]
-        let mut info = json!({"identity":profile::IDENTITY,"profile":b.profile.root.display().to_string(),"milestone":"M0","version":env!("CARGO_PKG_VERSION")});
+        let mut info = json!({"identity":profile::IDENTITY,"profile":b.profile.root.display().to_string(),"version":env!("CARGO_PKG_VERSION")});
         #[cfg(feature = "harness")]
         {
             info["rows"] = json!(catalog::count(&b.db)?);
@@ -171,8 +189,8 @@ macro_rules! commands {
             library_api::edit_queue,
             library_api::audio_devices,
             library_api::locate_track,
-            transfer::api::m3_status,
-            transfer::api::m3_action,
+            transfer::api::transfer_status,
+            transfer::api::transfer_action,
             discovery::api::discovery_status,
             discovery::api::discovery_action,
             updates::update_status,
@@ -280,12 +298,11 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         db,
         #[cfg(feature = "harness")]
         binary,
+        #[cfg(feature = "harness")]
         player: None,
     }));
     let shutdown = shared.clone();
-    let window_store = Arc::new(window_state::Store::open(
-        &shared.lock().unwrap().profile.root,
-    ));
+    let window_store = Arc::new(window_state::Store::open(&profile_root));
     let (track_store, setup_store, exit_store) =
         (window_store.clone(), window_store.clone(), window_store);
     let hotkeys = hotkeys::Service::start(&runtime, shared.clone());
@@ -415,11 +432,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             app.state::<library_api::Runtime>().shutdown();
             app.state::<Arc<transfer::Service>>().shutdown();
             app.state::<Arc<discovery::Service>>().shutdown();
-            if let Ok(mut b) = shutdown.lock() {
-                if let Some(mut p) = b.player.take() {
-                    let _ = p.shutdown();
-                }
-            }
+            let _ = stop_harness_player(&shutdown);
             // Last, with playback stopped: a downloaded update installs now.
             app.state::<Arc<updates::Service>>().install_pending();
         }

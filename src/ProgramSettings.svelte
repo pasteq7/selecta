@@ -20,11 +20,11 @@
     error = $state(''),
     notice = $state('');
   async function action<T>(kind: string, data: object = {}): Promise<T> {
-    return invoke('m3_action', { action: { kind, ...data } });
+    return invoke('transfer_action', { action: { kind, ...data } });
   }
   async function refresh() {
     try {
-      programs = (await invoke<TransferStatus>('m3_status')).programs;
+      programs = (await invoke<TransferStatus>('transfer_status')).programs;
     } catch (e) {
       error = message(e);
     }

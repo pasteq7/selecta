@@ -235,14 +235,7 @@ pub async fn discovery_action(
         return tauri::async_runtime::spawn_blocking(move || -> Result<Value> {
             let _guard = gate.lock().map_err(|_| "Playback unavailable")?;
             s.cancelled(&cancel)?;
-            if let Some(mut p) = foundation
-                .lock()
-                .map_err(|_| "Playback unavailable")?
-                .player
-                .take()
-            {
-                p.shutdown()?;
-            }
+            crate::stop_harness_player(&foundation)?;
             let snapshot = session
                 .lock()
                 .map_err(|_| "Playback unavailable")?

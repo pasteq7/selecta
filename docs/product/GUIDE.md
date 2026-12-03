@@ -27,11 +27,11 @@ After changing watcher settings, stop the dev terminal with Ctrl+C and run `npm 
 
 ## Verify without personal music
 
-Use a separate named profile, then open **Diagnostics**. **Generate small fixture library** creates two roots containing tagged, Unicode, multi-disc and untagged WAVs. **Run complete M1 verification** creates 50,000 tagged WAV files / 5,000 albums / 500 artists with PNG artwork, tests edge cases in a separate generated validation database, scans and hashes the files, records query plans/timings and exercises complete native Play/Shuffle selections. It can take several minutes, uses disk space and briefly plays quiet test tones. Generated media is retained.
+Use a separate named profile, then open **Diagnostics**. **Generate small fixture library** creates two roots containing tagged, Unicode, multi-disc and untagged WAVs. **Run complete library verification** creates 50,000 tagged WAV files / 5,000 albums / 500 artists with PNG artwork, tests edge cases in a separate generated validation database, scans and hashes the files, records query plans/timings and exercises complete native Play/Shuffle selections. It can take several minutes, uses disk space and briefly plays quiet test tones. Generated media is retained.
 
 Fixture jobs refuse profiles containing personal roots; adding personal roots to a generated profile is also refused. Use another explicit profile for your actual music. No test requires a real collection, credentials or network providers.
 
-The native report is `m1-report.json` inside the selected profile. **Measure 24 UI interactions** records bounded browsing/search traces, including debounce and DOM update, to `m1-ui-trace.json`. **Run M0 regression check** verifies the original native WAV transport and synthetic query foundation.
+The native report is `m1-report.json` inside the selected profile. **Measure 24 UI interactions** records bounded browsing/search traces, including debounce and DOM update, to `m1-ui-trace.json`. **Run playback regression check** (harness builds) verifies the original native WAV transport and synthetic query foundation.
 
 All profiles, generated music, dependencies, caches, binaries and build outputs are Git-ignored. mpv provenance/checksums/licenses are in `third-party/mpv/`. One low build-only deepmerge advisory remains documented; npm currently offers no fix. Public distribution and complete component/source compliance remain future release work.
 
@@ -43,7 +43,7 @@ Playback behaviour and output limits: [FEATURES](FEATURES.md#playback). Gapless 
 
 **Programs** stores an explicitly chosen executable, literal arguments (one per line), custom/selected-root working directory and optional auto-open review. Use `{url}` or `{amazonUrl}`; otherwise the HTTP/HTTPS URL is inserted first. Runs execute directly without a shell, FIFO. **Stop process tree** terminates descendants. Only new output enters review; existing/modified/renamed existing files are excluded. Auto-open never imports: click **Import program output** explicitly. Failed/stopped runs retain output and skip handoff.
 
-For a small generated Windows scenario, build the helper above and choose **Prepare M3 import / program fixtures** in Diagnostics. Use a separate generated-only profile. The helper makes no network request. Import safety rules: [FEATURES](FEATURES.md#imports).
+For a small generated Windows scenario, build the helper above and choose **Prepare import / program fixtures** in Diagnostics (harness builds only). Use a separate generated-only profile. The helper makes no network request. Import safety rules: [FEATURES](FEATURES.md#imports).
 
 ## Discovery and Wishlist
 
