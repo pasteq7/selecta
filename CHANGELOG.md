@@ -8,6 +8,7 @@ Test commands, verification notes and the reasoning behind a change belong in th
 ## [Unreleased]
 
 - Settings > Appearance is laid out like Playback: grouped into Theme, Text and Player bar, with each control lined up on the right and a larger font preview.
+- Imports tag genre from the folder name and remove comment tags from copies by default.
 
 ## [0.1.7] - 2026-12-03
 

@@ -38,7 +38,7 @@
     onstatus: (count: number) => void;
     onlibrary: (root: number | null) => void;
   } = $props();
-  let draft = $state<ImportDraft>({ id: 0, root: '', destination: '', genre: false, clean: false, remove: false });
+  let draft = $state<ImportDraft>({ id: 0, root: '', destination: '', genre: true, clean: true, remove: false });
   let status = $state<Status | null>(null),
     error = $state(''),
     pending = $state(false),
@@ -116,8 +116,8 @@
           id: next.review.id,
           root: String(target?.rootId ?? selectedRoot ?? (roots.length === 1 ? roots[0].id : '')),
           destination: target?.destination ?? '',
-          genre: false,
-          clean: false,
+          genre: true,
+          clean: true,
           remove: false,
         };
         if (open && tab === 'activity' && selected === next.review.fromRun) {

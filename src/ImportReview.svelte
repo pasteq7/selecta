@@ -59,7 +59,7 @@
   {#if error}<p class="error" role="alert">{error}</p>{/if}
   <DestinationPicker {roots} bind:value={target} suggested={job?.origin ? [job.origin.destination] : []} />
   <details class="options">
-    <summary>Options{draft.genre || draft.clean || draft.remove ? ' · changed' : ''}</summary><label>
+    <summary>Options{!draft.genre || !draft.clean || draft.remove ? ' · changed' : ''}</summary><label>
       <input type="checkbox" bind:checked={draft.genre} /> Tag genre from folder name
     </label><label>
       <input type="checkbox" bind:checked={draft.clean} /> Remove comment tags from copies
