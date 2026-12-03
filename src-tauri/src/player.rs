@@ -384,11 +384,20 @@ impl Player {
         if profile.is_some_and(|p| !["default", "cmoy", "jmeier"].contains(&p)) {
             return Err("Unknown crossfeed profile".into());
         }
-        let stereo = self
-            .get("audio-params")
-            .ok()
-            .and_then(|v| v["channel-count"].as_u64())
-            == Some(2);
+        // mpv reports audio-params only once the audio chain is up, which can trail
+        // file-loaded on a slow machine; wait briefly rather than misread it as non-stereo.
+        let until = Instant::now() + Duration::from_secs(2);
+        let channels = loop {
+            let n = self
+                .get("audio-params")
+                .ok()
+                .and_then(|v| v["channel-count"].as_u64());
+            if n.is_some() || Instant::now() > until {
+                break n;
+            }
+            std::thread::sleep(Duration::from_millis(25));
+        };
+        let stereo = channels == Some(2);
         let want = profile.filter(|_| stereo);
         if self.applied_crossfeed == want {
             return Ok(());
