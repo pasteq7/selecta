@@ -7,6 +7,8 @@ Test commands, verification notes and the reasoning behind a change belong in th
 
 ## [Unreleased]
 
+- Theater's spectrum sits lower and is larger.
+
 ## [0.1.6] - 2026-12-03
 
 - The Windows media flyout shows the track's progress and lets you seek.

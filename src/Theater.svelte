@@ -487,6 +487,9 @@
     --on-accent: #14131a;
     /* The spectrum is its own row between the cover and the controls, so the cover never has to guess around it. */
     --spectrum-h: clamp(28px, 5cqh, 48px);
+    /* It only shows while the controls are hidden, so it hangs down into their space: lower and taller,
+       without taking room from the cover. Kept under the controls' own height (about 98px). */
+    --spectrum-drop: clamp(36px, 8cqh, 80px);
     color-scheme: dark;
     position: fixed;
     inset: 0;

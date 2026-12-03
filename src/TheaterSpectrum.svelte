@@ -629,14 +629,15 @@
 <canvas bind:this={canvas} class="spectrum" class:on={active} aria-hidden="true"></canvas>
 
 <style>
-  /* A strip in the space the controls leave, never over the artwork. Brighter in intense sections. */
+  /* A strip below the artwork, never over it. Its row is --spectrum-h; it extends --spectrum-drop further down
+     over the controls, which are hidden whenever it shows. Brighter in intense sections. */
   .spectrum {
     position: relative;
     flex: none;
     align-self: center;
-    width: min(calc(100% - 48px), 560px);
-    height: var(--spectrum-h, 48px);
-    margin-bottom: -6px;
+    width: min(calc(100% - 48px), 680px);
+    height: calc(var(--spectrum-h, 48px) + var(--spectrum-drop, 0px));
+    margin-bottom: calc(-6px - var(--spectrum-drop, 0px));
     z-index: 1;
     pointer-events: none;
     opacity: 0;
