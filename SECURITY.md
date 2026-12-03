@@ -1,6 +1,6 @@
 # Security
 
-Selecta is pre-release software with no published builds. If you find a security problem, please report it privately instead of opening a public issue: use GitHub's **Report a vulnerability** option on the Security tab of this repository.
+Only the latest release of Selecta is supported. If you find a security problem, please report it privately instead of opening a public issue: use GitHub's **Report a vulnerability** option on the Security tab of this repository.
 
 Areas where a report is especially useful:
 
