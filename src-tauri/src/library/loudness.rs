@@ -7,7 +7,7 @@
 //! feeds `quality`: a DR score, the spectrum cutoff and lossy/upsampled/padded hints.
 //! Music files are never written.
 use super::*;
-use crate::spectrum::decode_frames;
+use crate::spectrum::{decode_frames, decode_frames_mpv};
 use lofty::{file::TaggedFileExt, tag::ItemKey};
 use rusqlite::OptionalExtension;
 use serde_json::{json, Value};
@@ -264,7 +264,11 @@ impl Gains {
 
 const FILE_KEY: &str =
     "t.size||':'||t.mtime||CASE WHEN t.cue_index>0 THEN ':'||t.cue_start ELSE '' END";
-const STALE: &str = "(l.track_id IS NULL OR l.version<?1 OR l.file_key<>(t.size||':'||t.mtime||CASE WHEN t.cue_index>0 THEN ':'||t.cue_start ELSE '' END))";
+const STALE: &str = "(l.track_id IS NULL OR l.version<?1 OR l.file_key<>(t.size||':'||t.mtime||CASE WHEN t.cue_index>0 THEN ':'||t.cue_start ELSE '' END) OR (l.error='Format not supported for analysis' AND lower(t.format) IN ('opus','ape','wv')))";
+/// Formats Symphonia cannot decode, measured through the bundled mpv instead.
+const MPV_FORMATS: [&str; 3] = ["opus", "ape", "wv"];
+/// The bundled mpv, set when the worker starts.
+static MPV: std::sync::OnceLock<std::path::PathBuf> = std::sync::OnceLock::new();
 
 /// Track and album loudness and true peak for a track measured by Selecta; None when it has its
 /// own ReplayGain tags or has not been measured yet. The album values fall back to the track's
@@ -410,28 +414,29 @@ pub fn step(lib: &Library, after: i64, pace: u32) -> Result<Option<i64>> {
         })
         .map_err(err)
         .and_then(|f| {
-            decode_frames(
-                f,
-                extension.as_deref(),
-                p.offset,
-                seconds,
-                pace,
-                |frames, channels, rate| {
-                    if meter
-                        .as_ref()
-                        .is_none_or(|m| m.channels != channels || m.rate() != rate)
-                    {
-                        // A format change mid-stream is rare; start over rather than mix.
-                        meter = Some(Meter::new(rate, channels));
-                        analyzer = Some(quality::Analyzer::new(rate, channels));
-                    }
-                    meter.as_mut().expect("meter was just set").push(frames);
-                    analyzer
-                        .as_mut()
-                        .expect("analyzer was just set")
-                        .push(frames);
-                },
-            )
+            let mut sink = |frames: &[f32], channels: usize, rate: u32| {
+                if meter
+                    .as_ref()
+                    .is_none_or(|m| m.channels != channels || m.rate() != rate)
+                {
+                    // A format change mid-stream is rare; start over rather than mix.
+                    meter = Some(Meter::new(rate, channels));
+                    analyzer = Some(quality::Analyzer::new(rate, channels));
+                }
+                meter.as_mut().expect("meter was just set").push(frames);
+                analyzer
+                    .as_mut()
+                    .expect("analyzer was just set")
+                    .push(frames);
+            };
+            match (MPV.get(), extension.as_deref()) {
+                (Some(mpv), Some(ext)) if MPV_FORMATS.contains(&ext) => {
+                    // mpv pads the stream's end, so read no more than the track's length.
+                    let length = if p.duration > 0. { p.duration } else { seconds };
+                    decode_frames_mpv(mpv, &file.path, p.offset, length, pace, &mut sink)
+                }
+                _ => decode_frames(f, extension.as_deref(), p.offset, seconds, pace, &mut sink),
+            }
             .map_err(Error::from)
         });
     drop(file);
@@ -523,7 +528,8 @@ pub fn status(db: &Connection) -> Result<Value> {
 
 /// Background worker. Has its own pause switch and waits while mood analysis is working,
 /// scans run or library jobs hold the library; otherwise the same pacing rules.
-pub fn start(lib: &Arc<Library>, stop: Arc<AtomicBool>) {
+pub fn start(lib: &Arc<Library>, stop: Arc<AtomicBool>, mpv: &Path) {
+    let _ = MPV.set(mpv.to_owned());
     let weak = Arc::downgrade(lib);
     std::thread::spawn(move || {
         unsafe {

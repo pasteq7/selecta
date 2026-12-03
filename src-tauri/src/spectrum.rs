@@ -346,6 +346,142 @@ pub(crate) fn decode_frames(
     Ok(())
 }
 
+/// `decode_frames` through the bundled mpv, for formats Symphonia cannot read (Opus, APE,
+/// WavPack): mpv's encoder streams 32-bit float WAV to a pipe (no temp file), read in blocks and
+/// handed to `sink` at the source rate and channel count. At most `seconds` are read (mpv pads
+/// the end of the stream with silence). mpv runs at idle priority with no window; `pace` sleeps
+/// after reads the way `decode_frames` does, and the full pipe then holds mpv back too.
+pub(crate) fn decode_frames_mpv(
+    binary: &Path,
+    file: &Path,
+    start: f64,
+    seconds: f64,
+    pace: u32,
+    mut sink: impl FnMut(&[f32], usize, u32),
+) -> Result<(), String> {
+    use std::io::Read;
+    let failed = || "Could not decode with mpv".to_owned();
+    let mut command = Command::new(binary);
+    command.args([
+        "--no-config",
+        "--load-scripts=no",
+        "--no-terminal",
+        "--input-terminal=no",
+        "--video=no",
+        "--ytdl=no",
+        "--access-references=no",
+        "--demuxer-lavf-o=protocol_whitelist=file",
+        "--replaygain=no",
+        "--o=-",
+        "--of=wav",
+        "--oac=pcm_f32le",
+        &format!("--start={start:.3}"),
+    ]);
+    if seconds.is_finite() {
+        command.arg(format!("--length={seconds:.3}"));
+    }
+    let mut child = command
+        .arg("--")
+        .arg(file)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        // CREATE_NO_WINDOW | IDLE_PRIORITY_CLASS
+        .creation_flags(0x08000000 | 0x40)
+        .spawn()
+        .map_err(|e| e.to_string())?;
+    let result = (|| {
+        let mut out = child.stdout.take().ok_or_else(failed)?;
+        let (channels, rate) = wav_header(&mut out).ok_or_else(failed)?;
+        let want = if seconds.is_finite() {
+            (seconds * f64::from(rate)) as usize
+        } else {
+            usize::MAX
+        };
+        let frame = 4 * channels;
+        let mut block = vec![0u8; 16 * 1024 * frame];
+        let (mut filled, mut taken) = (0usize, 0usize);
+        let mut samples: Vec<f32> = Vec::new();
+        let mut busy = Duration::ZERO;
+        while taken < want {
+            let began = Instant::now();
+            let n = out.read(&mut block[filled..]).map_err(|e| e.to_string())?;
+            if n == 0 {
+                break;
+            }
+            filled += n;
+            let whole = filled / frame;
+            let frames = whole.min(want - taken);
+            if frames > 0 {
+                samples.clear();
+                samples.extend(
+                    block[..frames * frame]
+                        .as_chunks::<4>()
+                        .0
+                        .iter()
+                        .map(|b| f32::from_le_bytes(*b)),
+                );
+                sink(&samples, channels, rate);
+                taken += frames;
+            }
+            block.copy_within(whole * frame..filled, 0);
+            filled -= whole * frame;
+            if pace > 0 {
+                busy += began.elapsed();
+                if busy >= Duration::from_millis(15) {
+                    std::thread::sleep(busy * pace);
+                    busy = Duration::ZERO;
+                }
+            }
+        }
+        if taken == 0 {
+            return Err(failed());
+        }
+        Ok(())
+    })();
+    let _ = child.kill();
+    let _ = child.wait();
+    result
+}
+
+/// Reads a streamed WAV header up to the start of its data: (channels, sample rate) of 32-bit
+/// float audio, plain or WAVE_FORMAT_EXTENSIBLE. None for anything else.
+fn wav_header(input: &mut impl std::io::Read) -> Option<(usize, u32)> {
+    let mut riff = [0u8; 12];
+    input.read_exact(&mut riff).ok()?;
+    if &riff[..4] != b"RIFF" || &riff[8..] != b"WAVE" {
+        return None;
+    }
+    let mut format = None;
+    for _ in 0..16 {
+        let mut head = [0u8; 8];
+        input.read_exact(&mut head).ok()?;
+        let size = u32::from_le_bytes(head[4..].try_into().ok()?);
+        if &head[..4] == b"data" {
+            return format;
+        }
+        if size > 1 << 16 {
+            return None;
+        }
+        let mut body = vec![0u8; size as usize + (size as usize & 1)];
+        input.read_exact(&mut body).ok()?;
+        if &head[..4] == b"fmt " && body.len() >= 16 {
+            let tag = u16::from_le_bytes([body[0], body[1]]);
+            let channels = usize::from(u16::from_le_bytes([body[2], body[3]]));
+            let rate = u32::from_le_bytes(body[4..8].try_into().ok()?);
+            let bits = u16::from_le_bytes([body[14], body[15]]);
+            // 3 = IEEE float; 0xFFFE = extensible, whose sub-format starts with the same tag.
+            let float = tag == 3
+                || (tag == 0xFFFE
+                    && body.len() >= 26
+                    && u16::from_le_bytes([body[24], body[25]]) == 3);
+            format = (float && bits == 32 && (1..=32).contains(&channels) && rate > 0)
+                .then_some((channels, rate));
+        }
+    }
+    None
+}
+
 /// Streaming box-filter resampler: crude, but plenty for band levels, onsets and loudness.
 struct Resampler {
     ratio: f64,
@@ -668,6 +804,89 @@ mod tests {
         let pcm = decode_mpv(&binary, &wav, 0., 10).unwrap();
         let _ = std::fs::remove_dir_all(&dir);
         assert!(pcm.len().abs_diff(2 * RATE as usize) <= RATE as usize / 10);
+    }
+    #[test]
+    fn bundled_mpv_streams_frames_at_the_source_format() {
+        let repo = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
+        let binary = repo.join("src-tauri/binaries/selecta-mpv-x86_64-pc-windows-msvc.exe");
+        let dir = std::env::temp_dir().join(format!("selecta-mpv-frames-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let wav = dir.join("tone.wav");
+        let mut w = hound::WavWriter::create(
+            &wav,
+            hound::WavSpec {
+                channels: 2,
+                sample_rate: 48000,
+                bits_per_sample: 16,
+                sample_format: hound::SampleFormat::Int,
+            },
+        )
+        .unwrap();
+        for n in 0..48000 * 3 {
+            let v = ((n as f32 / 48000. * 440. * TAU).sin() * 16000.) as i16;
+            w.write_sample(v).unwrap();
+            w.write_sample(0i16).unwrap();
+        }
+        w.finalize().unwrap();
+        let (mut frames, mut format, mut peak) = (0usize, None, 0f32);
+        decode_frames_mpv(&binary, &wav, 0., 2.5, 0, |s, channels, rate| {
+            format = Some((channels, rate));
+            frames += s.len() / channels;
+            for f in s.chunks(channels) {
+                peak = peak.max(f[0].abs());
+                assert_eq!(f[1], 0., "channels stay apart");
+            }
+        })
+        .unwrap();
+        let _ = std::fs::remove_dir_all(&dir);
+        assert_eq!(format, Some((2, 48000)));
+        assert_eq!(frames, 120_000, "stops at the asked length");
+        assert!((peak - 16000. / 32768.).abs() < 0.01, "{peak}");
+
+        // Opus and WavPack, which Symphonia cannot read, come back through the same path.
+        let dir = std::env::temp_dir().join(format!("selecta-mpv-codecs-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let wav = dir.join("tone.wav");
+        let mut w = hound::WavWriter::create(
+            &wav,
+            hound::WavSpec {
+                channels: 1,
+                sample_rate: 44100,
+                bits_per_sample: 16,
+                sample_format: hound::SampleFormat::Int,
+            },
+        )
+        .unwrap();
+        for n in 0..44100 * 2 {
+            w.write_sample(((n as f32 / 44100. * 440. * TAU).sin() * 16000.) as i16)
+                .unwrap();
+        }
+        w.finalize().unwrap();
+        for (ext, codec, container, rate) in [
+            ("opus", "libopus", "ogg", 48000),
+            ("wv", "wavpack", "wv", 44100),
+        ] {
+            let encoded = dir.join(format!("tone.{ext}"));
+            let status = Command::new(&binary)
+                .args(["--no-config", "--no-terminal", "--video=no"])
+                .arg(format!("--o={}", encoded.display()))
+                .args([format!("--of={container}"), format!("--oac={codec}")])
+                .arg(&wav)
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .status()
+                .unwrap();
+            assert!(status.success(), "{ext} encode");
+            let (mut frames, mut format) = (0usize, None);
+            decode_frames_mpv(&binary, &encoded, 0., 1.5, 0, |s, channels, rate| {
+                format = Some((channels, rate));
+                frames += s.len() / channels;
+            })
+            .unwrap();
+            assert_eq!(format, Some((1, rate)), "{ext}");
+            assert_eq!(frames, (1.5 * rate as f64) as usize, "{ext}");
+        }
+        let _ = std::fs::remove_dir_all(&dir);
     }
     #[test]
     fn bundled_mpv_decodes_a_generated_track() {
