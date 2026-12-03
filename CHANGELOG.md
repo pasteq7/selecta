@@ -11,6 +11,7 @@ Test commands, verification notes and the reasoning behind a change belong in th
 - ListenBrainz shows what you're playing now, not only finished listens.
 - EAC rip logs in other languages now show their AccurateRip verdict.
 - Lyrics: time-synced lyrics stored in MP3 tags are read, and CUE-sheet tracks pick up a `.lrc` named after the track.
+- CUE sheets: cue sheets embedded in FLAC, APE and WavPack tags split the file, sheets naming several files work, and a hidden track before track 1 becomes its own track.
 
 ## [0.1.5] - 2026-12-03
 

@@ -63,6 +63,9 @@ struct Metadata {
     movement: String,
     movement_number: u32,
     movement_total: u32,
+    /// A CUE sheet embedded in the tags (FLAC, APE, WavPack `CUESHEET`); taken out before the
+    /// metadata is copied per track.
+    cuesheet: Option<String>,
 }
 /// CUE sheets of one folder, keyed by the lower-cased file name of the audio image each splits.
 struct CueFile {
@@ -175,35 +178,57 @@ fn folder_cues(
         {
             continue;
         }
-        let Ok(sheet) = cue::parse(&bytes) else {
+        let Ok(sheets) = cue::parse(&bytes) else {
             continue;
         };
-        // The name inside the sheet is often stale (a .wav that became .flac), so fall back to
-        // the audio file that shares the sheet's own name.
-        let stem = path
-            .file_stem()
-            .unwrap_or_default()
-            .to_string_lossy()
-            .to_lowercase();
-        let named = name_key(Path::new(&sheet.file));
-        let target = if audio.contains(&named) {
-            Some(named)
-        } else {
-            audio
-                .iter()
-                .find(|a| {
-                    Path::new(a.as_str())
-                        .file_stem()
-                        .is_some_and(|s| s.to_string_lossy() == stem)
+        let alone = sheets.len() == 1;
+        // The version prefix re-splits every image when the splitting rules change.
+        let stamp = format!("{CUE_RULES}:{}:{}", meta.len(), stamp(meta.modified()));
+        for sheet in sheets {
+            // The name inside the sheet is often stale (a .wav that became .flac): try the
+            // same name with another extension, then (for a one-file sheet) the audio file
+            // that shares the sheet's own name.
+            let named = name_key(Path::new(&sheet.file));
+            let stem_of = |p: &str| {
+                Path::new(p)
+                    .file_stem()
+                    .map(|s| s.to_string_lossy().to_lowercase())
+            };
+            let same_stem = |stem: Option<String>| {
+                audio
+                    .iter()
+                    .find(|a| stem.is_some() && stem_of(a) == stem)
+                    .cloned()
+            };
+            let target = if audio.contains(&named) {
+                Some(named.clone())
+            } else {
+                same_stem(stem_of(&named)).or_else(|| {
+                    alone
+                        .then(|| same_stem(stem_of(&name_key(&path))))
+                        .flatten()
                 })
-                .cloned()
-        };
-        if let Some(target) = target {
-            let stamp = format!("{}:{}", meta.len(), stamp(meta.modified()));
-            out.entry(target).or_insert(CueFile { sheet, stamp });
+            };
+            if let Some(target) = target {
+                out.entry(target).or_insert(CueFile {
+                    sheet,
+                    stamp: stamp.clone(),
+                });
+            }
         }
     }
     out
+}
+/// Version of the CUE splitting rules, stored in each split row's `cue_stamp`.
+const CUE_RULES: &str = "c2";
+/// The `cue_stamp` of a file split by its own embedded sheet: it changes with the file.
+fn embedded_stamp(size: i64, mtime: &str) -> String {
+    format!("e2:{size}:{mtime}")
+}
+/// The sheet embedded in an audio file's tags, when it splits that one file.
+fn embedded_sheet(text: &str) -> Option<cue::Sheet> {
+    let mut sheets = cue::parse(text.as_bytes()).ok()?;
+    (sheets.len() == 1).then(|| sheets.remove(0))
 }
 /// Row key of the n-th track of a CUE image: the file's key plus a separator and the number.
 fn cue_key(file_key: &str, n: usize) -> String {
@@ -225,7 +250,7 @@ fn cue_variants(sheet: &cue::Sheet, file_key: &str, m: &Metadata) -> Vec<Variant
             a.to_owned()
         }
     };
-    sheet
+    let mut variants: Vec<Variant> = sheet
         .tracks
         .iter()
         .enumerate()
@@ -266,7 +291,25 @@ fn cue_variants(sheet: &cue::Sheet, file_key: &str, m: &Metadata) -> Vec<Variant
                 meta: v,
             }
         })
-        .collect()
+        .collect();
+    // The hidden track comes last in the index so adding one never renumbers the others;
+    // track number 0 sorts it first.
+    if let (Some(length), Some(first)) = (sheet.hidden, variants.first()) {
+        let mut v = first.meta.clone();
+        v.title = "Hidden track".into();
+        v.artist = pick(&sheet.performer, &m.artist);
+        v.track = 0;
+        v.duration = length;
+        let index = sheet.tracks.len() + 1;
+        variants.push(Variant {
+            key: cue_key(file_key, index),
+            index: index as i64,
+            start: 0.,
+            end: length,
+            meta: v,
+        });
+    }
+    variants
 }
 /// Copies tag fields and the best embedded cover from `tagged` into `m`; true when the title
 /// came from the tag.
@@ -412,6 +455,7 @@ fn metadata(
         movement: String::new(),
         movement_number: 0,
         movement_total: 0,
+        cuesheet: None,
     };
     let mut title_tagged = false;
     if dsd::is_dsd(&ext_key(path)) {
@@ -461,10 +505,41 @@ fn metadata(
             m.bitrate = props.audio_bitrate().unwrap_or(0);
             m.channels = u32::from(props.channels().unwrap_or(0));
             title_tagged = apply_tags(lib, &tagged, &mut m);
+            m.cuesheet = embedded_cuesheet(&mut file, tagged.file_type());
         }
         Err(_) => m.status = "unreadable metadata".into(),
     }
     Ok(finish_metadata(path, m, title_tagged))
+}
+/// The `CUESHEET` text of a FLAC (Vorbis comment), APE or WavPack (APE tag) file. The generic
+/// tag view drops keys it has no name for, so the format's own tag is read again (tags only).
+fn embedded_cuesheet(file: &mut fs::File, kind: lofty::file::FileType) -> Option<String> {
+    use lofty::{config::ParseOptions, file::AudioFile, file::FileType};
+    use std::io::{Seek, SeekFrom};
+    let options = ParseOptions::new()
+        .read_properties(false)
+        .read_cover_art(false);
+    file.seek(SeekFrom::Start(0)).ok()?;
+    let from_ape = |tag: Option<&lofty::ape::ApeTag>| {
+        tag?.get("CUESHEET")
+            .and_then(|i| i.value().text())
+            .map(str::to_owned)
+    };
+    let text = match kind {
+        FileType::Flac => lofty::flac::FlacFile::read_from(file, options)
+            .ok()?
+            .vorbis_comments()?
+            .get("CUESHEET")
+            .map(str::to_owned),
+        FileType::Ape => from_ape(lofty::ape::ApeFile::read_from(file, options).ok()?.ape()),
+        FileType::WavPack => from_ape(
+            lofty::wavpack::WavPackFile::read_from(file, options)
+                .ok()?
+                .ape(),
+        ),
+        _ => None,
+    }?;
+    (!text.trim().is_empty() && text.len() as u64 <= cue::MAX_BYTES).then_some(text)
 }
 /// File-name track numbers and titles where the tags had none.
 fn finish_metadata(path: &Path, mut m: Metadata, title_tagged: bool) -> Metadata {
@@ -871,8 +946,9 @@ impl Library {
                         Some(_) => cue_key(&path_key(&file_relative), 1),
                         None => path_key(&file_relative),
                     };
-                    let probe_stamp = cue_here.map_or("", |c| c.stamp.as_str());
-                    let unchanged = db
+                    let probe_stamp = cue_here.map_or(String::new(), |c| c.stamp.clone());
+                    let check = |probe: &str, probe_stamp: &str| -> Result<Option<bool>> {
+                        db
                         .prepare_cached("SELECT size,mtime,created FROM library_tracks WHERE root_id=?1 AND path_key=?2 AND cue_stamp=?3")
                         .map_err(err)?
                         .query_row(params![root_id, probe, probe_stamp], |r| {
@@ -881,8 +957,14 @@ impl Library {
                                 && r.get::<_, String>(2)? == created)
                         })
                         .optional()
-                        .map_err(err)?
-                        .unwrap_or(false);
+                        .map_err(err)
+                    };
+                    let mut found = check(&probe, &probe_stamp)?;
+                    // A file split by its own embedded sheet keeps its rows under CUE keys.
+                    if found.is_none() && cue_here.is_none() {
+                        found = check(&cue_key(&probe, 1), &embedded_stamp(size, &mtime))?;
+                    }
+                    let unchanged = found.unwrap_or(false);
                     if !unchanged {
                         todo.push((path, meta.len(), mtime));
                     }
@@ -982,31 +1064,48 @@ impl Library {
                 // Fast path for unchanged files: one lookup, one update, and no file open
                 // (the stored identity is reused, so rescans are mostly directory listing).
                 let cue_here = cues.get(&name_key(&path));
-                let cue_stamp = cue_here.map_or(String::new(), |c| c.stamp.clone());
+                let mut cue_stamp = cue_here.map_or(String::new(), |c| c.stamp.clone());
                 let probe = match cue_here {
                     Some(_) => cue_key(&file_key, 1),
                     None => file_key.clone(),
                 };
-                let known: Option<KnownTrack> = db
+                let lookup = |probe: &str| -> Result<Option<KnownTrack>> {
+                    db
                     .prepare_cached("SELECT id,size,mtime,created,art_key,file_identity,parse_version,cue_stamp FROM library_tracks WHERE root_id=?1 AND path_key=?2")
                     .map_err(err)?
                     .query_row(params![root_id, probe], |r| {
                         Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get::<_, Option<String>>(5)?.unwrap_or_default(), r.get(6)?, r.get(7)?))
                     })
                     .optional()
-                    .map_err(err)?;
+                    .map_err(err)
+                };
+                let mut known: Option<KnownTrack> = lookup(&probe)?;
+                // A file split by its own embedded sheet: its rows sit under CUE keys and carry
+                // a stamp of the file itself, so an unchanged file keeps its split.
+                let mut embedded = false;
+                if known.is_none() && cue_here.is_none() {
+                    let expected = embedded_stamp(file_size, &mtime);
+                    if let Some(k) = lookup(&cue_key(&file_key, 1))?.filter(|k| k.7 == expected) {
+                        known = Some(k);
+                        cue_stamp = expected;
+                        embedded = true;
+                    }
+                }
                 // Every track of a CUE image must still be indexed for the fast path.
-                let cue_rows: Vec<i64> = match cue_here {
-                    Some(_) => db
+                let cue_rows: Vec<i64> = match cue_here.is_some() || embedded {
+                    true => db
                         .prepare_cached("SELECT id FROM library_tracks WHERE root_id=?1 AND relative=?2 AND cue_index>0 AND cue_stamp=?3")
                         .map_err(err)?
                         .query_map(params![root_id, relative, cue_stamp], |r| r.get(0))
                         .map_err(err)?
                         .collect::<std::result::Result<Vec<_>, _>>()
                         .map_err(err)?,
-                    None => Vec::new(),
+                    false => Vec::new(),
                 };
-                let cue_complete = cue_here.is_none_or(|c| cue_rows.len() == c.sheet.tracks.len());
+                let cue_complete = match cue_here {
+                    Some(c) => cue_rows.len() == c.sheet.rows(),
+                    None => !embedded || !cue_rows.is_empty(),
+                };
                 if let Some((
                     id,
                     size,
@@ -1032,7 +1131,7 @@ impl Library {
                         let keep_embedded = previous.as_ref().is_some_and(|key| {
                             artwork::prefer_embedded(&self.art_dir, key, art.as_deref())
                         });
-                        let row_ids = if cue_here.is_some() {
+                        let row_ids = if cue_here.is_some() || embedded {
                             cue_rows.clone()
                         } else {
                             vec![*id]
@@ -1084,11 +1183,21 @@ impl Library {
                     complete = false;
                     continue;
                 }
-                let sheet = cue_here.filter(|c| {
-                    m.duration > 0. && c.sheet.tracks.last().is_some_and(|t| t.start < m.duration)
+                // A sheet in the file's own tags splits it when no .cue beside it does.
+                let mut m = m;
+                let own = m
+                    .cuesheet
+                    .take()
+                    .filter(|_| cue_here.is_none())
+                    .and_then(|t| embedded_sheet(&t));
+                if own.is_some() {
+                    cue_stamp = embedded_stamp(file_size, &mtime);
+                }
+                let sheet = cue_here.map(|c| &c.sheet).or(own.as_ref()).filter(|sheet| {
+                    m.duration > 0. && sheet.tracks.last().is_some_and(|t| t.start < m.duration)
                 });
                 let variants = match sheet {
-                    Some(c) => cue_variants(&c.sheet, &file_key, &m),
+                    Some(sheet) => cue_variants(sheet, &file_key, &m),
                     None => vec![Variant {
                         key: file_key.clone(),
                         index: 0,

@@ -174,6 +174,119 @@ fn cue_image_is_split_into_tracks_and_follows_its_sheet() {
         .is_none());
 }
 
+/// A FLAC file with stream info and Vorbis comments but no audio frames: enough for tags and
+/// length.
+fn tagged_flac(path: &Path, seconds: u64, comments: &[(&str, &str)]) {
+    let mut out = b"fLaC".to_vec();
+    let block = |out: &mut Vec<u8>, kind: u8, last: bool, body: &[u8]| {
+        out.push(kind | if last { 0x80 } else { 0 });
+        out.extend_from_slice(&(body.len() as u32).to_be_bytes()[1..]);
+        out.extend_from_slice(body);
+    };
+    let mut info = vec![0x10, 0x00, 0x10, 0x00, 0, 0, 0, 0, 0, 0];
+    let packed: u64 = (44_100u64 << 44) | (1 << 41) | (15 << 36) | (44_100 * seconds);
+    info.extend_from_slice(&packed.to_be_bytes());
+    info.extend_from_slice(&[0; 16]);
+    block(&mut out, 0, false, &info);
+    let mut vorbis = Vec::new();
+    let vendor = b"generated";
+    vorbis.extend_from_slice(&(vendor.len() as u32).to_le_bytes());
+    vorbis.extend_from_slice(vendor);
+    vorbis.extend_from_slice(&(comments.len() as u32).to_le_bytes());
+    for (key, value) in comments {
+        let item = format!("{key}={value}");
+        vorbis.extend_from_slice(&(item.len() as u32).to_le_bytes());
+        vorbis.extend_from_slice(item.as_bytes());
+    }
+    block(&mut out, 4, true, &vorbis);
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(path, out).unwrap();
+}
+
+#[test]
+fn cue_sheets_with_several_files_and_embedded_sheets_are_split() {
+    let base = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .parent()
+        .unwrap()
+        .join(".local/tests")
+        .join(format!("cue-files-{}-{}", std::process::id(), super::now()));
+    let lib = Library::new(&base).unwrap();
+    let music = base.with_extension("generated-music");
+    let multi = music.join("Multi");
+    fixtures::create_wav(&multi.join("a.wav"), 10.).unwrap();
+    fixtures::create_wav(&multi.join("b.wav"), 3.).unwrap();
+    std::fs::write(
+        multi.join("album.cue"),
+        "TITLE \"Generated Multi\"
+FILE \"a.wav\" WAVE
+  TRACK 01 AUDIO
+    TITLE \"One\"
+    INDEX 01 00:00:00
+  TRACK 02 AUDIO
+    TITLE \"Two\"
+    INDEX 01 00:05:00
+FILE \"b.wav\" WAVE
+  TRACK 03 AUDIO
+    TITLE \"Three\"
+    INDEX 01 00:00:00
+",
+    )
+    .unwrap();
+    let sheet = "PERFORMER \"Generated Band\"
+TITLE \"Generated Embedded\"
+FILE \"old name.wav\" WAVE
+  TRACK 01 AUDIO
+    TITLE \"Opening\"
+    INDEX 00 00:00:00
+    INDEX 01 00:12:00
+  TRACK 02 AUDIO
+    TITLE \"Closing\"
+    INDEX 01 00:20:00
+";
+    tagged_flac(
+        &music.join("Embedded/disc.flac"),
+        30,
+        &[("ARTIST", "Generated Band"), ("CUESHEET", sheet)],
+    );
+    lib.add_root(&music).unwrap();
+    lib.scan(None).unwrap();
+    let rows = |lib: &Library| -> Vec<(i64, String, String, i64, f64, f64)> {
+        lib.connect()
+            .unwrap()
+            .prepare("SELECT id,relative,title,cue_index,cue_start,duration FROM library_tracks WHERE removed=0 ORDER BY relative,track")
+            .unwrap()
+            .query_map([], |r| {
+                Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?))
+            })
+            .unwrap()
+            .collect::<std::result::Result<_, _>>()
+            .unwrap()
+    };
+    let first = rows(&lib);
+    let shape: Vec<_> = first
+        .iter()
+        .map(|r| (r.2.as_str(), r.3, (r.5 * 10.).round() / 10.))
+        .collect();
+    assert_eq!(
+        shape,
+        [
+            ("Hidden track", 3, 12.),
+            ("Opening", 1, 8.),
+            ("Closing", 2, 10.),
+            ("One", 1, 5.),
+            ("Two", 2, 5.),
+            ("b", 0, 3.),
+        ],
+        "{first:?}"
+    );
+    // An unchanged rescan keeps every row, embedded splits included.
+    lib.scan(None).unwrap();
+    assert_eq!(
+        rows(&lib).iter().map(|r| r.0).collect::<Vec<_>>(),
+        first.iter().map(|r| r.0).collect::<Vec<_>>()
+    );
+}
+
 #[test]
 fn dsd_files_are_indexed_with_their_tags_and_play_as_pcm() {
     use super::dsd::fixtures;
