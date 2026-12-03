@@ -1,4 +1,4 @@
-/* Form styling for the Settings sections that live in this repo's own components (Appearance, AI providers).
+/* Form styling for the AI providers and prompt Settings sections.
    Scoped to `.settings-card` so it cannot leak into sections that ship their own styles. */
 .settings-card {
   margin: 0 0 16px;
@@ -68,30 +68,6 @@
 .settings-card :is(input, select, button):focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
-}
-.settings-card .font-sample span {
-  font-size: 1.15em;
-  color: var(--ink);
-}
-.settings-card .font-actions {
-  display: flex;
-  gap: 8px;
-  flex-wrap: wrap;
-}
-.settings-card .color-pick {
-  display: flex;
-  gap: 8px;
-  align-items: center;
-}
-.settings-card .color-pick input[type='color'] {
-  width: 42px;
-  height: 32px;
-  padding: 2px;
-  cursor: pointer;
-}
-.settings-card .color-pick input[type='text'] {
-  width: 90px;
-  font-family: monospace;
 }
 .settings-card .check-result {
   display: inline-flex;

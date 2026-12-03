@@ -11,134 +11,293 @@
     FONT_CHOICES,
     TEXT_SIZES,
   } from './lib/appearance.svelte';
-  import './settings-form.css';
 
   let { onerror }: { onerror: (e: unknown) => void } = $props();
 
   // Every change applies at once and is saved; a failed save is reported but the change stays on screen.
   const save = () => saveAppearance().catch(onerror);
   const run = (task: () => Promise<void>) => task().catch(onerror);
+
+  const COLOURS = [
+    ['background', 'Background'],
+    ['text', 'Text'],
+    ['accent', 'Accent'],
+  ] as const;
+  const fontNote = $derived(FONT_CHOICES.find((f) => f[0] === appearance.font)?.[2] ?? 'Your imported font');
 </script>
 
-<section class="settings-card">
+<section class="appearance-settings card" aria-label="Appearance settings">
   <h2>Appearance</h2>
-  <p>Changes apply and save immediately.</p>
-  <div class="controls">
-    <label>
-      Theme<select aria-label="Theme" bind:value={appearance.theme} onchange={save}>
-        <option value="kanagawa">Kanagawa</option><option value="dark">Catppuccin Mocha</option>
-        <option value="light">Catppuccin Latte</option><option value="graphite">Graphite</option>
-        <option value="paper">Paper</option><option value="spotlight">Spotlight</option>
-        <option value="dusk">Dusk</option><option value="dracula">Dracula</option>
-        <option value="nord">Nord</option><option value="nord-snow">Nord Snow</option>
-        <option value="rose-pine-dawn">Rosé Pine Dawn</option>
-        <option value="album">Album colours</option><option value="custom">Custom…</option>
+  <p class="intro">Changes apply and save immediately.</p>
+
+  <div class="group">
+    <h3>Theme</h3>
+    <label class="row">
+      <span class="text"><b>Theme</b></span>
+      <select aria-label="Theme" bind:value={appearance.theme} onchange={save}>
+        {#each Object.entries(PRESETS) as [value, p] (value)}<option {value}>{p.label}</option>{/each}
+        <option value="album">Album colours</option>
+        <option value="custom">Custom…</option>
       </select>
     </label>
+
     {#if appearance.theme === 'album'}
-      <label>
-        Brightness<select
-          aria-label="Album theme brightness"
-          bind:value={appearance.albumMode}
-          onchange={() => saveAlbumMode(appearance.albumMode)}
-        >
-          <option value="auto">Follow artwork (dark or light)</option>
-          <option value="dark">Always dark</option><option value="light">Always light</option>
-        </select>
-      </label>
-      <p class="scope-hint">
-        Colours the whole app from the playing track's artwork, and changes as the track changes.
-      </p>
-    {/if}
-    {#if appearance.theme === 'custom'}
-      <label>
-        Start from<select
-          aria-label="Start custom theme from"
-          value={appearance.custom.base ?? ''}
-          onchange={(e) => {
-            const base = e.currentTarget.value;
-            const p = PRESETS[base];
-            if (p) appearance.custom = { background: p.background, text: p.text, accent: p.accent, base };
-            else delete appearance.custom.base;
-            void save();
-          }}
-        >
-          <option value="">Own colours (shades derived)</option>
-          {#each Object.entries(PRESETS) as [value, p] (value)}<option {value}>{p.label}</option>{/each}
-        </select>
-      </label>
-      <p class="scope-hint">
-        Copies a theme's colours and keeps its exact shades. Change just the accent to keep the rest of the look;
-        changing background or text switches to shades derived from your colours.
-      </p>
-      {#each [['background', 'Background'], ['text', 'Text'], ['accent', 'Accent']] as const as [key, label]}
-        <label>
-          {label}<span class="color-pick">
-            <input
-              type="color"
-              aria-label={label + ' color'}
-              bind:value={appearance.custom[key]}
-              oninput={() => {
-                if (key !== 'accent') delete appearance.custom.base;
-                applyAppearance();
-              }}
-              onchange={save}
-            /><input
-              type="text"
-              aria-label={label + ' hex'}
-              maxlength="7"
-              spellcheck="false"
-              value={appearance.custom[key]}
-              onchange={(e) => {
-                const v = e.currentTarget.value.trim();
-                if (/^#[0-9a-fA-F]{6}$/.test(v)) {
-                  appearance.custom[key] = v.toLowerCase();
-                  if (key !== 'accent') delete appearance.custom.base;
-                  void save();
-                } else e.currentTarget.value = appearance.custom[key];
-              }}
-            />
+      <div class="sub">
+        <label class="row">
+          <span class="text">
+            <b>Brightness</b><small>Colours the app from the playing track's artwork, changing with each track.</small>
           </span>
+          <select
+            aria-label="Album theme brightness"
+            bind:value={appearance.albumMode}
+            onchange={() => saveAlbumMode(appearance.albumMode)}
+          >
+            <option value="auto">Follow artwork</option>
+            <option value="dark">Always dark</option>
+            <option value="light">Always light</option>
+          </select>
         </label>
-      {/each}
+      </div>
     {/if}
-    <label>
-      Seek bar<select
+
+    {#if appearance.theme === 'custom'}
+      <div class="sub">
+        <label class="row">
+          <span class="text">
+            <b>Start from</b><small>
+              Keeps that theme's exact shades while only the accent changes. Editing background or text derives new
+              shades from your colours.
+            </small>
+          </span>
+          <select
+            aria-label="Start custom theme from"
+            value={appearance.custom.base ?? ''}
+            onchange={(e) => {
+              const base = e.currentTarget.value;
+              const p = PRESETS[base];
+              if (p) appearance.custom = { background: p.background, text: p.text, accent: p.accent, base };
+              else delete appearance.custom.base;
+              void save();
+            }}
+          >
+            <option value="">Own colours</option>
+            {#each Object.entries(PRESETS) as [value, p] (value)}<option {value}>{p.label}</option>{/each}
+          </select>
+        </label>
+        {#each COLOURS as [key, label]}
+          <div class="row">
+            <span class="text"><b>{label}</b></span>
+            <span class="control color-pick">
+              <input
+                type="color"
+                aria-label={label + ' color'}
+                bind:value={appearance.custom[key]}
+                oninput={() => {
+                  if (key !== 'accent') delete appearance.custom.base;
+                  applyAppearance();
+                }}
+                onchange={save}
+              /><input
+                type="text"
+                aria-label={label + ' hex'}
+                maxlength="7"
+                spellcheck="false"
+                value={appearance.custom[key]}
+                onchange={(e) => {
+                  const v = e.currentTarget.value.trim();
+                  if (/^#[0-9a-fA-F]{6}$/.test(v)) {
+                    appearance.custom[key] = v.toLowerCase();
+                    if (key !== 'accent') delete appearance.custom.base;
+                    void save();
+                  } else e.currentTarget.value = appearance.custom[key];
+                }}
+              />
+            </span>
+          </div>
+        {/each}
+      </div>
+    {/if}
+  </div>
+
+  <div class="group">
+    <h3>Text</h3>
+    <label class="row">
+      <span class="text"><b>Text size</b></span>
+      <select aria-label="Text size" bind:value={appearance.scale} onchange={save}>
+        {#if !TEXT_SIZES.includes(appearance.scale)}<option value={appearance.scale}>{appearance.scale}%</option>{/if}
+        {#each TEXT_SIZES as value}<option {value}>{value}%{value === 100 ? ' · Default' : ''}</option>{/each}
+      </select>
+    </label>
+    <label class="row">
+      <span class="text"><b>Font</b><small>{fontNote}</small></span>
+      <select aria-label="Font" bind:value={appearance.font} onchange={save}>
+        {#each FONT_CHOICES as [value, label]}<option {value}>{label}</option>{/each}
+        {#if appearance.customFontName}<option value="custom">Custom: {appearance.customFontName}</option>{/if}
+      </select>
+    </label>
+    <p class="sample" aria-label="Font preview">Sunday Morning · Aphex Twin · 0123456789 · Ålesund</p>
+    <div class="row">
+      <span class="text">
+        <b>Your own font</b><small>
+          .ttf, .otf, .woff or .woff2, up to 12 MB. Selecta keeps its own copy; letters the font lacks use the system
+          font.
+        </small>
+      </span>
+      <span class="control">
+        {#if appearance.customFontName}<button onclick={() => run(removeFont)}>Remove</button>{/if}
+        <button onclick={() => run(importFont)}>Import font…</button>
+      </span>
+    </div>
+  </div>
+
+  <div class="group">
+    <h3>Player bar</h3>
+    <label class="row">
+      <span class="text">
+        <b>Seek bar</b><small>The waveform uses the same analysis as Theater's visualizer.</small>
+      </span>
+      <select
         aria-label="Seek bar style"
         value={seekView.style}
         onchange={(e) => setSeekStyle(e.currentTarget.value as SeekStyle)}
       >
         <option value="line">Plain line · Default</option>
-        <option value="wave">Waveform of the playing track</option>
+        <option value="wave">Waveform</option>
       </select>
     </label>
-    <p class="scope-hint">The waveform is drawn from the same analysis as Theater's visualizer.</p>
-    <label>
-      Text size<select aria-label="Text size" bind:value={appearance.scale} onchange={save}>
-        {#if !TEXT_SIZES.includes(appearance.scale)}<option value={appearance.scale}>{appearance.scale}%</option>{/if}
-        {#each TEXT_SIZES as value}<option {value}>{value}%{value === 100 ? ' · Default' : ''}</option>{/each}
-      </select>
-    </label>
-    <label>
-      Font<select aria-label="Font" bind:value={appearance.font} onchange={save}>
-        {#each FONT_CHOICES as [value, label]}<option {value}>{label}</option>{/each}
-        {#if appearance.customFontName}<option value="custom">Custom: {appearance.customFontName}</option>{/if}
-      </select>
-    </label>
-    <p class="scope-hint font-sample">
-      {FONT_CHOICES.find((f) => f[0] === appearance.font)?.[2] ?? 'Your imported font'}<br />
-      <span>Sunday Morning · Aphex Twin · 0123456789 · Ålesund</span>
-    </p>
-    <div class="font-actions">
-      <button onclick={() => run(importFont)}>Import font…</button>{#if appearance.customFontName}<button
-          onclick={() => run(removeFont)}
-        >
-          Remove custom font
-        </button>{/if}
-    </div>
-    <p class="scope-hint">
-      Custom fonts (.ttf, .otf, .woff, .woff2, up to 12 MB) are copied into Selecta's own data folder; the original file
-      is untouched. Letters your font lacks fall back to the system font.
-    </p>
   </div>
 </section>
+
+<style>
+  .card {
+    min-width: 0;
+    max-width: 1000px;
+  }
+  h2 {
+    font-size: 22px;
+    font-weight: 500;
+    margin: 0 0 4px;
+  }
+  .intro {
+    margin: 0 0 6px;
+    font-size: 12px;
+    color: var(--muted);
+  }
+  .group {
+    padding: 14px 0 8px;
+    border-bottom: 1px solid var(--line);
+  }
+  .group:last-child {
+    border-bottom: 0;
+  }
+  h3 {
+    font-size: 11px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    color: var(--muted);
+    margin: 0 0 4px;
+  }
+  .row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px 24px;
+    min-height: 40px;
+    padding: 5px 0;
+  }
+  .text {
+    display: flex;
+    flex: 1 1 200px;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+    max-width: 520px;
+  }
+  b {
+    font-size: 13px;
+    font-weight: 400;
+  }
+  small {
+    font-size: 12px;
+    color: var(--muted);
+    line-height: 1.5;
+  }
+  /* Options that only exist for the chosen theme sit indented under it. */
+  .sub {
+    margin: 2px 0 6px 2px;
+    padding-left: 14px;
+    border-left: 2px solid var(--line);
+  }
+  .control {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+  }
+  select {
+    width: 240px;
+    max-width: 100%;
+    padding: 6px 8px;
+    background: var(--field);
+    color: var(--ink);
+    border: 1px solid var(--line);
+    border-radius: 5px;
+    font: inherit;
+    font-size: 13px;
+  }
+  button {
+    padding: 6px 10px;
+    background: var(--field);
+    color: var(--ink);
+    border: 1px solid var(--line);
+    border-radius: 5px;
+    font: inherit;
+    font-size: 12px;
+    cursor: pointer;
+  }
+  button:hover {
+    border-color: var(--muted);
+  }
+  :is(select, input, button):focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
+  /* Swatch plus hex field, together as wide as a select so the right edge lines up. */
+  .color-pick {
+    width: 240px;
+    max-width: 100%;
+  }
+  .color-pick input {
+    box-sizing: border-box;
+    height: 31px;
+    background: var(--field);
+    color: var(--ink);
+    border: 1px solid var(--line);
+    border-radius: 5px;
+  }
+  .color-pick input[type='color'] {
+    width: 44px;
+    flex: none;
+    padding: 2px;
+    cursor: pointer;
+  }
+  .color-pick input[type='text'] {
+    flex: 1;
+    min-width: 0;
+    padding: 0 8px;
+    font:
+      13px Consolas,
+      monospace;
+  }
+  .sample {
+    margin: 2px 0 8px;
+    padding: 12px 14px;
+    background: var(--panel);
+    border-radius: 8px;
+    font-size: 16px;
+    color: var(--ink);
+    overflow-wrap: anywhere;
+  }
+</style>
