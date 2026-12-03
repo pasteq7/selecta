@@ -165,7 +165,7 @@ impl Session {
         start: Option<i64>,
     ) -> Result<Snapshot> {
         if ids.is_empty() {
-            return Err("No matching tracks to play".into());
+            return Err(library::Error::not_found("No matching tracks to play"));
         }
         if ids.len() > 100000 {
             return Err("Queue is limited to 100,000 tracks".into());

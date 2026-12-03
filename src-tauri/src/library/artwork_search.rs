@@ -263,10 +263,7 @@ pub async fn search(lib: &Library, key: &str, query: &str) -> Result<serde_json:
         }
     }
     if merged.is_empty() && failures.len() == 3 {
-        return Err(format!(
-            "Artwork sources are unreachable ({})",
-            failures.join("; ")
-        ));
+        return Err(format!("Artwork sources are unreachable ({})", failures.join("; ")).into());
     }
     Ok(serde_json::json!({"choices":merged,"failed":failures}))
 }

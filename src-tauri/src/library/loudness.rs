@@ -432,6 +432,7 @@ pub fn step(lib: &Library, after: i64, pace: u32) -> Result<Option<i64>> {
                         .push(frames);
                 },
             )
+            .map_err(Error::from)
         });
     drop(file);
     let findings = analyzer
@@ -441,14 +442,14 @@ pub fn step(lib: &Library, after: i64, pace: u32) -> Result<Option<i64>> {
         .as_ref()
         .map_or(0, |f| quality::verdict(f, p.lossless, p.bit_depth));
     // Tagged files keep mpv's own gain: no loudness and no error recorded for them.
-    let loudness: std::result::Result<Option<(f64, f64)>, String> = if tagged {
+    let loudness: Result<Option<(f64, f64)>> = if tagged {
         Ok(None)
     } else {
         decoded.and_then(|()| {
             let m = meter.ok_or("Could not decode")?;
             m.integrated()
                 .map(|l| Some((l, f64::from(m.peak))))
-                .ok_or_else(|| "Too short or silent".to_owned())
+                .ok_or_else(|| "Too short or silent".into())
         })
     };
     let now = now().parse::<i64>().unwrap_or(0);
@@ -457,7 +458,7 @@ pub fn step(lib: &Library, after: i64, pace: u32) -> Result<Option<i64>> {
         let (lufs, peak, error) = match &loudness {
             Ok(Some((l, p))) => (Some(*l), Some(*p), None),
             Ok(None) => (None, None, None),
-            Err(e) => (None, None, Some(e.clone())),
+            Err(e) => (None, None, Some(e.message())),
         };
         db.execute(
             "INSERT OR REPLACE INTO track_loudness(track_id,file_key,version,analyzed_at,tagged,lufs,peak,error,dr,cutoff,suspect) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11)",

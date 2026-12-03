@@ -55,9 +55,7 @@ pub fn resolve(raw: &str) -> Result<PathBuf> {
             return programs::executable(&candidate);
         }
     }
-    Err(format!(
-        "Program not found on PATH: {raw}. Use its full quoted .exe path."
-    ))
+    Err(format!("Program not found on PATH: {raw}. Use its full quoted .exe path.").into())
 }
 pub fn quote(raw: &str) -> String {
     if !raw.is_empty() && !raw.chars().any(|c| c.is_whitespace() || c == '"') {

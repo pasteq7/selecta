@@ -366,7 +366,7 @@ pub fn write_png(path: &Path, data: &str) -> Result<()> {
     {
         return Err("Save the recap as a .png file".into());
     }
-    std::fs::write(path, bytes).map_err(|e| format!("Could not save the recap image: {e}"))
+    std::fs::write(path, bytes).map_err(|e| format!("Could not save the recap image: {e}").into())
 }
 
 #[cfg(test)]

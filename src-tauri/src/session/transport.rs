@@ -184,7 +184,7 @@ impl Session {
                 if let Some(engine) = self.engine.as_mut() {
                     if let Err(error) = engine.device(&name, exclusive) {
                         let _ = engine.pause(true);
-                        return Err(error);
+                        return Err(error.into());
                     }
                 } else if name != "auto" || exclusive {
                     return Err("Load a track first, or reset to default shared output".into());
@@ -307,11 +307,11 @@ impl Session {
                 if let Err(error) = engine.equalizer(&applied) {
                     if let Err(rollback) = engine.reset_equalizer(&previous) {
                         let _ = engine.pause(true);
-                        return Err(format!("EQ change failed: {error}. Recovery failed; playback paused: {rollback}"));
+                        return Err(format!("EQ change failed: {error}. Recovery failed; playback paused: {rollback}").into());
                     }
-                    return Err(format!(
-                        "EQ change failed; previous sound restored: {error}"
-                    ));
+                    return Err(
+                        format!("EQ change failed; previous sound restored: {error}").into(),
+                    );
                 }
             }
             if self.save_enabled {
@@ -319,10 +319,10 @@ impl Session {
                     if let Some(engine) = self.engine.as_mut() {
                         if let Err(rollback) = engine.reset_equalizer(&previous) {
                             let _ = engine.pause(true);
-                            return Err(format!("EQ save failed: {error}. Recovery failed; playback paused: {rollback}"));
+                            return Err(format!("EQ save failed: {error}. Recovery failed; playback paused: {rollback}").into());
                         }
                     }
-                    return Err(format!("EQ settings could not be saved: {error}"));
+                    return Err(format!("EQ settings could not be saved: {error}").into());
                 }
             }
             self.equalizer = next;

@@ -42,7 +42,7 @@ pub fn component(s: &str) -> Result<()> {
             && stem.chars().count() == 4
             && stem.ends_with(['1', '2', '3', '4', '5', '6', '7', '8', '9', '¹', '²', '³']))
     {
-        return Err(format!("Unsafe or ambiguous Windows name: {s}"));
+        return Err(format!("Unsafe or ambiguous Windows name: {s}").into());
     }
     Ok(())
 }
@@ -370,7 +370,8 @@ pub fn publish(source: &Path, target: &Path) -> Result<()> {
         return Err(format!(
             "No-overwrite publication failed: {}",
             std::io::Error::last_os_error()
-        ));
+        )
+        .into());
     }
     Ok(())
 }

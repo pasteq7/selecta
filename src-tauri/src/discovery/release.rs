@@ -408,7 +408,7 @@ impl Service {
             )
             .await?;
         if code != 200 || bytes.is_empty() {
-            return Err(format!("Preview download failed (HTTP {code})"));
+            return Err(format!("Preview download failed (HTTP {code})").into());
         }
         lofty::probe::Probe::new(std::io::Cursor::new(&bytes))
             .guess_file_type()

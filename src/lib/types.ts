@@ -296,6 +296,9 @@ export const emptyFilter = (): Filter => ({
 });
 export const message = (e: unknown): string =>
   typeof e === 'object' && e !== null && 'message' in e ? String(e.message) : String(e);
+/** What kind of native failure this is (`STALE`, `NOT_FOUND`, `BUSY`, `NETWORK`, `NATIVE`…); '' for anything else. */
+export const errorCode = (e: unknown): string =>
+  typeof e === 'object' && e !== null && 'code' in e ? String(e.code) : '';
 /** A long running time in words: "48 min" or "2 h 05 min". */
 export function longDuration(seconds: number): string {
   const minutes = Math.round(seconds / 60);

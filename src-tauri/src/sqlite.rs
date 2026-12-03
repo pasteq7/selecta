@@ -67,10 +67,10 @@ pub struct Pool {
 
 impl Pool {
     /// An idle connection, or a new one from `open` when none is idle.
-    pub fn get(
+    pub fn get<E: From<String>>(
         self: &Arc<Self>,
-        open: impl FnOnce() -> Result<Connection, String>,
-    ) -> Result<Pooled, String> {
+        open: impl FnOnce() -> Result<Connection, E>,
+    ) -> Result<Pooled, E> {
         let idle = self
             .idle
             .lock()
@@ -78,7 +78,7 @@ impl Pool {
             .pop();
         let db = match idle {
             Some(mut db) => {
-                install_busy_handler(&mut db)?;
+                install_busy_handler(&mut db).map_err(E::from)?;
                 db
             }
             None => open()?,
@@ -145,13 +145,13 @@ impl Drop for Pooled {
 /// the lock. Each attempt already waits `BUSY_TIMEOUT`; retrying only covers the rare case
 /// where a writer re-acquires the lock before this one gets its turn. Only use it for
 /// operations that change nothing outside SQLite before they fail.
-pub fn retry_busy<T>(mut op: impl FnMut() -> Result<T, String>) -> Result<T, String> {
+pub fn retry_busy<T>(
+    mut op: impl FnMut() -> crate::library::Result<T>,
+) -> crate::library::Result<T> {
     const ATTEMPTS: u32 = 4;
-    let mut last = String::new();
     for attempt in 0..ATTEMPTS {
         match op() {
-            Err(e) if e.contains("locked") || e.contains("busy") => {
-                last = e;
+            Err(e) if e.is_busy() => {
                 if attempt + 1 < ATTEMPTS {
                     std::thread::sleep(Duration::from_millis(250));
                 }
@@ -159,10 +159,7 @@ pub fn retry_busy<T>(mut op: impl FnMut() -> Result<T, String>) -> Result<T, Str
             other => return other,
         }
     }
-    busy_message(&last)
-}
-
-fn busy_message<T>(_last: &str) -> Result<T, String> {
+    // A plain message, not a busy error: an enclosing retry_busy must not start over.
     Err("The library is busy with a scan. Nothing was changed; try again in a moment.".into())
 }
 
@@ -281,5 +278,43 @@ mod tests {
             .collect();
         drop(held);
         assert_eq!(pool.idle(), MAX_IDLE);
+    }
+
+    fn busy_error() -> crate::library::Error {
+        let scratch = Scratch::new("busy-error");
+        let holder = Connection::open(scratch.db()).unwrap();
+        holder
+            .execute_batch("CREATE TABLE t(x); BEGIN IMMEDIATE;")
+            .unwrap();
+        let other = Connection::open(scratch.db()).unwrap();
+        other.busy_timeout(Duration::ZERO).unwrap();
+        crate::library::err(other.execute("INSERT INTO t VALUES(1)", []).unwrap_err())
+    }
+
+    #[test]
+    fn retry_busy_retries_only_real_lock_errors() {
+        let busy = busy_error();
+        assert!(busy.is_busy());
+        let mut calls = 0;
+        let result = retry_busy(|| {
+            calls += 1;
+            if calls == 1 {
+                Err(busy.clone())
+            } else {
+                Ok(calls)
+            }
+        });
+        assert_eq!(result, Ok(2), "a lock error is retried");
+
+        let mut calls = 0;
+        let result: crate::library::Result<()> = retry_busy(|| {
+            calls += 1;
+            Err("Folder D:/locked/busy is offline".into())
+        });
+        assert_eq!(calls, 1, "text that only mentions busy is not retried");
+        assert_eq!(
+            result.unwrap_err().message(),
+            "Folder D:/locked/busy is offline"
+        );
     }
 }

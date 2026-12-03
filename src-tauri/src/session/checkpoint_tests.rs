@@ -79,9 +79,9 @@ fn liked_only_is_saved_refused_without_likes_and_steps_wrap() {
     assert_eq!(restored.step(0, -1), Some(1));
     // Without a picked track an unliked selection is refused; a picked unliked track is not.
     let refused = restored.play_ids(&lib, vec![9001], false, None);
-    assert!(refused.is_err_and(|e| e.contains("No liked tracks")));
+    assert!(refused.is_err_and(|e| e.message().contains("No liked tracks")));
     let picked = restored.play_ids(&lib, vec![9001], false, Some(9001));
-    assert!(picked.is_err_and(|e| !e.contains("No liked tracks")));
+    assert!(picked.is_err_and(|e| !e.message().contains("No liked tracks")));
     assert_eq!(restored.ids, vec![9001]);
 }
 #[test]

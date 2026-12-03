@@ -184,9 +184,9 @@ fn write(lib: &library::Library, name: &str, value: &Value) -> library::Result<(
     crate::profile::reject_reparse(&path)?;
     std::fs::write(
         path,
-        serde_json::to_vec_pretty(value).map_err(|e| e.to_string())?,
+        serde_json::to_vec_pretty(value).map_err(library::err)?,
     )
-    .map_err(|e| e.to_string())
+    .map_err(library::err)
 }
 #[tauri::command]
 pub fn verification_info(

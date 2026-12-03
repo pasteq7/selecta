@@ -163,10 +163,7 @@ async fn validate(base: &str, token: &str) -> Result<String> {
         .await
         .map_err(|e| format!("Could not reach ListenBrainz: {e}"))?;
     if !response.status().is_success() {
-        return Err(format!(
-            "ListenBrainz answered HTTP {}",
-            response.status().as_u16()
-        ));
+        return Err(format!("ListenBrainz answered HTTP {}", response.status().as_u16()).into());
     }
     let bytes = response.bytes().await.map_err(err)?;
     if bytes.len() > 64 * 1024 {

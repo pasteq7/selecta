@@ -42,7 +42,7 @@ pub(crate) fn append_front(path: &std::path::Path, bytes: Vec<u8>) -> library::R
     );
     tagged
         .save_to_path(path, lofty::config::WriteOptions::default())
-        .map_err(|e| e.to_string())
+        .map_err(|e| e.to_string().into())
 }
 pub fn prepare_repair(lib: &Arc<library::Library>) -> library::Result<Value> {
     if !lib.roots()?.is_empty() {
@@ -120,7 +120,7 @@ pub fn prepare_repair(lib: &Arc<library::Library>) -> library::Result<Value> {
             .find(|track| &track.title == label)
             .ok_or("Generated track missing")?;
         if track.art_key.as_deref() != Some(high) {
-            return Err(format!("Source selection is still wrong for {label}"));
+            return Err(format!("Source selection is still wrong for {label}").into());
         }
         let old = if i == 4 {
             db.execute(

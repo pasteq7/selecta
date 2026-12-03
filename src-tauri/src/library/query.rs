@@ -490,7 +490,7 @@ pub fn browse(lib: &Library, r: Request) -> Result<Page> {
         )
         .map_err(err)?;
     if r.revision.is_some_and(|expected| expected != revision) {
-        return Err("Library changed; refresh this view".into());
+        return Err(Error::stale("Library changed; refresh this view"));
     }
     let p = predicate(&db, &r.filter)?;
     // Numeric decoration metadata remains bounded independently of the 50-track
@@ -679,7 +679,9 @@ pub fn resolve(lib: &Library, r: &Request) -> Result<Vec<i64>> {
         )
         .map_err(err)?;
     if r.revision.is_some_and(|expected| expected != revision) {
-        return Err("Library changed; refresh before playing this selection".into());
+        return Err(Error::stale(
+            "Library changed; refresh before playing this selection",
+        ));
     }
     let p = predicate(&db, &r.filter)?;
     let sql = format!(

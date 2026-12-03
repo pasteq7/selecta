@@ -89,6 +89,14 @@ impl From<String> for Fault {
         }
     }
 }
+impl From<library::Error> for Fault {
+    fn from(error: library::Error) -> Self {
+        Self {
+            code: error.code(),
+            message: error.into(),
+        }
+    }
+}
 fn trusted_origin(url: &tauri::Url, development: bool) -> bool {
     if !url.username().is_empty() || url.password().is_some() {
         return false;

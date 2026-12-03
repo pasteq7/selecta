@@ -11,7 +11,9 @@ mod programs;
 mod removal;
 #[cfg(test)]
 mod tests;
+use crate::library::err;
 use crate::library::{self, Result};
+pub use programs::{Program, ProgramDraft};
 use serde::{Deserialize, Serialize};
 use std::{
     collections::{HashMap, VecDeque},
@@ -21,10 +23,6 @@ use std::{
         Arc, Condvar, Mutex,
     },
 };
-fn err(e: impl std::fmt::Display) -> String {
-    e.to_string()
-}
-pub use programs::{Program, ProgramDraft};
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RunDestination {
@@ -649,7 +647,7 @@ impl Service {
                                     "failed"
                                 }
                                 .into();
-                                j.error = Some(e);
+                                j.error = Some(e.to_string());
                                 j.phase = "Sources and recovery output retained".into();
                             }
                         });
@@ -689,7 +687,7 @@ impl Service {
     pub fn dropped(&self, paths: Vec<PathBuf>) {
         if let Err(error) = self.sources(paths, None) {
             if let Ok(mut d) = self.data() {
-                d.review_error = Some(error);
+                d.review_error = Some(error.to_string());
                 d.revision += 1;
             }
         }

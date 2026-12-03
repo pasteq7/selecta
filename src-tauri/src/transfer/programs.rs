@@ -543,7 +543,7 @@ impl Service {
             });
             if !music {
                 if !exit.success() {
-                    return Err(format!("Program exited {code}; no new importable output"));
+                    return Err(format!("Program exited {code}; no new importable output").into());
                 }
                 return Ok((code, vec![]));
             }
@@ -701,7 +701,7 @@ impl Service {
                         "failed"
                     }
                     .into();
-                    j.error = Some(e);
+                    j.error = Some(e.to_string());
                     j.phase = if retryable {
                         "No import handoff; Retry runs it again in the same folder"
                     } else {

@@ -347,10 +347,7 @@ pub fn execute(service: &Service, record: &mut ImportRecord, cancel: &AtomicBool
                         .as_str(),
                 )
         }) {
-            return Err(format!(
-                "{} contains no supported music extensions",
-                source.label
-            ));
+            return Err(format!("{} contains no supported music extensions", source.label).into());
         }
         let removing =
             record.options.remove_sources && !source.zip && record.review.from_run.is_none();
@@ -685,13 +682,15 @@ fn plan_merge(
         return Err(format!(
             "Already in your library: {}. Nothing was overwritten; recovery copies retained.",
             shown()
-        ));
+        )
+        .into());
     }
     if holds_audio(from)? {
         return Err(format!(
             "Album already in your library: {}. Nothing was overwritten; recovery copies retained.",
             shown()
-        ));
+        )
+        .into());
     }
     for entry in disk::read_dir(from).map_err(err)? {
         let entry = entry.map_err(err)?;

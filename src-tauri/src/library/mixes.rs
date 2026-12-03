@@ -154,7 +154,7 @@ pub fn build(lib: &Library, r: &Request) -> Result<Value> {
     let db = lib.connect()?;
     let scores = scores(&db)?;
     if scores.is_empty() {
-        return Err(format!("Mood mixes need at least {MIN_ANALYSED} analysed tracks. Mood analysis is still running in the background (Settings > Library)."));
+        return Err(format!("Mood mixes need at least {MIN_ANALYSED} analysed tracks. Mood analysis is still running in the background (Settings > Library).").into());
     }
     let lead = match r.seed_track {
         Some(id) => Some(*scores.get(&id).ok_or(
@@ -564,6 +564,7 @@ mod tests {
             }
         )
         .unwrap_err()
+        .message()
         .contains("analysed"));
         let _ = std::fs::remove_dir_all(profile);
     }

@@ -86,14 +86,14 @@ impl Service {
         max: usize,
     ) -> Result<(u16, Vec<u8>)> {
         self.cancelled(cancel)?;
-        let mut response = tokio::select! {r=request.send()=>r.map_err(|e|if self.test_base.is_some(){format!("Test transport failed: {e:?}").chars().take(1024).collect()}else if e.is_timeout(){"Provider request timed out".to_owned()}else{"Provider transport/TLS failed".to_owned()})?,_=self.interrupted(cancel)=>return Err("Cancelled".into())};
+        let mut response = tokio::select! {r=request.send()=>r.map_err(|e|Error::network(if self.test_base.is_some(){format!("Test transport failed: {e:?}").chars().take(1024).collect()}else if e.is_timeout(){"Provider request timed out".to_owned()}else{"Provider transport/TLS failed".to_owned()}))?,_=self.interrupted(cancel)=>return Err("Cancelled".into())};
         let code = response.status().as_u16();
         if response.content_length().is_some_and(|n| n > max as u64) {
             return Err("Provider response exceeded its size limit".into());
         }
         let mut out = vec![];
         loop {
-            let chunk = tokio::select! {r=response.chunk()=>r.map_err(|_|"Provider response could not be read".to_owned())?,_=self.interrupted(cancel)=>return Err("Cancelled".into())};
+            let chunk = tokio::select! {r=response.chunk()=>r.map_err(|_|Error::network("Provider response could not be read"))?,_=self.interrupted(cancel)=>return Err("Cancelled".into())};
             let Some(chunk) = chunk else { break };
             if out.len() + chunk.len() > max {
                 return Err("Provider response exceeded its size limit".into());
@@ -224,7 +224,7 @@ impl Service {
                         "failed"
                     }
                     .into();
-                    j.error = Some(e);
+                    j.error = Some(e.to_string());
                 }
             });
             if succeeded && recommend && !cancel.load(Ordering::Relaxed) {
@@ -338,7 +338,8 @@ impl Service {
             if !(200..300).contains(&code) {
                 return Err(format!(
                     "Generation failed: HTTP {code}. No fallback provider was called."
-                ));
+                )
+                .into());
             }
             response = Some(
                 serde_json::from_slice::<Value>(&bytes)

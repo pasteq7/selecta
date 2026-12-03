@@ -169,6 +169,7 @@ fn import_reliability_direct_program_output_and_recoverable_removal() {
     assert!(service
         .remove_imported(job.id)
         .unwrap_err()
+        .message()
         .contains("changed"));
     assert!(song.exists());
     disk::write(&song, &original).unwrap();
@@ -260,6 +261,7 @@ fn imports_merge_into_existing_artist_folders_without_overwriting() {
     assert!(service
         .import(options(&review, root_id, false))
         .unwrap_err()
+        .message()
         .contains("Album already in your library: Artist/Third album"));
     assert_eq!(fs::hash(&old).unwrap(), before);
     service.shutdown();

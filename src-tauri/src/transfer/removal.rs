@@ -24,7 +24,7 @@ impl Service {
             self.update(id, |j| {
                 if j.state == "removing" {
                     j.state = "interrupted".into();
-                    j.error = Some(error.clone());
+                    j.error = Some(error.to_string());
                     changed = true;
                 }
             });

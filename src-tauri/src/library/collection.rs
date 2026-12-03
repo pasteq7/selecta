@@ -223,9 +223,7 @@ fn decode(bytes: Vec<u8>) -> Result<String> {
     } else {
         String::from_utf8(bytes)
             .map(|s| s.trim_start_matches('\u{feff}').to_owned())
-            .map_err(|_| {
-                "Export the playlist as UTF-8 M3U8 (or Unicode M3U) and try again".to_owned()
-            })
+            .map_err(|_| "Export the playlist as UTF-8 M3U8 (or Unicode M3U) and try again".into())
     }
 }
 /// Writes every liked, still-indexed track as an M3U8 playlist (absolute paths,

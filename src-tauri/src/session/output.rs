@@ -39,10 +39,10 @@ impl Session {
         let from = e.applied_volume().unwrap_or(to);
         let delta = (to - from).abs();
         if delta <= 1.5 || !e.audible() {
-            return e.volume(to);
+            return Ok(e.volume(to)?);
         }
         let steps = (delta / 1.5).ceil().clamp(2., 16.) as u64;
-        e.ramp_steps(from, to, steps * GLIDE_STEP_MS, steps)
+        Ok(e.ramp_steps(from, to, steps * GLIDE_STEP_MS, steps)?)
     }
     /// ReplayGain mode handed to mpv.
     pub(super) fn gain_mode(&self) -> &'static str {
@@ -127,7 +127,7 @@ impl Session {
         e.fallback_gain(measured)?;
         e.crossfeed(crossfeed)?;
         e.output_rate(rate)?;
-        e.audio_buffer(self.settings.audio_buffer_ms)
+        Ok(e.audio_buffer(self.settings.audio_buffer_ms)?)
     }
 }
 

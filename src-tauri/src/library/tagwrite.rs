@@ -69,7 +69,7 @@ pub fn write_back(lib: &Library, ids: &[i64]) -> Result<Outcome> {
             Ok(()) => done.push((id, e)),
             Err(m) => {
                 out.kept_in_app += 1;
-                out.reason.get_or_insert(m);
+                out.reason.get_or_insert(m.to_string());
             }
         }
     }
@@ -112,12 +112,7 @@ fn fold_written(lib: &Library, done: &[(i64, Edits)]) -> Result<()> {
     tx.commit().map_err(err)
 }
 
-fn write_one(
-    lib: &Library,
-    db: &Connection,
-    id: i64,
-    e: &Edits,
-) -> std::result::Result<(), String> {
+fn write_one(lib: &Library, db: &Connection, id: i64, e: &Edits) -> Result<()> {
     let (root, relative, cue): (String, String, i64) = db
         .query_row(
             "SELECT r.path,t.relative,t.cue_index FROM library_tracks t JOIN roots r ON r.id=t.root_id WHERE t.id=?1 AND t.removed=0",
@@ -151,27 +146,32 @@ fn write_one(
         .is_some_and(|m| m.len() == before.len() && m.modified().ok() == before.modified().ok());
     if untouched || std::fs::copy(&backup, &path).is_ok() {
         let _ = std::fs::remove_file(&backup);
-        return Err(friendly(&message));
+        return Err(friendly(&message).into());
     }
     Err(format!(
         "{} The original was kept at {}",
         friendly(&message),
         display_path(&backup)
-    ))
+    )
+    .into())
 }
 
-fn friendly(message: &str) -> String {
-    if message.contains("os error 32") {
-        "The file is in use (is it playing?), so only Selecta's copy was changed.".into()
-    } else if message.contains("os error 5") || message.to_lowercase().contains("denied") {
-        "The file is read-only, so only Selecta's copy was changed.".into()
-    } else {
-        format!("Tags could not be written ({message}), so only Selecta's copy was changed.")
+/// Windows `ERROR_ACCESS_DENIED` and `ERROR_SHARING_VIOLATION`.
+const ACCESS_DENIED: i32 = 5;
+const SHARING_VIOLATION: i32 = 32;
+
+fn friendly(error: &Error) -> String {
+    match error.os_error() {
+        Some(SHARING_VIOLATION) => {
+            "The file is in use (is it playing?), so only Selecta's copy was changed.".into()
+        }
+        Some(ACCESS_DENIED) => "The file is read-only, so only Selecta's copy was changed.".into(),
+        _ => format!("Tags could not be written ({error}), so only Selecta's copy was changed."),
     }
 }
 
 fn write_tags(path: &Path, e: &Edits) -> Result<()> {
-    let mut tagged = lofty::read_from_path(path).map_err(err)?;
+    let mut tagged = lofty::read_from_path(path).map_err(|e| Error::file(&e))?;
     if tagged.primary_tag().is_none() {
         let kind = tagged.primary_tag_type();
         tagged.insert_tag(Tag::new(kind));
@@ -207,11 +207,11 @@ fn write_tags(path: &Path, e: &Edits) -> Result<()> {
     }
     tagged
         .save_to_path(path, WriteOptions::default())
-        .map_err(err)
+        .map_err(|e| Error::file(&e))
 }
 
 fn verify(path: &Path, e: &Edits) -> Result<()> {
-    let tagged = lofty::read_from_path(path).map_err(err)?;
+    let tagged = lofty::read_from_path(path).map_err(|e| Error::file(&e))?;
     let tag = tagged
         .primary_tag()
         .or_else(|| tagged.first_tag())

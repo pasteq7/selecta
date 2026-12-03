@@ -368,7 +368,7 @@ pub async fn collection_action(
                 Ok(result)
             }
             Action::SplitAlbums { offset } => library::split::find(&lib, offset)
-                .and_then(|p| serde_json::to_value(p).map_err(|e| e.to_string())),
+                .and_then(|p| serde_json::to_value(p).map_err(library::err)),
             Action::FixSplit { ids, patch } => {
                 let mut result = crate::sqlite::retry_busy(|| {
                     library::split::fix(&lib, ids.clone(), patch.clone())
@@ -411,7 +411,7 @@ pub async fn collection_action(
             } => library::listens::recent(&lib, before_at.zip(before_id), 100),
             Action::Recaps { offset } => library::listens::recaps(&lib, offset, 20),
             Action::Duplicates { offset } => library::duplicates::find(&lib, offset)
-                .and_then(|p| serde_json::to_value(p).map_err(|e| e.to_string())),
+                .and_then(|p| serde_json::to_value(p).map_err(library::err)),
             Action::RecapExport { name, png } => {
                 let file = rfd::FileDialog::new()
                     .set_parent(&window)
@@ -618,10 +618,13 @@ pub async fn collection_action(
                     return Ok(Value::Null);
                 };
                 crate::profile::reject_reparse(&path)?;
-                custom_font::import(&lib.profile, &path)
+                Ok(custom_font::import(&lib.profile, &path)?)
             }
-            Action::CustomFont {} => custom_font::load(&lib.profile),
-            Action::RemoveFont {} => custom_font::remove(&lib.profile).map(|_| Value::Null),
+            Action::CustomFont {} => Ok(custom_font::load(&lib.profile)?),
+            Action::RemoveFont {} => {
+                custom_font::remove(&lib.profile)?;
+                Ok(Value::Null)
+            }
             Action::ExportLikes {} => {
                 let file = rfd::FileDialog::new()
                     .set_parent(&window)
@@ -715,7 +718,7 @@ pub fn reveal(lib: &library::Library, id: i64) -> library::Result<()> {
     unsafe {
         let initialized = CoInitializeEx(std::ptr::null(), COINIT_APARTMENTTHREADED as u32);
         if initialized < 0 {
-            return Err(format!("Explorer could not initialize ({initialized:#x})"));
+            return Err(format!("Explorer could not initialize ({initialized:#x})").into());
         }
         let mut pidl = std::ptr::null_mut();
         let parsed = SHParseDisplayName(
@@ -735,7 +738,7 @@ pub fn reveal(lib: &library::Library, id: i64) -> library::Result<()> {
         }
         CoUninitialize();
         if result < 0 {
-            return Err(format!("Explorer could not reveal this file ({result:#x})"));
+            return Err(format!("Explorer could not reveal this file ({result:#x})").into());
         }
     }
     Ok(())

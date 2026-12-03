@@ -304,8 +304,16 @@ pub fn step(lib: &Library, after: i64, pace: u32) -> Result<Option<i64>> {
         ._file
         .try_clone()
         .map_err(err)
-        .and_then(|f| decode_native(f, extension.as_deref(), start, EXCERPT as f64, pace))
-        .and_then(|s| analyze(&s).ok_or_else(|| "Too short or silent".to_owned()));
+        .and_then(|f| {
+            Ok(decode_native(
+                f,
+                extension.as_deref(),
+                start,
+                EXCERPT as f64,
+                pace,
+            )?)
+        })
+        .and_then(|s| analyze(&s).ok_or_else(|| "Too short or silent".into()));
     drop(file);
     let now = now().parse::<i64>().unwrap_or(0);
     crate::sqlite::retry_busy(|| {
@@ -317,7 +325,7 @@ pub fn step(lib: &Library, after: i64, pace: u32) -> Result<Option<i64>> {
             ),
             Err(e) => db.execute(
                 "INSERT OR REPLACE INTO track_features(track_id,file_key,version,analyzed_at,error) VALUES(?1,?2,?3,?4,?5)",
-                params![p.id, p.key, VERSION, now, e],
+                params![p.id, p.key, VERSION, now, e.message()],
             ),
         }
         .map_err(err)

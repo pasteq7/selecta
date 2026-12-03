@@ -116,7 +116,7 @@ impl Service {
     pub(super) fn preferences(&self) -> Result<rusqlite::Connection> {
         let path = self.lib.profile.join("preferences.sqlite3");
         crate::profile::reject_reparse(&path)?;
-        crate::sqlite::open(&path)
+        Ok(crate::sqlite::open(&path)?)
     }
     pub(super) fn initialize_preferences(&self) -> Result<()> {
         let db = self.preferences()?;

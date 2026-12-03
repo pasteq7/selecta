@@ -7,6 +7,7 @@ pub mod collection;
 pub(crate) mod cue;
 pub mod dsd;
 pub mod duplicates;
+mod error;
 pub mod features;
 pub mod fixtures;
 mod groups;
@@ -48,7 +49,9 @@ use std::{
 };
 use unicode_normalization::UnicodeNormalization;
 
-pub type Result<T> = std::result::Result<T, String>;
+pub(crate) use error::err;
+pub use error::Error;
+pub type Result<T> = std::result::Result<T, Error>;
 pub fn fold(s: &str) -> String {
     s.nfkc().flat_map(char::to_lowercase).collect()
 }
@@ -78,9 +81,6 @@ pub fn now() -> String {
         .unwrap_or_default()
         .as_secs()
         .to_string()
-}
-pub(crate) fn err(e: impl std::fmt::Display) -> String {
-    e.to_string()
 }
 
 #[derive(Clone, Serialize, Deserialize, Default)]
@@ -336,7 +336,7 @@ impl Library {
                 .into();
                 if let Err(e) = result {
                     if j.errors.len() < 25 {
-                        j.errors.push(e);
+                        j.errors.push(e.to_string());
                     }
                 }
             });

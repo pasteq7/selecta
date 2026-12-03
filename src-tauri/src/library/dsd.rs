@@ -39,7 +39,7 @@ impl Info {
     }
 }
 
-fn bad() -> String {
+fn bad() -> super::Error {
     "Not a readable DSD file".into()
 }
 fn read<const N: usize>(r: &mut impl Read) -> Result<[u8; N]> {

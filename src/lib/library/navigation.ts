@@ -3,6 +3,7 @@ import { invoke } from '@tauri-apps/api/core';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import {
   emptyFilter,
+  errorCode,
   message,
   type SideKind,
   type SideItem,
@@ -134,7 +135,7 @@ export async function playGenre(value: string | null) {
       result = await invoke<Session>('play_library', { request: req, shuffle: false, startId: null });
     } catch (e) {
       await showGenreCollection();
-      if (!message(e).includes('No matching tracks')) throw e;
+      if (errorCode(e) !== 'NOT_FOUND') throw e;
       return;
     }
     lib.currentId = result.current?.id ?? null;

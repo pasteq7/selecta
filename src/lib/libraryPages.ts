@@ -1,7 +1,8 @@
 import { invoke } from '@tauri-apps/api/core';
-import { message, type Page, type Request } from './types';
+import { errorCode, type Page, type Request } from './types';
 
-export const libraryChanged = (error: unknown) => message(error).startsWith('Library changed;');
+/** The library changed under a revisioned request; reload and ask again. */
+export const libraryChanged = (error: unknown) => errorCode(error) === 'STALE';
 
 // Restart a bounded window after a concurrent write. Never concatenate pages
 // from different snapshots, and never turn an ordinary background write into

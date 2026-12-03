@@ -81,7 +81,7 @@ impl Settings {
             return Err("EQ bands must be −12 to +12 dB; preamp −24 to +12 dB".into());
         }
         if self.filters.len() > MAX_FILTERS {
-            return Err(format!("Use up to {MAX_FILTERS} parametric filters"));
+            return Err(format!("Use up to {MAX_FILTERS} parametric filters").into());
         }
         if self.filters.iter().any(|f| {
             !f.frequency.is_finite()
@@ -344,13 +344,14 @@ pub fn parse_text(text: &str, base: &Settings) -> Result<Settings> {
                 Some(other) => {
                     return Err(format!(
                         "Filter type {other} is not supported (use PK, LSC or HSC)"
-                    ))
+                    )
+                    .into())
                 }
                 None => return Err("Unreadable filter line".into()),
             };
             let (Some(frequency), Some(gain)) = (number(&words, "fc"), number(&words, "gain"))
             else {
-                return Err(format!("Unreadable filter line: {line}"));
+                return Err(format!("Unreadable filter line: {line}").into());
             };
             // Equalizer APO shelves without a Q default to a 0.707 (12 dB/oct) slope.
             let q = number(&words, "q").unwrap_or(std::f64::consts::FRAC_1_SQRT_2);

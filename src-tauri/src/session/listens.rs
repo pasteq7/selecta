@@ -22,7 +22,7 @@ impl Session {
             if library::listens::paused(&db) {
                 return Ok(());
             }
-            library::listens::record(&mut db, &self.pending_listens).map_err(|e| e.to_string())
+            library::listens::record(&mut db, &self.pending_listens).map_err(library::err)
         });
         if written.is_ok() {
             self.pending_listens.clear();

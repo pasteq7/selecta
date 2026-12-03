@@ -103,7 +103,7 @@ fn respond(
     let body: Value = serde_json::from_slice(&bytes[end..]).unwrap_or(Value::Null);
     requests
         .lock()
-        .map_err(err)?
+        .map_err(|e| e.to_string())?
         .push(json!({"path":path,"body":body}));
     let mut status = 200;
     let mut response = json!({"results":[]});
@@ -219,7 +219,7 @@ fn ensure(value: bool, label: &str) -> Result<()> {
     if value {
         Ok(())
     } else {
-        Err(format!("Verification: {label}"))
+        Err(format!("Verification: {label}").into())
     }
 }
 async fn wait(s: &Service, id: u64) -> Result<Job> {
@@ -234,7 +234,7 @@ async fn wait(s: &Service, id: u64) -> Result<Job> {
             return Ok(j);
         }
         if Instant::now() > deadline {
-            return Err(format!("Job timeout: {}", j.kind));
+            return Err(format!("Job timeout: {}", j.kind).into());
         }
         tokio::time::sleep(Duration::from_millis(30)).await;
     }
@@ -309,7 +309,7 @@ pub async fn run(lib: Arc<library::Library>, binary: PathBuf) -> Result<Value> {
     ensure(
         stub.requests
             .lock()
-            .map_err(err)?
+            .map_err(|e| e.to_string())?
             .iter()
             .all(|r| !r["path"].as_str().unwrap_or("").contains("generate")),
         "No generation from configuration/check/browse",
@@ -643,6 +643,6 @@ pub async fn run(lib: Arc<library::Library>, binary: PathBuf) -> Result<Value> {
     service.shutdown();
     restored.shutdown();
     Ok(
-        json!({"passed":true,"physicalOwnedAlbums":70,"boundedPage":50,"providerChecks":["openai","gemini","ollama"],"privacyCompleteContext":true,"encryptedSeparatedCredentials":true,"retryAttempts":generated.attempts,"filterCounts":generated.counts,"usage":generated.usage,"cacheNoRequest":true,"progressiveCatalogShelfPreserved":true,"noClipRetained":true,"previewOutput":during.player.output,"previewReturnPreserved":true,"bulkUndo":true,"editionMappingAndFallback":true,"copyRunUrlParity":true,"newOutputExplicitImport":true,"newlyOwnedWishlistReconciled":true,"rejectedUnrelatedRetained":true,"pausedRestartQueue":snap.selection_count,"credentialAndAppearanceRestart":restored.appearance()?.scale==120,"malformedAndAuthErrors":true,"cancelElapsedMs":cancelled.elapsed_ms,"networkRequests":stub.requests.lock().map_err(err)?.len(),"profile":lib.profile.display().to_string()}),
+        json!({"passed":true,"physicalOwnedAlbums":70,"boundedPage":50,"providerChecks":["openai","gemini","ollama"],"privacyCompleteContext":true,"encryptedSeparatedCredentials":true,"retryAttempts":generated.attempts,"filterCounts":generated.counts,"usage":generated.usage,"cacheNoRequest":true,"progressiveCatalogShelfPreserved":true,"noClipRetained":true,"previewOutput":during.player.output,"previewReturnPreserved":true,"bulkUndo":true,"editionMappingAndFallback":true,"copyRunUrlParity":true,"newOutputExplicitImport":true,"newlyOwnedWishlistReconciled":true,"rejectedUnrelatedRetained":true,"pausedRestartQueue":snap.selection_count,"credentialAndAppearanceRestart":restored.appearance()?.scale==120,"malformedAndAuthErrors":true,"cancelElapsedMs":cancelled.elapsed_ms,"networkRequests":stub.requests.lock().map_err(|e| e.to_string())?.len(),"profile":lib.profile.display().to_string()}),
     )
 }

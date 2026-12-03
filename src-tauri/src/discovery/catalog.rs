@@ -182,27 +182,23 @@ impl Service {
                 Ok(value) => value,
                 Err(e) => {
                     self.cancelled(cancel)?;
-                    if attempt == 0
-                        && (e.contains("transport")
-                            || e.contains("timed out")
-                            || e.contains("could not be read"))
-                    {
+                    if attempt == 0 && e.is_network() {
                         continue;
                     }
-                    return Err(format!("{provider} catalog: {e}"));
+                    return Err(e.context(format!("{provider} catalog: ")));
                 }
             };
             if code != 200 {
-                return Err(format!("{provider} catalog HTTP {code}"));
+                return Err(format!("{provider} catalog HTTP {code}").into());
             }
             let v: Value = serde_json::from_slice(&bytes)
                 .map_err(|_| format!("{provider} catalog returned invalid JSON"))?;
             if !v["error"].is_null() {
-                return Err(format!("{provider} catalog reported an error"));
+                return Err(format!("{provider} catalog reported an error").into());
             }
             return Ok(v);
         }
-        Err(format!("{provider} catalog unavailable after retry"))
+        Err(format!("{provider} catalog unavailable after retry").into())
     }
     pub(super) fn preview_url(&self, raw: Option<&str>) -> Option<String> {
         let raw = raw?;
@@ -331,10 +327,10 @@ impl Service {
             }
         }
         if c.kind == "track" {
-            return Err("No matching Apple track".into());
+            return Err(Error::not_found("No matching Apple track"));
         }
         if !full {
-            return Err("No matching Apple release".into());
+            return Err(Error::not_found("No matching Apple release"));
         }
         let albums = self
             .catalog_json(
@@ -363,7 +359,7 @@ impl Service {
             )
         });
         let Some(found) = matches.first() else {
-            return Err("No matching Apple release".into());
+            return Err(Error::not_found("No matching Apple release"));
         };
         let mut cat = self.apple_catalog(c, found);
         if let Some(id) = cat.id {
@@ -440,7 +436,7 @@ impl Service {
                     fallback::key_first(c, v["title"].as_str().unwrap_or("")),
                 )
             })
-            .ok_or("No matching Deezer release")?;
+            .ok_or_else(|| Error::not_found("No matching Deezer release"))?;
         let album = &found["album"];
         let id = if c.kind == "track" {
             found["id"].as_i64()
@@ -546,7 +542,7 @@ impl Service {
             (Err(a), Err(d)) => (
                 Catalog {
                     version: VERSION,
-                    status: if a.starts_with("No matching") && d.starts_with("No matching") {
+                    status: if a.is_not_found() && d.is_not_found() {
                         "unverified"
                     } else {
                         "error"
@@ -881,7 +877,8 @@ impl Service {
                 }
                 return Err(format!(
                     "Preview download failed (HTTP {code}); retry catalog lookup."
-                ));
+                )
+                .into());
             }
             lofty::probe::Probe::new(std::io::Cursor::new(&bytes))
                 .guess_file_type()

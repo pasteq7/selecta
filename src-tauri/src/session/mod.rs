@@ -291,7 +291,7 @@ fn liked_ids(lib: &library::Library) -> Result<std::collections::HashSet<i64>> {
         .query_map([], |r| r.get(0))
         .map_err(|e| e.to_string())?
         .collect::<std::result::Result<_, _>>()
-        .map_err(|e| e.to_string());
+        .map_err(library::err);
     ids
 }
 impl Session {
@@ -544,6 +544,7 @@ impl Session {
             .as_mut()
             .ok_or("Load a track to enumerate audio devices")?
             .get("audio-device-list")
+            .map_err(Into::into)
     }
     pub fn refresh_current_metadata(&mut self, lib: &library::Library) {
         if let Some(id) = self.current.as_ref().map(|track| track.id) {

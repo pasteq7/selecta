@@ -410,7 +410,7 @@ export async function load(reset = false, action = 'browse', began = performance
     try {
       result = await invoke<Page>('browse_library', { request: req });
     } catch (e) {
-      if (req.revision === null || !message(e).includes('Library changed')) throw e;
+      if (req.revision === null || !libraryChanged(e)) throw e;
       if (!lib.active || id !== lib.browseEpoch) return;
       req.revision = null;
       result = await invoke<Page>('browse_library', { request: req });

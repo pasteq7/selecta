@@ -114,6 +114,7 @@ fn workflow_destinations_are_real_scoped_remembered_and_revalidated() {
     assert!(service
         .send_record(&transfers, &record.id, 0, roots[0], "Ambient")
         .unwrap_err()
+        .message()
         .contains("exact provider"));
     let choice = transfers.validate_destination(roots[1], "Ambient").unwrap();
     let key = service.destination_scope(&record).unwrap();
@@ -152,7 +153,7 @@ fn cancelled_preview_preparation_stops_before_io() {
     let result = tokio::runtime::Runtime::new()
         .unwrap()
         .block_on(service.preview_file_for("not-a-record", &second));
-    assert_eq!(result.unwrap_err(), "Cancelled");
+    assert_eq!(result.unwrap_err().message(), "Cancelled");
 }
 fn test_config(model: &str) -> Config {
     Config {

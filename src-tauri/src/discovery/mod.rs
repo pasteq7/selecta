@@ -17,7 +17,8 @@ pub(crate) mod shelf;
 #[cfg(test)]
 mod tests;
 mod workflow;
-use crate::library::{self, Result};
+use crate::library::err;
+use crate::library::{self, Error, Result};
 use rusqlite::{params, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -30,9 +31,6 @@ use std::{
     },
     time::{Duration, Instant},
 };
-fn err(e: impl std::fmt::Display) -> String {
-    e.to_string()
-}
 pub fn norm(s: &str) -> String {
     library::fold(s)
         .chars()

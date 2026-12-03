@@ -3,7 +3,7 @@
   import AlbumGrid from './AlbumGrid.svelte';
   import RecentPlayed from './RecentPlayed.svelte';
   import { dateBucket } from './lib/dateBuckets';
-  import { libraryWindow } from './lib/libraryPages';
+  import { libraryChanged, libraryWindow } from './lib/libraryPages';
   import { lib } from './lib/library/store.svelte';
   import { emptyFilter, message, type Group, type Page, type Request } from './lib/types';
   import { periodLabel, type RecapPeriod } from './Recap.svelte';
@@ -110,7 +110,7 @@
       albums = reset ? page.groups : [...albums, ...page.groups];
     } catch (e) {
       if (id !== epoch) return;
-      if (!reset && message(e).includes('Library changed')) {
+      if (!reset && libraryChanged(e)) {
         void fetch(true);
         return;
       }

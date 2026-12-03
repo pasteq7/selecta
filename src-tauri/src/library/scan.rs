@@ -623,7 +623,7 @@ impl Library {
             Err(e) => {
                 db.execute(
                     "UPDATE roots SET status='offline',error=?1 WHERE id=?2",
-                    params![e, root_id],
+                    params![e.message(), root_id],
                 )
                 .map_err(err)?;
                 self.update(|j| {

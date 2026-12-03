@@ -244,7 +244,7 @@ fn album_summary(db: &Connection, key: &str) -> Result<(String, String, usize)> 
         [key],
         |r| Ok((r.get(0)?, r.get(1)?, r.get::<_, i64>(2)? as usize)),
     )
-    .map_err(|_| "Album is no longer indexed. Reopen it from the library.".to_owned())
+    .map_err(|_| "Album is no longer indexed. Reopen it from the library.".into())
 }
 
 pub async fn search(lib: &Library, key: &str, query: &str) -> Result<Value> {
@@ -271,10 +271,7 @@ pub async fn search(lib: &Library, key: &str, query: &str) -> Result<Value> {
         }
     }
     if candidates.is_empty() && failed.len() == 2 {
-        return Err(format!(
-            "Metadata sources are unreachable ({})",
-            failed.join("; ")
-        ));
+        return Err(format!("Metadata sources are unreachable ({})", failed.join("; ")).into());
     }
     for c in &mut candidates {
         c.fit = candidate_fit(c, &album, &artist, count);

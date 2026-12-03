@@ -222,14 +222,14 @@ impl Service {
             let matched = self
                 .songlink_source(&r)
                 .map(|(p, id)| (p, id, r.catalog.status == "verified"));
-            let mut last = "No matched catalog identifier".to_owned();
+            let mut last = Error::from("No matched catalog identifier");
             for (platform, source_id, trusted) in direct.into_iter().chain(matched) {
                 match self
                     .amazon_via_sharing(&r, platform, &source_id, trusted, cancel)
                     .await
                 {
                     Ok(url) => {
-                        return Ok::<_, String>(Link {
+                        return Ok::<_, Error>(Link {
                             url,
                             exact: true,
                             label: "Amazon Music · matched artist and release via Songlink".into(),
@@ -264,7 +264,7 @@ impl Service {
         self.cancelled(cancel)?;
         let link = match result {
             Ok(l) => l,
-            Err(e) => self.music_search(&r, &e)?,
+            Err(e) => self.music_search(&r, e.message())?,
         };
         self.cache(
             &format!(
@@ -392,7 +392,7 @@ impl Service {
                 .request(client.get(url), cancel, 2 * 1024 * 1024)
                 .await?;
             if code != 200 {
-                return Err(format!("Sharing lookup HTTP {code}"));
+                return Err(format!("Sharing lookup HTTP {code}").into());
             }
             let html = std::str::from_utf8(&bytes).map_err(err)?;
             page_data(html)

@@ -81,7 +81,10 @@ fn fixture_state(lib: &library::Library) -> Result<FixtureState, String> {
     Ok(files)
 }
 fn snapshot(session: &Mutex<Session>) -> Result<Snapshot, String> {
-    session.lock().map_err(|_| "Player unavailable")?.snapshot()
+    Ok(session
+        .lock()
+        .map_err(|_| "Player unavailable")?
+        .snapshot()?)
 }
 fn wait(
     session: &Mutex<Session>,

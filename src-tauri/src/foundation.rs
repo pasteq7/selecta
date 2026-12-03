@@ -80,7 +80,7 @@ pub async fn transport(
 ) -> Result<player::Snapshot, Fault> {
     caller(&window)?;
     library_api::foundation_work(state.inner().clone(), &runtime, move |b| {
-        b.transport(action)
+        Ok(b.transport(action)?)
     })
     .await
 }
@@ -243,7 +243,7 @@ pub async fn verify_m0(
             serde_json::to_vec_pretty(&report).map_err(|e| e.to_string())?,
         )
         .map_err(|e| e.to_string())?;
-        result
+        Ok(result?)
     })
     .await
 }

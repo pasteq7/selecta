@@ -16,7 +16,7 @@ fn check(ok: bool, label: &str) -> library::Result<()> {
     if ok {
         Ok(())
     } else {
-        Err(format!("Collection verification: {label}"))
+        Err(format!("Collection verification: {label}").into())
     }
 }
 pub fn prepare(
@@ -111,7 +111,7 @@ pub fn prepare(
             break;
         }
         if state.state == "failed" || Instant::now() > end {
-            return Err(format!("Fixture scan failed: {:?}", state.errors));
+            return Err(format!("Fixture scan failed: {:?}", state.errors).into());
         }
         std::thread::sleep(Duration::from_millis(30));
     }

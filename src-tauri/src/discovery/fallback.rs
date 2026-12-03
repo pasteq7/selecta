@@ -154,7 +154,7 @@ impl Service {
         cancel: &AtomicBool,
     ) -> Result<Vec<u8>> {
         if self.test_base.is_some() {
-            return Err(format!("{provider} is offline in tests"));
+            return Err(format!("{provider} is offline in tests").into());
         }
         let mut gate = tokio::select! {g=self.web_gate.lock()=>g,_=self.interrupted(cancel)=>return Err("Cancelled".into())};
         let spacing = if provider == "musicbrainz" { 1600 } else { 800 };
@@ -172,11 +172,11 @@ impl Service {
                 continue;
             }
             if code != 200 {
-                return Err(format!("{provider} HTTP {code}"));
+                return Err(format!("{provider} HTTP {code}").into());
             }
             return Ok(bytes);
         }
-        Err(format!("{provider} busy"))
+        Err(format!("{provider} busy").into())
     }
     async fn bandcamp_clip(&self, c: &Candidate, page: &str, cancel: &AtomicBool) -> Option<Clip> {
         if !bandcamp_page(page) {

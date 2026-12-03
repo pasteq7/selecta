@@ -93,7 +93,7 @@ impl PlayerStatus {
                 .and_then(|mut player| {
                     player.refresh_current_metadata(&lib);
                     taken = Instant::now();
-                    player.snapshot()
+                    player.snapshot().map_err(String::from)
                 })
                 .and_then(|s| serde_json::to_value(s).map_err(|e| e.to_string()));
             if let (true, Ok(value)) = (push.visible(), &result) {
@@ -709,9 +709,9 @@ pub async fn record_library_trace(
         crate::profile::reject_reparse(&path)?;
         std::fs::write(
             path,
-            serde_json::to_vec_pretty(&samples).map_err(|e| e.to_string())?,
+            serde_json::to_vec_pretty(&samples).map_err(library::err)?,
         )
-        .map_err(|e| e.to_string())
+        .map_err(library::err)
     })
     .await
 }

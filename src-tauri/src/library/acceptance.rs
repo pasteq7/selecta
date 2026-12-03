@@ -9,7 +9,7 @@ fn require(condition: bool, message: &str) -> Result<()> {
     if condition {
         Ok(())
     } else {
-        Err(format!("M1 acceptance: {message}"))
+        Err(format!("M1 acceptance: {message}").into())
     }
 }
 fn fingerprint(root: &Path, path: &Path) -> Result<(String, String)> {
