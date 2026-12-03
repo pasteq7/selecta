@@ -380,7 +380,8 @@ fn scale100k(lib: Arc<library::Library>) -> library::Result<Value> {
         &lib.profile
             .join(format!("scale100k-{}", crate::discovery::timestamp())),
     )?;
-    let mut db = target.connect()?;
+    // ATTACH stays on the connection, so it gets one of its own.
+    let mut db = target.connect_unpooled()?;
     db.execute(
         "ATTACH DATABASE ?1 AS source",
         [lib.profile

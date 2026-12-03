@@ -278,7 +278,7 @@ fn next(db: &Connection, after: i64) -> Result<Option<Pending>> {
 /// because its file is offline or replaced), or None when nothing is left past `after`.
 /// `pace` is passed to the decoder (sleep per unit of work; 0 = full speed).
 pub fn step(lib: &Library, after: i64, pace: u32) -> Result<Option<i64>> {
-    let Some(p) = next(&lib.connect()?, after)? else {
+    let Some(p) = next(&*lib.connect()?, after)? else {
         return Ok(None);
     };
     // Offline or replaced files are left for a later pass; nothing is recorded.

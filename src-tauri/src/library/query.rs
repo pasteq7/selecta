@@ -731,7 +731,7 @@ pub fn playback_file(lib: &Library, id: i64) -> Result<safe_fs::PlaybackFile> {
         if let Ok(mut file) = safe_fs::for_playback(Path::new(&root), &relative) {
             if expected.is_empty() || reliability::identity(&file._file)? == expected {
                 file.cue = cue;
-                file.gains = super::loudness::gains(&lib.connect()?, id).unwrap_or(None);
+                file.gains = super::loudness::gains(&*lib.connect()?, id).unwrap_or(None);
                 return Ok(file);
             }
         }

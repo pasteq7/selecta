@@ -384,7 +384,7 @@ fn has_replaygain(file: &std::fs::File) -> bool {
 /// Measures the next stale track after `after`; returns its id (also when skipped because
 /// its file is offline or replaced), or None when nothing is left past `after`.
 pub fn step(lib: &Library, after: i64, pace: u32) -> Result<Option<i64>> {
-    let Some(p) = next(&lib.connect()?, after)? else {
+    let Some(p) = next(&*lib.connect()?, after)? else {
         return Ok(None);
     };
     let Ok(file) = safe_fs::for_playback(Path::new(&p.root), &p.relative) else {
