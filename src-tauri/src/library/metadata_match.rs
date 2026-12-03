@@ -248,7 +248,7 @@ fn album_summary(db: &Connection, key: &str) -> Result<(String, String, usize)> 
 }
 
 pub async fn search(lib: &Library, key: &str, query: &str) -> Result<Value> {
-    let (artist, album, count) = album_summary(&lib.connect()?, key)?;
+    let (artist, album, count) = album_summary(&*lib.connect()?, key)?;
     if query.chars().count() > 256 || query.chars().any(char::is_control) {
         return Err("Search must contain at most 256 plain characters".into());
     }
@@ -583,7 +583,7 @@ pub(super) fn difference(lib: &Library, key: &str, release: &Release) -> Result<
 }
 
 pub async fn release(lib: &Library, key: &str, id: &str) -> Result<Value> {
-    album_summary(&lib.connect()?, key)?;
+    album_summary(&*lib.connect()?, key)?;
     let release = fetch(id).await?;
     difference(lib, key, &release)
 }

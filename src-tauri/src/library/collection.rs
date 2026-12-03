@@ -457,6 +457,9 @@ impl LikePlans {
         )
         .map_err(err)?;
         bump(&tx)?;
+        // TEMP tables outlive the transaction on a pooled connection.
+        tx.execute_batch("DROP TABLE temp.chosen_likes")
+            .map_err(err)?;
         tx.commit().map_err(err)?;
         let summary = plan.summary.clone();
         self.plans.remove(&id);

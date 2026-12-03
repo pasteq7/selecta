@@ -125,6 +125,7 @@ pub struct Library {
     pub directory_stamps: Mutex<std::collections::HashMap<(i64, i64), std::time::SystemTime>>,
     artwork_jobs: std::sync::mpsc::SyncSender<String>,
     artwork_pending: Mutex<std::collections::HashSet<String>>,
+    connections: Arc<crate::sqlite::Pool>,
 }
 impl Library {
     pub fn new(profile: &Path) -> Result<Arc<Self>> {
@@ -150,6 +151,7 @@ impl Library {
             directory_stamps: Mutex::new(std::collections::HashMap::new()),
             artwork_jobs,
             artwork_pending: Mutex::new(std::collections::HashSet::new()),
+            connections: Arc::default(),
         });
         let db = lib.connect()?;
         schema::initialize(&db)?;
@@ -193,7 +195,14 @@ impl Library {
         });
         Ok(lib)
     }
-    pub fn connect(&self) -> Result<Connection> {
+    /// A library database connection, reused from earlier calls when one is idle. Leave no
+    /// per-connection state behind (TEMP tables, ATTACH, pragmas); see [`crate::sqlite::Pool`].
+    pub fn connect(&self) -> Result<crate::sqlite::Pooled> {
+        self.connections.get(|| self.connect_unpooled())
+    }
+    /// A connection of its own, closed when dropped: for work that changes per-connection
+    /// state. Every new connection, pooled or not, is checked for junctions on the way.
+    pub fn connect_unpooled(&self) -> Result<Connection> {
         crate::profile::reject_reparse(&self.db_path)?;
         let db = crate::sqlite::open(&self.db_path)?;
         db.execute_batch("PRAGMA foreign_keys=ON;").map_err(err)?;

@@ -214,7 +214,7 @@ pub fn move_track(lib: &Library, playlist: i64, id: i64, before: Option<i64>) ->
     tx.commit().map_err(err)
 }
 pub fn export(lib: &Library, playlist: i64, path: &Path) -> Result<Value> {
-    exists(&lib.connect()?, playlist)?;
+    exists(&*lib.connect()?, playlist)?;
     collection::export_m3u(
         lib,
         path,

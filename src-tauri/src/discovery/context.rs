@@ -541,7 +541,7 @@ impl Service {
     }
     #[cfg(test)]
     pub(super) fn owned(&self, c: &Candidate) -> Result<bool> {
-        Ok(Owned::load(&self.lib.connect()?)?.contains(c))
+        Ok(Owned::load(&*self.lib.connect()?)?.contains(c))
     }
     pub(super) fn filter(
         &self,

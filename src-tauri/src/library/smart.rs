@@ -245,7 +245,7 @@ fn immediate(db: &mut Connection) -> Result<rusqlite::Transaction<'_>> {
 
 /// Matching tracks for unsaved rules (the editor's live count).
 pub fn preview(lib: &Library, rules: &Rules) -> Result<Value> {
-    let rows = rows(&lib.connect()?, rules, 0)?;
+    let rows = rows(&*lib.connect()?, rules, 0)?;
     let seconds: f64 = rows.iter().map(|(_, d)| d.max(0.)).sum();
     Ok(json!({
         "count": rows.len(),
@@ -270,7 +270,7 @@ pub fn rules(lib: &Library, playlist: i64) -> Result<Value> {
 
 /// Creates a smart playlist and fills it.
 pub fn save(lib: &Library, name: &str, rules: &Rules) -> Result<Value> {
-    select(&lib.connect()?, rules, 0)?;
+    select(&*lib.connect()?, rules, 0)?;
     let json_rules = serde_json::to_string(rules).map_err(err)?;
     let id = crate::sqlite::retry_busy(|| playlists::create(lib, name))?;
     let filled = crate::sqlite::retry_busy(|| {
@@ -294,7 +294,7 @@ pub fn save(lib: &Library, name: &str, rules: &Rules) -> Result<Value> {
 
 /// Replaces a smart playlist's rules and refills it.
 pub fn update(lib: &Library, playlist: i64, rules: &Rules) -> Result<()> {
-    select(&lib.connect()?, rules, 0)?;
+    select(&*lib.connect()?, rules, 0)?;
     let json_rules = serde_json::to_string(rules).map_err(err)?;
     let mut db = lib.connect()?;
     let tx = immediate(&mut db)?;

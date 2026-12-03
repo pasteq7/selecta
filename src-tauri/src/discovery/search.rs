@@ -101,7 +101,7 @@ impl Service {
     ) -> Result<Found> {
         let provider = self.active_provider()?;
         let model = self.config(provider)?.model;
-        let owned = Owned::load(&self.lib.connect()?)?;
+        let owned = Owned::load(&*self.lib.connect()?)?;
         let (mut records, mut flags, mut covers) = (vec![], vec![], vec![]);
         for release in found {
             let id = release.candidate.key();
