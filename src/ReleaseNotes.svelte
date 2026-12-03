@@ -2,8 +2,8 @@
   import { untrack } from 'svelte';
   import { blocks, bundledReleases, compareVersions, type Block, type Release } from './lib/changelog';
 
-  // Release notes: the version on offer (notes from the update server) above a quiet timeline of every
-  // release this build knows, from its bundled CHANGELOG. Each entry opens in place.
+  // Release notes: one quiet line that opens into the version on offer (notes from the update server) above
+  // every release this build knows, from its bundled CHANGELOG. Each entry opens in place.
   let {
     current,
     incoming = null,
@@ -16,7 +16,9 @@
     updatedFrom?: string | null;
   } = $props();
 
-  const PAGE = 4;
+  const PAGE = 3;
+
+  let expanded = $state(false);
 
   const offered = $derived.by<Release | null>(() => {
     if (!incoming || bundledReleases.some((r) => r.version === incoming.version)) return null;
@@ -76,185 +78,95 @@
 {/snippet}
 
 <section class="release-notes" aria-label="Release notes">
-  <header>
-    <h3>Release notes</h3>
-    {#if updatedFrom}<span class="since">New since {updatedFrom}</span>{/if}
-  </header>
-  <ol>
-    {#each visible as release (release.version)}
-      {@const open = opened.has(release.version)}
-      {@const upcoming = release === offered}
-      <li class:open class:upcoming>
-        <button
-          class="head"
-          aria-expanded={open}
-          aria-controls={`notes-${release.version}`}
-          onclick={() => toggle(release.version)}
-        >
-          <span class="mark" aria-hidden="true"></span>
-          <span class="version">{release.version}</span>
-          {#if upcoming}<span class="tag accent">Available</span>
-          {:else if release.version === current}<span class="tag">Installed</span>{/if}
-          {#if isNew(release.version)}<span class="tag accent">New</span>{/if}
-          <span class="meta">
-            {when(release.date)}{#if release.changes}<span class="count">
-                {release.changes}
-                {release.changes === 1 ? 'change' : 'changes'}
-              </span>{/if}
-          </span>
-          <svg class="chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6" /></svg>
-        </button>
-        {#if open}<div class="body" id={`notes-${release.version}`}>{@render body(release.blocks)}</div>{/if}
-      </li>
-    {/each}
-  </ol>
-  {#if releases.length > visible.length}<button class="more" onclick={() => (showAll = true)}>
-      Show {releases.length - visible.length} older {releases.length - visible.length === 1 ? 'release' : 'releases'}
-    </button>{:else if showAll && releases.length > PAGE}<button class="more" onclick={() => (showAll = false)}>
-      Show fewer
-    </button>{/if}
+  <button class="toggle" aria-expanded={expanded} aria-controls="release-list" onclick={() => (expanded = !expanded)}>
+    <span>Release notes</span>
+    {#if offered}<span class="hint accent">{offered.version} available</span>
+    {:else if updatedFrom}<span class="hint accent">New since {updatedFrom}</span>{/if}
+    <svg class="chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6" /></svg>
+  </button>
+  {#if expanded}<div class="list" id="release-list">
+      <ol>
+        {#each visible as release (release.version)}
+          {@const open = opened.has(release.version)}
+          {@const upcoming = release === offered}
+          <li class:open>
+            <button
+              class="head"
+              aria-expanded={open}
+              aria-controls={`notes-${release.version}`}
+              onclick={() => toggle(release.version)}
+            >
+              <span class="version">{release.version}</span>
+              {#if upcoming}<span class="tag accent">available</span>
+              {:else if release.version === current}<span class="tag">installed</span>{/if}
+              {#if isNew(release.version)}<span class="tag accent">new</span>{/if}
+              <span class="date">{when(release.date)}</span>
+            </button>
+            {#if open}<div class="body" id={`notes-${release.version}`}>{@render body(release.blocks)}</div>{/if}
+          </li>
+        {/each}
+      </ol>
+      {#if releases.length > visible.length}<button class="more" onclick={() => (showAll = true)}>
+          {releases.length - visible.length} older
+        </button>{:else if showAll && releases.length > PAGE}<button class="more" onclick={() => (showAll = false)}>
+          Fewer
+        </button>{/if}
+    </div>{/if}
 </section>
 
 <style>
   .release-notes {
-    padding: 22px 0 8px;
-    border-top: 1px solid var(--line);
-  }
-  header {
-    display: flex;
-    align-items: baseline;
-    justify-content: space-between;
-    gap: 12px;
-    margin: 0 0 10px;
-  }
-  h3 {
     font-size: 12px;
-    font-weight: 600;
-    letter-spacing: 0.06em;
-    text-transform: uppercase;
-    color: var(--muted);
-    margin: 0;
   }
-  .since {
-    font-size: 11px;
-    color: var(--accent);
-  }
-  ol {
-    list-style: none;
-    margin: 0;
-    padding: 0;
-  }
-  li {
-    position: relative;
-  }
-  /* The thread joining the releases, behind their marks. */
-  li::before {
-    content: '';
-    position: absolute;
-    left: 15px;
-    top: 0;
-    bottom: 0;
-    width: 1px;
-    background: var(--line);
-  }
-  li:first-child::before {
-    top: 20px;
-  }
-  li:last-child::before {
-    bottom: calc(100% - 20px);
-  }
-  li:only-child::before {
-    display: none;
-  }
-  .head {
-    position: relative;
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    width: 100%;
-    padding: 10px 8px 10px 10px;
+  button {
     border: 0;
-    border-radius: 8px;
     background: none;
-    color: var(--ink);
+    color: inherit;
     font: inherit;
-    text-align: left;
     cursor: pointer;
-    transition: background 0.2s;
   }
-  .head:hover {
-    background: color-mix(in srgb, var(--panel) 70%, transparent);
-  }
-  .head:focus-visible {
+  button:focus-visible {
     outline: 2px solid var(--accent);
-    outline-offset: -2px;
+    outline-offset: 2px;
+    border-radius: 4px;
   }
-  .mark {
-    box-sizing: border-box;
-    flex: none;
-    width: 11px;
-    height: 11px;
-    border-radius: 50%;
-    border: 2px solid var(--line);
-    background: var(--canvas);
-    transition:
-      border-color 0.3s,
-      background 0.3s;
-  }
-  .open .mark {
-    border-color: var(--accent);
-  }
-  .upcoming .mark {
-    border-color: var(--accent);
-    background: var(--accent);
-  }
-  .version {
-    font-size: 13px;
-    font-weight: 500;
-    font-variant-numeric: tabular-nums;
-  }
-  .tag {
-    padding: 1px 7px;
-    border: 1px solid var(--line);
-    border-radius: 999px;
-    font-size: 10px;
-    letter-spacing: 0.03em;
+  .toggle {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 4px 0;
     color: var(--muted);
+    transition: color 0.2s;
   }
-  .tag.accent {
-    border-color: color-mix(in srgb, var(--accent) 50%, transparent);
-    color: var(--accent);
+  .toggle:hover {
+    color: var(--ink);
   }
-  .meta {
-    display: flex;
-    gap: 10px;
-    margin-left: auto;
+  .hint {
     font-size: 11px;
-    color: var(--muted);
-    white-space: nowrap;
   }
-  .count::before {
-    content: '·';
-    margin-right: 10px;
+  .accent {
+    color: var(--accent);
   }
   .chevron {
     flex: none;
-    width: 14px;
-    height: 14px;
+    width: 12px;
+    height: 12px;
     fill: none;
-    stroke: var(--muted);
+    stroke: currentColor;
     stroke-width: 2;
     stroke-linecap: round;
     stroke-linejoin: round;
     transition: transform 0.25s cubic-bezier(0.22, 1, 0.36, 1);
   }
-  .open .chevron {
+  .toggle[aria-expanded='true'] .chevron {
     transform: rotate(90deg);
   }
-  .body {
-    padding: 2px 12px 14px 31px;
+  .list {
+    margin-top: 4px;
+    padding-left: 10px;
+    border-left: 1px solid var(--line);
     max-width: 620px;
-    animation: reveal 0.3s cubic-bezier(0.22, 1, 0.36, 1);
+    animation: reveal 0.25s cubic-bezier(0.22, 1, 0.36, 1);
   }
   @keyframes reveal {
     from {
@@ -262,11 +174,50 @@
       transform: translateY(-3px);
     }
   }
+  ol {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+  }
+  .head {
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+    width: 100%;
+    padding: 3px 0;
+    text-align: left;
+    color: var(--muted);
+    transition: color 0.2s;
+  }
+  .head:hover,
+  .open .head {
+    color: var(--ink);
+  }
+  .version {
+    font-weight: 500;
+    font-variant-numeric: tabular-nums;
+  }
+  .tag {
+    font-size: 11px;
+    color: var(--muted);
+  }
+  .tag.accent {
+    color: var(--accent);
+  }
+  .date {
+    margin-left: auto;
+    font-size: 11px;
+    color: var(--muted);
+    white-space: nowrap;
+  }
+  .body {
+    padding: 2px 0 8px;
+  }
   .body p,
   .body h4 {
     font-size: 12px;
-    line-height: 1.65;
-    margin: 0 0 5px;
+    line-height: 1.55;
+    margin: 0 0 3px;
     overflow-wrap: anywhere;
   }
   .body p {
@@ -274,25 +225,19 @@
   }
   .body p.item {
     position: relative;
-    padding-left: 14px;
+    padding-left: 12px;
     color: var(--ink);
   }
   .body p.item::before {
-    content: '';
+    content: '–';
     position: absolute;
-    left: 1px;
-    top: 0.72em;
-    width: 4px;
-    height: 4px;
-    border-radius: 50%;
-    background: color-mix(in srgb, var(--accent) 70%, var(--muted));
+    left: 0;
+    color: var(--muted);
   }
   .body h4 {
-    margin-top: 12px;
-    font-weight: 600;
+    margin-top: 8px;
+    font-weight: 500;
     font-size: 11px;
-    letter-spacing: 0.04em;
-    text-transform: uppercase;
     color: var(--muted);
   }
   .body strong {
@@ -309,30 +254,19 @@
     font-style: italic;
   }
   .more {
-    margin: 6px 0 0 31px;
-    padding: 4px 0;
-    border: 0;
-    background: none;
-    color: var(--accent);
-    font: inherit;
-    font-size: 12px;
-    cursor: pointer;
+    padding: 3px 0;
+    font-size: 11px;
+    color: var(--muted);
   }
   .more:hover {
-    text-decoration: underline;
-    text-underline-offset: 3px;
-  }
-  .more:focus-visible {
-    outline: 2px solid var(--accent);
-    outline-offset: 2px;
-    border-radius: 4px;
+    color: var(--ink);
   }
   @media (prefers-reduced-motion: reduce) {
-    .body {
+    .list {
       animation: none;
     }
     .chevron,
-    .mark,
+    .toggle,
     .head {
       transition: none;
     }

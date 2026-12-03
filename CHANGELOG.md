@@ -12,6 +12,7 @@ Test commands, verification notes and the reasoning behind a change belong in th
 - Opening an album flies its cover from the grid into the album panel, and a soft glow from the cover lights the panel.
 - Track details is redesigned and always fits the window, with Save kept in reach at any text size.
 - The library no longer shows the "1–6 of 6" count below the list.
+- Release notes in Settings > Updates fold into one quiet line at the bottom of the page, opening into a compact list.
 
 ## [0.1.6] - 2026-12-03
 

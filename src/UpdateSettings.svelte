@@ -147,7 +147,7 @@
         <p class="title" role="status">{title}</p>
         <p class="sub" class:bad={status.phase === 'failed' && !status.unavailable}>{subtitle}</p>
         {#if status.updatedFrom && !journey && status.phase !== 'available'}<p class="welcome">
-            Updated from {status.updatedFrom}. Here’s what changed.
+            Updated from {status.updatedFrom}.
           </p>{/if}
       </div>
       {#if !status.unavailable}<div class="buttons">
@@ -183,8 +183,6 @@
         extract the new zip into this folder and replace the files. Your profile folder is kept.
       </p>{/if}
     {#if error}<p class="bad alert" role="alert">{error}</p>{/if}
-
-    <ReleaseNotes current={status.current} {incoming} updatedFrom={status.updatedFrom} />
 
     <div class="group">
       <label class="row">
@@ -223,6 +221,8 @@
         back.
       </p>
     </div>
+
+    <ReleaseNotes current={status.current} {incoming} updatedFrom={status.updatedFrom} />
   {:else if error}<p class="bad" role="alert">{error}</p>{/if}
 </section>
 
@@ -323,7 +323,7 @@
     margin: 12px 0 0 60px;
   }
   .update-settings > :global(.release-notes) {
-    margin-top: 26px;
+    margin-top: 14px;
   }
   .group {
     margin-top: 14px;
