@@ -7,6 +7,8 @@ Test commands, verification notes and the reasoning behind a change belong in th
 
 ## [Unreleased]
 
+## [0.1.7] - 2026-12-03
+
 - Theater's spectrum sits lower and is larger.
 - The player bar's seek bar can show the playing track's waveform (Settings > Appearance, or right-click the player bar).
 - Opening an album flies its cover from the grid into the album panel, and a soft glow from the cover lights the panel.
@@ -97,7 +99,8 @@ First public release.
 - New Cuecut app icon; the title bar and taskbar icons follow the theme.
 - Bundled fonts, app-wide tooltips and consistent switches.
 
-[Unreleased]: https://github.com/pasteq7/selecta/compare/v0.1.6...HEAD
+[Unreleased]: https://github.com/pasteq7/selecta/compare/v0.1.7...HEAD
+[0.1.7]: https://github.com/pasteq7/selecta/compare/v0.1.6...v0.1.7
 [0.1.6]: https://github.com/pasteq7/selecta/compare/v0.1.5...v0.1.6
 [0.1.5]: https://github.com/pasteq7/selecta/compare/v0.1.4...v0.1.5
 [0.1.4]: https://github.com/pasteq7/selecta/compare/v0.1.3...v0.1.4
