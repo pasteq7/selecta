@@ -1,7 +1,8 @@
 //! Windows media controls (SMTC): the volume/media flyout, the lock screen, keyboard media keys
 //! and headset buttons. Button presses go to the hotkeys worker, which runs the same playback
 //! actions as the taskbar buttons; that worker also pushes play state and the current track here.
-//! Only metadata and a cached cover thumbnail are shared; never file paths.
+//! Only metadata, the track's position and length, and a cached cover thumbnail are shared;
+//! never file paths. Seeking from the flyout's timeline goes to the same worker.
 use crate::{hotkeys, library::artwork};
 use std::{
     path::Path,
@@ -9,14 +10,16 @@ use std::{
         atomic::{AtomicBool, Ordering},
         Arc, Mutex,
     },
+    time::Instant,
 };
 use windows::{
     core::{factory, HSTRING},
-    Foundation::TypedEventHandler,
+    Foundation::{TimeSpan, TypedEventHandler},
     Media::{
-        MediaPlaybackStatus, MediaPlaybackType, SystemMediaTransportControls,
-        SystemMediaTransportControlsButton as Button,
+        MediaPlaybackStatus, MediaPlaybackType, PlaybackPositionChangeRequestedEventArgs as Moved,
+        SystemMediaTransportControls, SystemMediaTransportControlsButton as Button,
         SystemMediaTransportControlsButtonPressedEventArgs as Pressed,
+        SystemMediaTransportControlsTimelineProperties as Timeline,
     },
     Storage::Streams::{DataWriter, InMemoryRandomAccessStream, RandomAccessStreamReference},
     Win32::{
@@ -39,7 +42,21 @@ struct State {
     controls: SystemMediaTransportControls,
     status: Option<MediaPlaybackStatus>,
     media: Option<Option<Media>>,
+    timeline: Option<Pushed>,
 }
+
+/// The timeline last sent to Windows, which moves it along on its own while playing.
+#[derive(Clone, Copy, Debug)]
+struct Pushed {
+    position: f64,
+    duration: f64,
+    playing: bool,
+    at: Instant,
+}
+
+/// Re-send the timeline only when it drifts this far from where Windows thinks it is
+/// (a seek, a stall), or on a new track or play state; Windows asks for sparse updates.
+const DRIFT_SECS: f64 = 1.5;
 static STATE: Mutex<Option<State>> = Mutex::new(None);
 static PLAYING: AtomicBool = AtomicBool::new(false);
 
@@ -57,6 +74,7 @@ pub fn install(window: &tauri::WebviewWindow, service: Arc<hotkeys::Service>) {
                 controls,
                 status: None,
                 media: None,
+                timeline: None,
             });
         }
     }
@@ -73,6 +91,7 @@ fn controls(
     controls.SetIsNextEnabled(true)?;
     controls.SetIsPreviousEnabled(true)?;
     controls.SetIsStopEnabled(true)?;
+    let seeker = service.clone();
     controls.ButtonPressed(
         &TypedEventHandler::<SystemMediaTransportControls, Pressed>::new(move |_, args| {
             if let Some(action) = action(args.ok()?.Button()?, PLAYING.load(Ordering::Relaxed)) {
@@ -81,7 +100,41 @@ fn controls(
             Ok(())
         }),
     )?;
+    controls.PlaybackPositionChangeRequested(&TypedEventHandler::<
+        SystemMediaTransportControls,
+        Moved,
+    >::new(move |_, args| {
+        let seconds = seconds(args.ok()?.RequestedPlaybackPosition()?);
+        if seconds.is_finite() && seconds >= 0. {
+            seeker.seek(seconds);
+        }
+        Ok(())
+    }))?;
     Ok(controls)
+}
+
+fn seconds(span: TimeSpan) -> f64 {
+    span.Duration as f64 / 1e7
+}
+fn span(seconds: f64) -> TimeSpan {
+    TimeSpan {
+        Duration: (seconds.max(0.) * 1e7).round() as i64,
+    }
+}
+
+/// Whether the timeline must be sent again: a new track length or play state, or the real
+/// position drifting from what Windows extrapolates from the last push.
+fn due(last: Option<&Pushed>, position: f64, duration: f64, playing: bool, now: Instant) -> bool {
+    let Some(last) = last else { return true };
+    if last.duration != duration || last.playing != playing {
+        return true;
+    }
+    let expected = if playing {
+        last.position + now.duration_since(last.at).as_secs_f64()
+    } else {
+        last.position
+    };
+    (position - expected.min(duration)).abs() > DRIFT_SECS
 }
 
 /// Hotkeys action index for a button (0 = Play/Pause toggle, 1 = Next, 2 = Previous,
@@ -97,8 +150,9 @@ fn action(button: Button, playing: bool) -> Option<usize> {
     }
 }
 
-/// Pushes play state and the current item; unchanged values are skipped. Any thread.
-pub fn update(playing: bool, media: Option<Media>, art_dir: &Path) {
+/// Pushes play state, the current item and its timeline (position, length in seconds);
+/// unchanged values are skipped. Any thread.
+pub fn update(playing: bool, media: Option<Media>, timeline: Option<(f64, f64)>, art_dir: &Path) {
     PLAYING.store(playing, Ordering::Relaxed);
     let Ok(mut guard) = STATE.lock() else { return };
     let Some(state) = guard.as_mut() else { return };
@@ -116,6 +170,32 @@ pub fn update(playing: bool, media: Option<Media>, art_dir: &Path) {
         state.status = Some(status);
         let _ = state.controls.SetPlaybackStatus(status);
     }
+    let (position, duration) = timeline.unwrap_or((0., 0.));
+    let now = Instant::now();
+    if due(state.timeline.as_ref(), position, duration, playing, now) {
+        state.timeline = Some(Pushed {
+            position,
+            duration,
+            playing,
+            at: now,
+        });
+        let _ = push_timeline(&state.controls, position, duration);
+    }
+}
+
+/// An all-zero timeline hides the seek bar (previews, unknown lengths).
+fn push_timeline(
+    controls: &SystemMediaTransportControls,
+    position: f64,
+    duration: f64,
+) -> windows::core::Result<()> {
+    let t = Timeline::new()?;
+    t.SetStartTime(span(0.))?;
+    t.SetEndTime(span(duration))?;
+    t.SetMinSeekTime(span(0.))?;
+    t.SetMaxSeekTime(span(duration))?;
+    t.SetPosition(span(position.min(duration)))?;
+    controls.UpdateTimelineProperties(&t)
 }
 
 fn show(
@@ -161,6 +241,7 @@ fn thumbnail(bytes: &[u8]) -> windows::core::Result<RandomAccessStreamReference>
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::time::Duration;
     #[test]
     fn media_buttons_map_to_playback_actions() {
         assert_eq!(action(Button::Play, false), Some(0));
@@ -171,5 +252,31 @@ mod tests {
         assert_eq!(action(Button::Previous, false), Some(2));
         assert_eq!(action(Button::Stop, true), Some(3));
         assert_eq!(action(Button::FastForward, true), None);
+    }
+    #[test]
+    fn timeline_is_resent_only_on_change_or_drift() {
+        let at = Instant::now();
+        let last = Pushed {
+            position: 10.,
+            duration: 200.,
+            playing: true,
+            at,
+        };
+        let later = at + Duration::from_secs(4);
+        assert!(due(None, 0., 0., false, at));
+        // Playing on as Windows expects: nothing to send.
+        assert!(!due(Some(&last), 14.2, 200., true, later));
+        // A seek, a pause, a new track.
+        assert!(due(Some(&last), 90., 200., true, later));
+        assert!(due(Some(&last), 14., 200., false, later));
+        assert!(due(Some(&last), 0., 180., true, later));
+        // Paused: Windows holds the position still.
+        let paused = Pushed {
+            playing: false,
+            ..last
+        };
+        assert!(!due(Some(&paused), 10., 200., false, later));
+        assert_eq!(span(1.5).Duration, 15_000_000);
+        assert_eq!(seconds(span(42.25)), 42.25);
     }
 }

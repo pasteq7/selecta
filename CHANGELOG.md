@@ -7,6 +7,8 @@ Test commands, verification notes and the reasoning behind a change belong in th
 
 ## [Unreleased]
 
+- The Windows media flyout shows the track's progress and lets you seek.
+
 ## [0.1.5] - 2026-12-03
 
 - Restarting after an update no longer sits on a blank screen: the library backup is made while the update downloads.

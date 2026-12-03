@@ -578,6 +578,15 @@ impl Session {
             art_key: t.art_key.clone(),
         })
     }
+    /// Position and length of the current library track in seconds, from the last pump tick
+    /// (no engine round trip). None during a preview or when the length is unknown.
+    pub fn timeline(&self) -> Option<(f64, f64)> {
+        if self.preview.is_some() {
+            return None;
+        }
+        let duration = self.current.as_ref()?.duration;
+        (duration > 0.).then(|| (self.settings.position.clamp(0., duration), duration))
+    }
     pub fn snapshot(&mut self) -> Result<Snapshot> {
         let mut p = if let Some(e) = self.engine.as_mut() {
             e.snapshot()?

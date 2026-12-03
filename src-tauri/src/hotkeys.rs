@@ -162,6 +162,8 @@ enum Request {
     Save(Box<Config>, Reply),
     /// A taskbar thumbnail button: run the action with this index.
     Action(usize),
+    /// Windows media controls asked to jump to this many seconds into the track.
+    Seek(f64),
     Stop,
 }
 pub struct Service {
@@ -292,8 +294,8 @@ impl Service {
                     ));
                 }
             }
-            let perform = |action: usize, source: &str| {
-                if action == 8 || action == 9 {
+            let perform = |action: usize, seek: Option<f64>, source: &str| {
+                if seek.is_none() && (action == 8 || action == 9) {
                     let event = if action == 8 {
                         TOGGLE_THEATER_EVENT
                     } else {
@@ -323,6 +325,15 @@ impl Service {
                     let mut s = session
                         .lock()
                         .map_err(|_| "Player unavailable".to_string())?;
+                    if let Some(seconds) = seek {
+                        // A restored, never-started session has no engine to seek yet.
+                        if !s.snapshot()?.player.running {
+                            return Ok(());
+                        }
+                        return s
+                            .transport(&lib, session::Action::Seek { seconds })
+                            .map(|_| ());
+                    }
                     let snapshot = s.snapshot()?;
                     if action == 7 {
                         let track = snapshot
@@ -379,7 +390,8 @@ impl Service {
                         });
                         let _ = reply.send(result);
                     }
-                    Ok(Request::Action(action)) => perform(action, "Media control"),
+                    Ok(Request::Action(action)) => perform(action, None, "Media control"),
+                    Ok(Request::Seek(seconds)) => perform(0, Some(seconds), "Media control"),
                     Ok(Request::Stop) | Err(mpsc::RecvTimeoutError::Disconnected) => break,
                     Err(mpsc::RecvTimeoutError::Timeout) => {}
                 }
@@ -390,13 +402,13 @@ impl Service {
                     let state = session
                         .try_lock()
                         .ok()
-                        .map(|mut s| (s.playing(), s.media()));
-                    if let Some((now, media)) = state {
+                        .map(|mut s| (s.playing(), s.media(), s.timeline()));
+                    if let Some((now, media, timeline)) = state {
                         if now != playing {
                             playing = now;
                             crate::thumbbar::set_playing(now);
                         }
-                        crate::smtc::update(now, media, &lib.art_dir);
+                        crate::smtc::update(now, media, timeline, &lib.art_dir);
                     }
                 }
                 for _ in 0..32 {
@@ -433,7 +445,7 @@ impl Service {
                     else {
                         continue;
                     };
-                    perform(action, "Global shortcut");
+                    perform(action, None, "Global shortcut");
                 }
             }
         });
@@ -446,6 +458,10 @@ impl Service {
     /// Runs a playback action without waiting; dropped if the worker is busy.
     pub fn trigger(&self, action: usize) {
         let _ = self.tx.try_send(Request::Action(action));
+    }
+    /// Jumps to a position in the current track without waiting; dropped if the worker is busy.
+    pub fn seek(&self, seconds: f64) {
+        let _ = self.tx.try_send(Request::Seek(seconds));
     }
     pub(crate) fn request(&self, config: Option<Config>) -> Result<Status, String> {
         let (tx, rx) = mpsc::sync_channel(1);
