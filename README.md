@@ -57,7 +57,7 @@ Full list: [FEATURES](docs/product/FEATURES.md).
 
 <table>
 <tr>
-<td width="33%" align="center"><img src="docs/images/album.png" alt="An open album with its track list, tinted by the cover art"><br><sub><b>Albums</b>, tinted by their cover</sub></td>
+<td width="33%" align="center"><img src="docs/images/album.jpg" alt="An open album with its track list, tinted by the cover art"><br><sub><b>Albums</b>, tinted by their cover</sub></td>
 <td width="33%" align="center"><img src="docs/images/theater.jpg" alt="Theater view: full-window cover art and visuals"><br><sub><b>Theater</b>, full-screen visuals</sub></td>
 <td width="33%" align="center"><img src="docs/images/stats.png" alt="Listening stats: listening time, plays per day, listening heatmap and top artists"><br><sub><b>Stats</b>, history and heatmap</sub></td>
 </tr>
