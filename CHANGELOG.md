@@ -10,6 +10,7 @@ Test commands, verification notes and the reasoning behind a change belong in th
 - The Windows media flyout shows the track's progress and lets you seek.
 - ListenBrainz shows what you're playing now, not only finished listens.
 - EAC rip logs in other languages now show their AccurateRip verdict.
+- Lyrics: time-synced lyrics stored in MP3 tags are read, and CUE-sheet tracks pick up a `.lrc` named after the track.
 
 ## [0.1.5] - 2026-12-03
 
