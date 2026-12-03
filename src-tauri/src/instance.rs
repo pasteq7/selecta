@@ -45,6 +45,23 @@ pub fn listen(profile: &Path, show: impl Fn() + Send + 'static) {
         .ok();
 }
 
+/// Waits up to `timeout` for process `pid` to exit; returns at once when it is already gone.
+pub fn wait_for_exit(pid: u32, timeout: std::time::Duration) {
+    use windows_sys::Win32::System::Threading::{OpenProcess, PROCESS_SYNCHRONIZE};
+    // SAFETY: plain Win32 calls; the handle is closed below.
+    unsafe {
+        let process = OpenProcess(PROCESS_SYNCHRONIZE, 0, pid);
+        if process.is_null() {
+            return;
+        }
+        WaitForSingleObject(
+            process,
+            u32::try_from(timeout.as_millis()).unwrap_or(INFINITE - 1),
+        );
+        CloseHandle(process);
+    }
+}
+
 /// Asks a running instance on `profile` to show itself. False when none answers.
 pub fn show_running(profile: &Path) -> bool {
     let Some(name) = name(profile) else {
@@ -74,6 +91,32 @@ pub fn show_running(profile: &Path) -> bool {
 mod tests {
     use super::*;
     use std::sync::mpsc;
+
+    #[test]
+    fn wait_for_exit_returns_when_the_process_ends_or_the_timeout_passes() {
+        use std::time::{Duration, Instant};
+        let mut quick = std::process::Command::new("cmd")
+            .args(["/c", "ping", "-n", "2", "127.0.0.1"])
+            .stdout(std::process::Stdio::null())
+            .spawn()
+            .unwrap();
+        let start = Instant::now();
+        wait_for_exit(quick.id(), Duration::from_secs(30));
+        assert!(quick.try_wait().unwrap().is_some());
+        assert!(start.elapsed() < Duration::from_secs(20));
+        let mut slow = std::process::Command::new("cmd")
+            .args(["/c", "ping", "-n", "30", "127.0.0.1"])
+            .stdout(std::process::Stdio::null())
+            .spawn()
+            .unwrap();
+        let start = Instant::now();
+        wait_for_exit(slow.id(), Duration::from_millis(300));
+        assert!(start.elapsed() < Duration::from_secs(5));
+        let _ = slow.kill();
+        let _ = slow.wait();
+        // A process that no longer exists returns at once.
+        wait_for_exit(u32::MAX - 3, Duration::from_secs(30));
+    }
 
     #[test]
     fn instance_second_launch_signals_the_first() {

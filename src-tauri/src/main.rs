@@ -254,9 +254,17 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     };
     let portable_copy = matches!(layout, updates::Layout::Portable { .. });
     let mut opened = profile::Profile::open(root.clone());
-    if std::env::var_os(updates::AFTER_UPDATE).is_some() {
-        // Started by a portable update: the old copy may still be releasing the profile.
+    if let Some(old) = std::env::var_os(updates::AFTER_UPDATE) {
+        // Started by a portable update: the old copy may still be shutting down. Wait for it to
+        // exit, so this copy never mistakes it for a running instance and quits.
         std::env::remove_var(updates::AFTER_UPDATE);
+        let pid = old.to_str().and_then(|pid| pid.parse().ok());
+        if let (Some(pid), Err(error)) = (pid, &opened) {
+            if error == profile::IN_USE {
+                instance::wait_for_exit(pid, std::time::Duration::from_secs(60));
+                opened = profile::Profile::open(root.clone());
+            }
+        }
         for _ in 0..50 {
             if !matches!(&opened, Err(error) if error == profile::IN_USE) {
                 break;
@@ -274,7 +282,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     if portable_copy {
         portable::cleanup(exe_dir);
     }
-    profile::backup_on_upgrade(&profile.root, env!("CARGO_PKG_VERSION"))?;
+    let updated_from = profile::backup_on_upgrade(&profile.root, env!("CARGO_PKG_VERSION"))?;
     let context = tauri::generate_context!();
     let updater_config = context.config().plugins.0.get("updater");
     let update_check = updates::availability(layout, updater_config);
@@ -283,6 +291,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         exe_dir,
         update_check,
         updates::releases_page(updater_config),
+        updated_from,
     );
     let profile_root = profile.root.clone();
     let webview = profile.root.join("webview");

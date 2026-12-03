@@ -10,7 +10,8 @@ export type UpdateStatus = {
   /** install: run the installer; portable: swap in the new files; notify: read-only portable folder, link to the releases page. */
   mode: 'install' | 'portable' | 'notify' | null;
   canOpenReleases: boolean;
-  phase: 'idle' | 'checking' | 'upToDate' | 'available' | 'downloading' | 'ready' | 'failed';
+  /** preparing: verified; unpacking (portable) and backing up the databases. */
+  phase: 'idle' | 'checking' | 'upToDate' | 'available' | 'downloading' | 'preparing' | 'ready' | 'failed';
   version: string | null;
   /** Plain-text release notes; never rendered as HTML. */
   notes: string | null;
@@ -23,6 +24,8 @@ export type UpdateStatus = {
   autoCheck: boolean;
   autoDownload: boolean;
   skipped: boolean;
+  /** The version that last opened this profile, on the first start after an update. */
+  updatedFrom: string | null;
 };
 
 export const UPDATE_EVENT = 'update-status';
@@ -43,6 +46,11 @@ export function onUpdateStatus(handler: (status: UpdateStatus) => void): () => v
 /** App-wide: one toast per version when an update is ready, or available to a read-only portable copy. */
 export function announceUpdates(): () => void {
   let announced = '';
+  void updateStatus()
+    .then((s) => {
+      if (s.updatedFrom) showToast(`Updated to Selecta ${s.current}. See what’s new in Settings › Updates.`, 'success');
+    })
+    .catch(() => undefined);
   return onUpdateStatus((s) => {
     if (!s.version || s.version === announced) return;
     if (s.mode !== 'notify' && s.phase === 'ready') {

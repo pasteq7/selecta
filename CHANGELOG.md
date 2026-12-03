@@ -7,6 +7,9 @@ Test commands, verification notes and the reasoning behind a change belong in th
 
 ## [Unreleased]
 
+- Restarting after an update no longer sits on a blank screen: the library backup is made while the update downloads.
+- Settings › Updates shows each step of an update and lets you read the notes of every release.
+
 ## [0.1.4] - 2026-12-03
 
 - Settings switches change at once instead of dimming the whole panel while a save is in flight, and revert if the save fails.

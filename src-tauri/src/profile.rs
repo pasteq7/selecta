@@ -50,44 +50,78 @@ const VERSION_FILE: &str = "app-version.txt";
 const DATABASES: [&str; 2] = ["library.sqlite3", "preferences.sqlite3"];
 const KEEP_BACKUPS: usize = 2;
 
-/// Before another app version first uses this profile, copies its databases to
+/// Written last into a finished backup folder; holds the version the copy was taken from.
+const COMPLETE: &str = "complete.txt";
+
+/// Before another app version first uses this profile, makes sure its databases are copied to
 /// `backups/before-<version>/` (newest two kept). Migrations only go forward, so this is the way
-/// back after an update. A new profile, with no databases yet, only records the version.
-pub fn backup_on_upgrade(root: &Path, version: &str) -> Result<(), String> {
+/// back after an update. The copy is usually made ahead, by `backup_before` while the update
+/// downloads, so a restart doesn't wait on it; a missing or unfinished one is made here. A new
+/// profile, with no databases yet, only records the version. Returns the version this profile
+/// was last opened by, when that differs.
+pub fn backup_on_upgrade(root: &Path, version: &str) -> Result<Option<String>, String> {
     let marker = root.join(VERSION_FILE);
-    let backups = root.join("backups");
     reject_reparse(&marker)?;
-    reject_reparse(&backups)?;
     let previous = match fs::read_to_string(&marker) {
-        Ok(text) => text,
+        Ok(text) => text.trim().to_owned(),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
         Err(e) => return Err(e.to_string()),
     };
-    if previous.trim() == version {
-        return Ok(());
+    if previous == version {
+        return Ok(None);
     }
+    let target = root.join("backups").join(format!("before-{version}"));
+    let ready = reject_reparse(&target).is_ok()
+        && fs::read_to_string(target.join(COMPLETE)).is_ok_and(|from| from.trim() == previous);
+    if !ready {
+        copy_databases(root, version, &previous)?;
+    }
+    fs::write(&marker, version).map_err(|e| e.to_string())?;
+    Ok((!previous.is_empty()).then_some(previous))
+}
+
+/// Backs up the databases for an update to `next` while `current` still runs, so the first
+/// start of `next` can skip it. Changes made after this are only in the live databases.
+pub fn backup_before(root: &Path, next: &str, current: &str) -> Result<(), String> {
+    let safe = !next.is_empty()
+        && next.len() <= 64
+        && next
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || ".+-".contains(c));
+    if !safe || next == current {
+        return Err(format!("Unexpected update version {next:?}"));
+    }
+    copy_databases(root, next, current)
+}
+
+fn copy_databases(root: &Path, version: &str, from: &str) -> Result<(), String> {
+    let backups = root.join("backups");
+    reject_reparse(&backups)?;
     let sources: Vec<_> = DATABASES
         .iter()
         .map(|name| (name, root.join(name)))
         .filter(|(_, path)| path.is_file())
         .collect();
-    if !sources.is_empty() {
-        let target = backups.join(format!("before-{version}"));
-        // A folder left by an earlier failed attempt is replaced, never mixed.
-        if target.exists() {
-            fs::remove_dir_all(&target).map_err(|e| e.to_string())?;
-        }
-        fs::create_dir_all(&target).map_err(|e| e.to_string())?;
-        for (name, source) in sources {
-            let copy = target.join(name);
-            let copy = copy.to_str().ok_or("Backup path is not valid Unicode")?;
-            rusqlite::Connection::open(&source)
-                .and_then(|db| db.execute("VACUUM INTO ?1", [copy]))
-                .map_err(|e| format!("Could not back up {name} before the update: {e}"))?;
-        }
-        prune_backups(&backups)?;
+    if sources.is_empty() {
+        return Ok(());
     }
-    fs::write(&marker, version).map_err(|e| e.to_string())
+    let target = backups.join(format!("before-{version}"));
+    reject_reparse(&target)?;
+    // A folder left by an earlier attempt is replaced, never mixed.
+    if target.exists() {
+        fs::remove_dir_all(&target).map_err(|e| e.to_string())?;
+    }
+    fs::create_dir_all(&target).map_err(|e| e.to_string())?;
+    for (name, source) in sources {
+        let copy = target.join(name);
+        let copy = copy.to_str().ok_or("Backup path is not valid Unicode")?;
+        // A consistent snapshot even while Selecta is writing (WAL readers don't block).
+        rusqlite::Connection::open(&source)
+            .and_then(|db| db.execute("VACUUM INTO ?1", [copy]))
+            .map_err(|e| format!("Could not back up {name} before the update: {e}"))?;
+    }
+    fs::write(target.join(COMPLETE), from).map_err(|e| e.to_string())?;
+    prune_backups(&backups)
 }
 
 fn prune_backups(backups: &Path) -> Result<(), String> {
@@ -261,5 +295,38 @@ mod tests {
         assert!(!root
             .join("backups/before-0.4.0/preferences.sqlite3")
             .exists());
+    }
+    #[test]
+    fn backup_made_ahead_is_kept_and_reports_the_previous_version() {
+        let root = fresh("upgrade-ahead");
+        fs::create_dir_all(&root).unwrap();
+        assert_eq!(backup_on_upgrade(&root, "0.1.0").unwrap(), None);
+        let db = rusqlite::Connection::open(root.join("library.sqlite3")).unwrap();
+        db.execute_batch("CREATE TABLE t(v); INSERT INTO t VALUES ('before');")
+            .unwrap();
+        // Taken while the update downloads; a later change is only in the live database.
+        backup_before(&root, "0.2.0", "0.1.0").unwrap();
+        db.execute("UPDATE t SET v = 'after'", []).unwrap();
+        drop(db);
+        assert_eq!(
+            backup_on_upgrade(&root, "0.2.0").unwrap().as_deref(),
+            Some("0.1.0")
+        );
+        let copy = root.join("backups/before-0.2.0/library.sqlite3");
+        let value: String = rusqlite::Connection::open(&copy)
+            .unwrap()
+            .query_row("SELECT v FROM t", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(value, "before", "the ahead copy is used, not redone");
+        assert_eq!(backup_on_upgrade(&root, "0.2.0").unwrap(), None);
+        // An ahead copy taken from another version, or unfinished, is redone at start.
+        backup_before(&root, "0.3.0", "0.1.5").unwrap();
+        backup_on_upgrade(&root, "0.3.0").unwrap();
+        assert_eq!(
+            fs::read_to_string(root.join("backups/before-0.3.0").join(COMPLETE)).unwrap(),
+            "0.2.0"
+        );
+        assert!(backup_before(&root, "../escape", "0.3.0").is_err());
+        assert!(backup_before(&root, "0.3.0", "0.3.0").is_err());
     }
 }

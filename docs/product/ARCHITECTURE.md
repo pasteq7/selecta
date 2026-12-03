@@ -60,7 +60,7 @@ The profile (`library.sqlite3`, `preferences.sqlite3`, caches) lives in `%LOCALA
 
 ## Updates and releases
 
-Installed copies update from signed GitHub releases (Tauri updater minisign signatures; the app is not Authenticode-signed). Portable copies verify the same signature. A profile backup is made before a new version first opens a profile. The steps are in [CONTRIBUTING](../../CONTRIBUTING.md#releasing).
+Installed copies update from signed GitHub releases (Tauri updater minisign signatures; the app is not Authenticode-signed). Portable copies verify the same signature. Before a new version first opens a profile, its databases are backed up: while the update downloads, or on that first start when no finished backup exists. The steps are in [CONTRIBUTING](../../CONTRIBUTING.md#releasing).
 
 ## Verification
 

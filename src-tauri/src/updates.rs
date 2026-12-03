@@ -22,7 +22,8 @@ const NOTES_LIMIT: usize = 4000;
 const PREFS_FILE: &str = "updates.json";
 /// The `latest.json` entry for the portable zip.
 const PORTABLE_TARGET: &str = "windows-x86_64-portable";
-/// Set on the copy started after a portable update, so it waits for the old one to exit.
+/// Set on the copy started after a portable update to the old copy's process id, so it waits
+/// for that process to exit.
 pub const AFTER_UPDATE: &str = "SELECTA_AFTER_UPDATE";
 /// Event the main window receives whenever the status changes.
 pub const EVENT: &str = "update-status";
@@ -130,6 +131,8 @@ enum Phase {
     UpToDate,
     Available,
     Downloading,
+    /// Verified; extracting (portable) and backing up the databases.
+    Preparing,
     Ready,
     Failed,
 }
@@ -167,6 +170,8 @@ pub struct Status {
     auto_check: bool,
     auto_download: bool,
     skipped: bool,
+    /// The version that last opened this profile, when this start is the first of a new one.
+    updated_from: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -191,7 +196,9 @@ pub struct Service {
     mode: Option<Mode>,
     releases: Option<String>,
     exe_dir: PathBuf,
+    profile: PathBuf,
     prefs_path: PathBuf,
+    updated_from: Option<String>,
     inner: Mutex<Inner>,
     busy: AtomicBool,
     restart: AtomicBool,
@@ -208,6 +215,7 @@ impl Service {
         exe_dir: &Path,
         availability: Result<Mode, &'static str>,
         releases: Option<String>,
+        updated_from: Option<String>,
     ) -> Arc<Self> {
         let prefs_path = profile.join(PREFS_FILE);
         let prefs = std::fs::read(&prefs_path)
@@ -219,7 +227,9 @@ impl Service {
             mode: availability.ok(),
             releases,
             exe_dir: exe_dir.to_owned(),
+            profile: profile.to_owned(),
             prefs_path,
+            updated_from,
             inner: Mutex::new(Inner {
                 prefs,
                 ..Inner::default()
@@ -243,7 +253,10 @@ impl Service {
                 let due = {
                     let inner = service.state();
                     inner.prefs.auto_check
-                        && !matches!(inner.phase, Phase::Downloading | Phase::Ready)
+                        && !matches!(
+                            inner.phase,
+                            Phase::Downloading | Phase::Preparing | Phase::Ready
+                        )
                 };
                 if due {
                     service.clone().check(true).await;
@@ -275,6 +288,7 @@ impl Service {
             auto_download: inner.prefs.auto_download,
             skipped: update
                 .is_some_and(|u| inner.prefs.skipped.as_deref() == Some(u.version.as_str())),
+            updated_from: self.updated_from.clone(),
         }
     }
 
@@ -351,7 +365,7 @@ impl Service {
                 Ok(()) if restart => {
                     let started =
                         std::process::Command::new(crate::portable::relaunch_target(&self.exe_dir))
-                            .env(AFTER_UPDATE, "1")
+                            .env(AFTER_UPDATE, std::process::id().to_string())
                             .spawn();
                     if let Err(error) = started {
                         eprintln!("Selecta: could not restart after the update: {error}");
@@ -381,7 +395,7 @@ impl Service {
         if self.busy.swap(true, Ordering::SeqCst) {
             return;
         }
-        if self.state().phase == Phase::Ready {
+        if matches!(self.state().phase, Phase::Preparing | Phase::Ready) {
             self.busy.store(false, Ordering::SeqCst);
             return;
         }
@@ -465,17 +479,35 @@ impl Service {
             )
             .await
             .map_err(|e| e.to_string());
-        // A portable update is extracted now, so quitting only has to move files.
-        let result = match (result, self.mode) {
-            (Ok(bytes), Some(Mode::Portable)) => {
-                let dir = self.exe_dir.clone();
-                tauri::async_runtime::spawn_blocking(move || crate::portable::stage(&dir, &bytes))
-                    .await
-                    .map_err(|e| e.to_string())
-                    .and_then(|staged| staged)
-                    .map(|()| None)
-            }
-            (result, _) => result.map(Some),
+        if result.is_ok() {
+            self.change(|inner| inner.phase = Phase::Preparing);
+        }
+        // Done now, so quitting only has to move files: a portable update is extracted, and the
+        // databases are backed up so the new version's first start doesn't wait on that copy.
+        let (mode, dir, profile, version) = (
+            self.mode,
+            self.exe_dir.clone(),
+            self.profile.clone(),
+            update.version.clone(),
+        );
+        let result = match result {
+            Ok(bytes) => tauri::async_runtime::spawn_blocking(move || {
+                let bytes = match mode {
+                    Some(Mode::Portable) => crate::portable::stage(&dir, &bytes).map(|()| None),
+                    _ => Ok(Some(bytes)),
+                }?;
+                // Best effort: without it the new version backs up on its first start instead.
+                if let Err(error) =
+                    crate::profile::backup_before(&profile, &version, env!("CARGO_PKG_VERSION"))
+                {
+                    eprintln!("Selecta: {error}");
+                }
+                Ok(bytes)
+            })
+            .await
+            .map_err(|e| e.to_string())
+            .and_then(|prepared| prepared),
+            Err(error) => Err(error),
         };
         self.change(|inner| match result {
             Ok(bytes) => {
