@@ -7,6 +7,8 @@ Test commands, verification notes and the reasoning behind a change belong in th
 
 ## [Unreleased]
 
+## [0.1.4] - 2026-12-03
+
 - Settings switches change at once instead of dimming the whole panel while a save is in flight, and revert if the save fails.
 - The first Play starts sooner: the playback engine is warmed up in the background shortly after launch.
 - Picking a genre in Albums or Artists view no longer hitches, even on large libraries.
@@ -69,7 +71,8 @@ First public release.
 - New Cuecut app icon; the title bar and taskbar icons follow the theme.
 - Bundled fonts, app-wide tooltips and consistent switches.
 
-[Unreleased]: https://github.com/pasteq7/selecta/compare/v0.1.3...HEAD
+[Unreleased]: https://github.com/pasteq7/selecta/compare/v0.1.4...HEAD
+[0.1.4]: https://github.com/pasteq7/selecta/compare/v0.1.3...v0.1.4
 [0.1.3]: https://github.com/pasteq7/selecta/compare/v0.1.2...v0.1.3
 [0.1.2]: https://github.com/pasteq7/selecta/compare/v0.1.1...v0.1.2
 [0.1.1]: https://github.com/pasteq7/selecta/compare/v0.1.0...v0.1.1
