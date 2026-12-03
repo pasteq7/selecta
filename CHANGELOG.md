@@ -2,6 +2,12 @@
 
 Published releases and their notes are on [GitHub Releases](https://github.com/pasteq7/selecta/releases). These are development notes, newest first. "Not eyeballed" means the change was built and tested but not checked by hand in the running app.
 
+Release 0.1.2 (2026-12-03): version bumped in package.json, package-lock.json, Cargo.toml, Cargo.lock and tauri.conf.json, for the genre play notice and sidebar changes below. Verified: lockfile resolves (`cargo metadata --locked`).
+
+Genre play notice with Liked only (2026-12-03): the "All genres · N tracks · liked only" message showed the whole queue size, because Liked only skips unliked tracks at play time rather than filtering the queue; it now counts the liked tracks playback can reach (new `playableCount` on the session snapshot). Verified: `cargo check --locked`, `npm run check`. Not eyeballed.
+
+Sidebar on by default (2026-12-02): the Library sidebar now starts visible when no preference is saved; an explicit hide is still remembered. Verified: `npm run lint`. Not eyeballed.
+
 Release 0.1.1 (2026-12-02): version bumped in package.json, package-lock.json, Cargo.toml, Cargo.lock and tauri.conf.json, for the folder-watch fix below. v0.1.0 was published the same day. Verified: lockfile resolves (`cargo metadata --locked`); CI on main passed with the fix.
 
 CI test fixes (2026-12-02): a folder watch now starts only once its first change request is queued (it waits up to 2 s, and returns None if Windows refuses it, so the root is retried later). Before, files written right after the watch started could be missed; on the slower CI runner, `watch_reports_new_music_and_ignores_other_files` failed this way. `generated_collection_workflows` is now `#[ignore]` like the other tests that need the helper from `scripts/setup-m3-helper.ps1`, which CI doesn't build. Verified: `npm run lint`, `npm test` (158 passed, 7 ignored). The race never reproduced locally; CI will confirm.

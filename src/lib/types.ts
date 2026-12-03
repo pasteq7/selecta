@@ -163,6 +163,7 @@ export type Session = {
   player: Player;
   current: Track | null;
   selectionCount: number;
+  playableCount: number;
   selectionIndex: number;
   selectionId: number;
   shuffled: boolean;
