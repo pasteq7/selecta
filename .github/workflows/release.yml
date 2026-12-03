@@ -1,9 +1,10 @@
 name: Release
 
 # Pushing a vX.Y.Z tag builds the signed NSIS installer, its updater manifest (latest.json) and
-# the portable zip, and attaches them to a draft release. Nothing is published: the owner reviews
-# the draft and publishes it by hand. Installed copies only see a release once it is published
-# and not marked pre-release (they read releases/latest/download/latest.json).
+# the portable zip, waits for CI to pass on the tagged commit, then publishes the release.
+# If the build or CI fails, nothing is published. Installed copies see the release as soon as it
+# is published, unless the tag has a suffix (v1.2.3-beta.1), which makes it a pre-release they
+# skip (they read releases/latest/download/latest.json).
 #
 # Repository settings this needs:
 #   secret   TAURI_SIGNING_PRIVATE_KEY           minisign private key (npx tauri signer generate)
@@ -16,9 +17,10 @@ on:
 
 permissions:
   contents: write
+  actions: read
 
 jobs:
-  draft:
+  release:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -26,6 +28,16 @@ jobs:
         with:
           node-version: 22
           cache: npm
+      # Saved on main by release-cache.yml (a tag run cannot read its own earlier saves).
+      # Keep the key in step with that workflow.
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            src-tauri/target
+          key: cargo-release-${{ hashFiles('src-tauri/Cargo.lock', 'rust-toolchain.toml') }}
+          restore-keys: cargo-release-
       - name: Check the tag matches every version field
         env:
           TAG: ${{ github.ref_name }}
@@ -86,6 +98,7 @@ jobs:
           REPO: ${{ github.repository }}
         run: |
           git fetch --force origin "refs/tags/$($env:TAG):refs/tags/$($env:TAG)"
+          if ((git cat-file -t "refs/tags/$($env:TAG)") -ne 'tag') { throw "Tag $($env:TAG) is not annotated. Tag with: git tag -a $($env:TAG) -F notes.txt" }
           $notes = (git for-each-ref "refs/tags/$($env:TAG)" --format='%(contents)' | Out-String).Trim()
           $setup = @(Get-ChildItem src-tauri/target/release/bundle/nsis/*-setup.exe)
           if ($setup.Count -ne 1) { throw "Expected one installer, found $($setup.Count)" }
@@ -111,15 +124,37 @@ jobs:
             }
           }
           $manifest | ConvertTo-Json -Depth 5 | Set-Content .local/latest.json -Encoding utf8NoBOM
-          Set-Content .local/release-notes.md -Value ($(if ($notes) { $notes } else { 'Draft: add release notes before publishing.' })) -Encoding utf8NoBOM
-      - name: Create the draft release
+          # Published straight away, so there is no draft to add notes to later.
+          if (-not $notes) { throw "Tag $($env:TAG) has no message. Tag with: git tag -a $($env:TAG) -F notes.txt" }
+          Set-Content .local/release-notes.md -Value $notes -Encoding utf8NoBOM
+      # The build runs alongside CI; publishing waits for CI's tests and lint on this commit.
+      - name: Wait for CI to pass on this commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ github.sha }}
+        run: |
+          $started = Get-Date
+          while ($true) {
+            $runs = @(gh run list --workflow ci.yml --commit $env:SHA --event push --json status,conclusion,url | ConvertFrom-Json)
+            if ($LASTEXITCODE -ne 0) { throw 'gh run list failed' }
+            if ($runs | Where-Object conclusion -eq 'success') { Write-Output 'CI passed.'; break }
+            $failed = @($runs | Where-Object { $_.status -eq 'completed' -and $_.conclusion -ne 'success' })
+            $pending = @($runs | Where-Object status -ne 'completed')
+            if ($failed.Count -and -not $pending.Count) { throw "CI failed on this commit: $($failed[0].url)" }
+            if (-not $runs.Count -and ((Get-Date) - $started).TotalMinutes -gt 5) {
+              throw 'CI never ran on this commit. Push the commit to main before (or with) its tag.'
+            }
+            if (((Get-Date) - $started).TotalMinutes -gt 60) { throw 'Gave up waiting for CI after 60 minutes' }
+            Start-Sleep -Seconds 20
+          }
+      - name: Publish the release
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
         run: |
           $files = @(Get-ChildItem src-tauri/target/release/bundle/nsis/*-setup.exe) + @(Get-ChildItem src-tauri/target/release/bundle/nsis/*-setup.exe.sig) + @(Get-ChildItem .local/portable/*.zip) + @(Get-ChildItem .local/portable/*.zip.sig) + @(Get-Item .local/latest.json)
           if ($files.Count -ne 5) { throw "Expected installer, portable zip, their signatures and latest.json, found $($files.Count)" }
-          $flags = @('--draft', '--title', "Selecta $($env:TAG.TrimStart('v'))", '--notes-file', '.local/release-notes.md')
+          $flags = @('--title', "Selecta $($env:TAG.TrimStart('v'))", '--notes-file', '.local/release-notes.md')
           if ($env:TAG.Contains('-')) { $flags += '--prerelease' }
           gh release create $env:TAG @flags $files.FullName
           if ($LASTEXITCODE -ne 0) { throw 'gh release create failed' }

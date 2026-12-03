@@ -79,17 +79,18 @@ Nothing ships from a merge to `main`. Users get an update only when a release is
 
 1. Add one line per user-visible change under `## [Unreleased]` in `CHANGELOG.md` as you merge.
 2. In a commit of its own, `Release X.Y.Z`, bump the version in `package.json`, `src-tauri/tauri.conf.json`, `src-tauri/Cargo.toml` and both lockfiles, and rename `[Unreleased]` to `## [X.Y.Z] - date` and update the compare links at the bottom. Keep real changes out of it.
-3. Push and wait for CI to pass on that commit.
-4. Tag it with an **annotated** tag whose message is the changelog lines (they become the release notes and the updater notes). Put those lines in a scratch file outside the repo (for example `.local/notes.txt`), then tag from it and push the tag:
+3. Tag it with an **annotated** tag whose message is the changelog lines (they become the release notes and the updater notes). Put those lines in a scratch file outside the repo (for example `.local/notes.txt`), then tag from it and push the commit and the tag together:
 
    ```powershell
    git tag -a vX.Y.Z -F .local/notes.txt
-   git push origin vX.Y.Z
+   git push origin main vX.Y.Z
    ```
 
-5. The Release workflow (about 11 minutes) builds the installer and portable zip, signs them for the in-app updater (the minisign key, not Windows Authenticode, so SmartScreen still warns), and creates a **draft**. Check the notes and assets, then publish: `gh release edit vX.Y.Z --draft=false`. Installed copies update on quit.
+4. The Release workflow builds the installer and portable zip and signs them for the in-app updater (the minisign key, not Windows Authenticode, so SmartScreen still warns). Meanwhile CI runs on the same commit; once it passes, the workflow publishes the release, and installed copies update on quit. If the build or CI fails, nothing is published. The build reuses a cache that the Release cache workflow keeps on `main`.
 
-Never move or re-push a tag once its draft exists; ship a new patch version instead. If the workflow fails, delete the draft and the tag, fix it, and tag again.
+To try a version before everyone gets it, tag it `vX.Y.Z-beta.N`: it is published as a pre-release, which installed copies skip.
+
+Never move or re-push a tag once its release is published; ship a new patch version instead. If the workflow fails, delete the tag (`git push origin :refs/tags/vX.Y.Z` and `git tag -d vX.Y.Z`), fix it, and tag again.
 
 ## Ground rules
 
