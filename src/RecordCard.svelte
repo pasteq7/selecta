@@ -93,7 +93,7 @@
             loading="lazy"
           />{:else if checking}<span class="art-skeleton" role="status" aria-label="Looking up cover"
           ></span>{:else}<span class="art-fallback" aria-label="Artwork unavailable">
-            <Icon name="crate" size={32} /><span>{r.candidate.artist}</span>
+            <Icon name="box" size={32} /><span>{r.candidate.artist}</span>
           </span>{/if}
       </div>
       {#if connection}<span class="cover-reason">{connection}</span>{/if}

@@ -171,7 +171,7 @@
     </div>{/if}
   <div class="body">
     {#if !loading && !error && !shown.length}<p class="empty">
-        <Icon name="crate" size={28} />{q ? 'Nothing matches your search.' : 'No split albums found.'}
+        <Icon name="box" size={28} />{q ? 'Nothing matches your search.' : 'No split albums found.'}
       </p>{/if}
     {#each shown as s (s.id)}<section class="card" aria-busy={working === s.id} inert={working === s.id}>
         <div class="top">

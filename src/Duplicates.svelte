@@ -93,7 +93,7 @@
     {#if error}<p class="error" role="alert">{error}</p>{/if}
     {#if lib.error}<p class="error" role="alert">{lib.error}</p>{/if}
     {#if !loading && !error && !groups.length}<p class="empty">
-        <Icon name="crate" size={28} />No duplicates found.
+        <Icon name="box" size={28} />No duplicates found.
       </p>{/if}
     {#each shown as group}<section class="group">
         <h3 title={kinds[group.kind][1]}>

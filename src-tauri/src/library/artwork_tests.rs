@@ -450,31 +450,3 @@ fn artwork_folder_copy_never_overwrites() {
     assert_eq!(backups.len(), 1);
     assert_eq!(std::fs::read(backups[0].path()).unwrap(), jpeg);
 }
-
-#[test]
-fn artwork_legacy_png_cache_converts_to_jpeg_under_same_key() {
-    let lib = library();
-    let key = "b".repeat(64);
-    let dir = &lib.art_dir;
-    std::fs::write(dir.join(format!("{key}.png")), png(1600, 1600)).unwrap();
-    std::fs::write(dir.join(format!("{key}.s192-v1.png")), png(192, 192)).unwrap();
-    // Before conversion the legacy master still serves JPEG tiles.
-    let tile = artwork::variant(dir, &key, 192).unwrap().unwrap();
-    assert_eq!(
-        image::guess_format(&tile).unwrap(),
-        image::ImageFormat::Jpeg
-    );
-    std::fs::remove_file(dir.join(".jpeg-v1")).ok();
-    artwork::convert_masters(dir, || false).unwrap();
-    assert!(!dir.join(format!("{key}.png")).exists());
-    assert!(!dir.join(format!("{key}.s192-v1.png")).exists());
-    let master = dir.join(format!("{key}.jpg"));
-    assert_eq!(image::image_dimensions(&master).unwrap(), (1024, 1024));
-    assert!(artwork::has_master(dir, &key));
-    assert!(lib
-        .thumbnail(&key)
-        .unwrap()
-        .unwrap()
-        .starts_with("data:image/jpeg;"));
-    assert!(dir.join(".jpeg-v1").exists());
-}

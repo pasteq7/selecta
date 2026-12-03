@@ -58,20 +58,38 @@ Other builds:
 
 ## Where things are
 
-A screen is one `.svelte` file that owns its state and talks to Rust; its presentational parts are separate components next to it (for example Discover: `Discovery.svelte` composes `DiscoverySearch`, `DiscoveryTuning`, `ResultToolbar`, `RecordCard` and others). Types and pure helpers go in `src/lib/`. Parts opt into shared control styles with `import './discovery-shared.css'` and a `dsc` class on their root, which keeps those styles from leaking into other components. In Rust, a module that outgrows ~800 lines is split along its seams (for example `library/naming.rs` holds the folder and file-name parsing that `library/scan.rs` uses). Keep files under roughly 1000 lines.
+A screen is one `.svelte` file that owns its state and talks to Rust; its presentational parts are separate components next to it (for example Discover: `Discovery.svelte` composes `DiscoverySearch`, `DiscoveryTuning`, `ResultToolbar`, `RecordCard` and others). Types and pure helpers go in `src/lib/`. Parts opt into shared control styles with `import './discovery-shared.css'` and a `dsc` class on their root, which keeps those styles from leaking into other components. In Rust, a module that nears ~800 lines is split along its seams (for example `library/naming.rs` holds the folder and file-name parsing that `library/scan.rs` uses). Keep any source file under about 1000 lines.
 
 ## Before you open a pull request
 
-Run the checks that match your change, once, when you are done editing:
+Run the checks that match your change before you push. CI runs them all:
 
 | Change | Check |
 | --- | --- |
 | UI only (Svelte, TypeScript, CSS) | `npm run format:check` and `npm run build` |
 | Rust | `npm run lint`, then `cargo test --locked --manifest-path src-tauri/Cargo.toml --features harness <module>` |
 | Native calls, dependencies, Tauri config or capabilities | `npm run desktop:build` |
-| Docs | `npm run docs:check` and links resolve |
+| Docs | `npm run docs:check` (it also checks that relative links resolve) |
 
 `npm run format` fixes formatting.
+
+## Releasing
+
+Nothing ships from a merge to `main`. Users get an update only when a release is published.
+
+1. Add one line per user-visible change under `## [Unreleased]` in `CHANGELOG.md` as you merge.
+2. In a commit of its own, `Release X.Y.Z`, bump the version in `package.json`, `src-tauri/tauri.conf.json`, `src-tauri/Cargo.toml` and both lockfiles, and rename `[Unreleased]` to `## [X.Y.Z] - date` and update the compare links at the bottom. Keep real changes out of it.
+3. Push and wait for CI to pass on that commit.
+4. Tag it with an **annotated** tag whose message is the changelog lines (they become the release notes and the updater notes). Put those lines in a scratch file outside the repo (for example `.local/notes.txt`), then tag from it and push the tag:
+
+   ```powershell
+   git tag -a vX.Y.Z -F .local/notes.txt
+   git push origin vX.Y.Z
+   ```
+
+5. The Release workflow (about 11 minutes) builds the installer and portable zip, signs them for the in-app updater (the minisign key, not Windows Authenticode, so SmartScreen still warns), and creates a **draft**. Check the notes and assets, then publish: `gh release edit vX.Y.Z --draft=false`. Installed copies update on quit.
+
+Never move or re-push a tag once its draft exists; ship a new patch version instead. If the workflow fails, delete the draft and the tag, fix it, and tag again.
 
 ## Ground rules
 

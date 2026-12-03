@@ -1,6 +1,6 @@
 # Security
 
-Only the latest release of Selecta is supported. If you find a security problem, please report it privately instead of opening a public issue: use GitHub's **Report a vulnerability** option on the Security tab of this repository.
+Only the latest release of Selecta is supported. Reports are acknowledged within about a week; this is a small volunteer project, so fixes follow as time allows. Please allow time for a fix before disclosing publicly. If you find a security problem, please report it privately instead of opening a public issue: use GitHub's **Report a vulnerability** option on the Security tab of this repository.
 
 Areas where a report is especially useful:
 

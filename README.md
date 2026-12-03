@@ -9,7 +9,6 @@
 Gapless playback · instant search · your files stay untouched · no account, no tracking
 
 [![Latest release](https://img.shields.io/github/v/release/pasteq7/selecta?label=release&color=5b7fd6)](https://github.com/pasteq7/selecta/releases/latest)
-[![Downloads](https://img.shields.io/github/downloads/pasteq7/selecta/total?color=5b7fd6)](https://github.com/pasteq7/selecta/releases)
 ![Windows 10 | 11](https://img.shields.io/badge/Windows-10%20%7C%2011-0078d4?logo=windows)
 [![License: MIT](https://img.shields.io/badge/license-MIT-lightgrey)](LICENSE)
 
@@ -23,7 +22,7 @@ Gapless playback · instant search · your files stay untouched · no account, n
 
 <br>
 
-## ⬇️ Install
+## Install
 
 1. Download **`Selecta_<version>_x64-setup.exe`** from the [latest release](https://github.com/pasteq7/selecta/releases/latest).
 2. Run it. No admin rights needed.
@@ -34,13 +33,13 @@ Gapless playback · instant search · your files stay untouched · no account, n
 
 Updates install themselves when you quit (**Settings › Updates**). Requires Windows 10 or 11, 64-bit.
 
-## ▶️ Get started
+## Get started
 
 **Add music folder** → pick your music → play. New files show up on their own.
 
 Plays **FLAC, MP3, AAC/M4A, ALAC, Ogg, Opus, WAV, AIFF, APE** and **WavPack**.
 
-## ✨ Features
+## Features
 
 | | |
 | --- | --- |
@@ -64,7 +63,7 @@ Full list: [FEATURES](docs/product/FEATURES.md).
 </tr>
 </table>
 
-## 🛠️ Built with
+## Built with
 
 | | |
 | --- | --- |
@@ -73,7 +72,7 @@ Full list: [FEATURES](docs/product/FEATURES.md).
 | **Audio** | [mpv](https://mpv.io) for playback, [Symphonia](https://github.com/pdeljanov/Symphonia) for decoding |
 | **Library** | SQLite ([rusqlite](https://github.com/rusqlite/rusqlite)), [lofty](https://github.com/Serial-ATA/lofty-rs) for tags |
 
-## 🔒 Privacy
+## Privacy
 
 | | |
 | --- | --- |
@@ -82,17 +81,17 @@ Full list: [FEATURES](docs/product/FEATURES.md).
 | 📴 **Offline by default** | Online only for updates and the online features you use. AI providers never get audio, file names or paths. |
 | 🔑 **Keys are encrypted** | API keys are protected by Windows and never shown again. |
 
-## ℹ️ Good to know
+## Good to know
 
 - Hotkeys work only while Selecta is running.
 - USB, SD and network folders need a rescan to pick up new files.
 - Gapless joins tracks with the same sample rate.
 
-## 🗑️ Uninstall
+## Uninstall
 
 **Windows Settings › Apps › Selecta.** You choose whether to keep your Selecta data; music is never touched. Portable: delete the folder.
 
-## 💬 Help
+## Help
 
 [Report a bug or request a feature](https://github.com/pasteq7/selecta/issues) · [Security](SECURITY.md) · [Build from source](CONTRIBUTING.md) · [Changelog](CHANGELOG.md)
 

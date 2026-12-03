@@ -24,26 +24,14 @@ pub fn valid_key(key: &str) -> bool {
 fn master_path(dir: &Path, key: &str) -> PathBuf {
     dir.join(format!("{key}.jpg"))
 }
-// Masters written before the JPEG cache; read until the background conversion runs.
-fn legacy_path(dir: &Path, key: &str) -> PathBuf {
-    dir.join(format!("{key}.png"))
-}
 fn variant_path(dir: &Path, key: &str, size: u32) -> PathBuf {
     dir.join(format!("{key}.s{size}-v2.jpg"))
 }
 pub fn has_master(dir: &Path, key: &str) -> bool {
-    master_path(dir, key).is_file() || legacy_path(dir, key).is_file()
+    master_path(dir, key).is_file()
 }
-/// The cached master and whether it is a legacy PNG. The JPEG is checked again after the
-/// PNG because the conversion publishes the JPEG before it removes the PNG.
-fn master_bytes(dir: &Path, key: &str) -> Result<Option<(Vec<u8>, bool)>> {
-    if let Some(bytes) = read_bytes(&master_path(dir, key))? {
-        return Ok(Some((bytes, false)));
-    }
-    if let Some(bytes) = read_bytes(&legacy_path(dir, key))? {
-        return Ok(Some((bytes, true)));
-    }
-    Ok(read_bytes(&master_path(dir, key))?.map(|bytes| (bytes, false)))
+fn master_bytes(dir: &Path, key: &str) -> Result<Option<Vec<u8>>> {
+    read_bytes(&master_path(dir, key))
 }
 fn encode_jpeg(image: &image::DynamicImage) -> Result<Vec<u8>> {
     // JPEG has no alpha: composite transparent covers over black.
@@ -153,7 +141,7 @@ pub fn variant(dir: &Path, key: &str, size: u32) -> Result<Option<Vec<u8>>> {
     if let Some(bytes) = read_bytes(&path)? {
         return Ok(Some(bytes));
     }
-    let Some((bytes, legacy)) = master_bytes(dir, key)? else {
+    let Some(bytes) = master_bytes(dir, key)? else {
         return Ok(None);
     };
     let (width, height) = image::ImageReader::new(Cursor::new(&bytes))
@@ -162,7 +150,7 @@ pub fn variant(dir: &Path, key: &str, size: u32) -> Result<Option<Vec<u8>>> {
         .into_dimensions()
         .map_err(err)?;
     // A square JPEG master that fits is served as is, without a duplicate file.
-    if !legacy && width == height && width <= size {
+    if width == height && width <= size {
         return Ok(Some(bytes));
     }
     let image = decode(&bytes)?;
@@ -227,7 +215,6 @@ pub fn cache(dir: &Path, bytes: &[u8]) -> Result<Option<String>> {
         .collect::<String>();
     let _lock = LOCKS[key.as_bytes()[0] as usize % 16].lock().map_err(err)?;
     crate::profile::reject_reparse(&master_path(dir, &key))?;
-    crate::profile::reject_reparse(&legacy_path(dir, &key))?;
     if has_master(dir, &key) {
         mark_quality(dir, &key)?;
         return Ok(Some(key));
@@ -270,63 +257,6 @@ pub fn cache(dir: &Path, bytes: &[u8]) -> Result<Option<String>> {
         }
     }
     Ok(Some(key))
-}
-/// One-time migration: convert PNG masters (shrinking any above `MASTER_MAX`) to JPEG under
-/// the same key and delete the old PNG tiles. Keys do not change, so library pointers stay
-/// valid. Runs in the background; a marker file records completion.
-pub fn convert_masters(dir: &Path, should_stop: impl Fn() -> bool) -> Result<()> {
-    let marker = dir.join(".jpeg-v1");
-    if marker.exists() {
-        return Ok(());
-    }
-    for entry in std::fs::read_dir(dir).map_err(err)?.flatten() {
-        if should_stop() {
-            return Ok(());
-        }
-        let name = entry.file_name().to_string_lossy().into_owned();
-        let path = entry.path();
-        // Old derived tiles: `{key}.s{size}-v1.png`.
-        if name.ends_with("-v1.png") && name.get(..64).is_some_and(valid_key) {
-            if crate::profile::reject_reparse(&path).is_ok() {
-                let _ = std::fs::remove_file(&path);
-            }
-            continue;
-        }
-        let Some(key) = name.strip_suffix(".png").filter(|k| valid_key(k)) else {
-            continue;
-        };
-        let _lock = LOCKS[key.as_bytes()[0] as usize % 16].lock().map_err(err)?;
-        if !master_path(dir, key).is_file() {
-            let Some(bytes) = read_bytes(&path)? else {
-                continue;
-            };
-            let Ok(image) = decode(&bytes) else {
-                continue;
-            };
-            let image = if image.width().max(image.height()) > MASTER_MAX {
-                image.resize(
-                    MASTER_MAX,
-                    MASTER_MAX,
-                    image::imageops::FilterType::Lanczos3,
-                )
-            } else {
-                image
-            };
-            let Ok(jpeg) = encode_jpeg(&image) else {
-                continue;
-            };
-            write_atomic(
-                dir,
-                &master_path(dir, key),
-                &format!("{key}.partial"),
-                &jpeg,
-            )?;
-        }
-        crate::profile::reject_reparse(&path)?;
-        let _ = std::fs::remove_file(&path);
-    }
-    let _ = std::fs::remove_file(dir.join(".shrink-v1"));
-    std::fs::write(marker, b"done").map_err(err)
 }
 const COVER_STEMS: [&str; 5] = ["cover", "folder", "front", "album", "artwork"];
 const IMAGE_EXTS: [&str; 3] = ["jpg", "jpeg", "png"];
@@ -438,12 +368,11 @@ pub fn read(dir: &Path, key: &str) -> Result<Option<String>> {
     {
         return Err("Invalid thumbnail identifier".into());
     }
-    let Some((bytes, legacy)) = master_bytes(dir, key)? else {
+    let Some(bytes) = master_bytes(dir, key)? else {
         return Ok(None);
     };
     Ok(Some(format!(
-        "data:image/{};base64,{}",
-        if legacy { "png" } else { "jpeg" },
+        "data:image/jpeg;base64,{}",
         base64::engine::general_purpose::STANDARD.encode(bytes)
     )))
 }
@@ -458,11 +387,7 @@ pub fn prefer_embedded(dir: &Path, embedded: &str, folder: Option<&str>) -> bool
         {
             return (0, 0);
         }
-        let path = if master_path(dir, key).is_file() {
-            master_path(dir, key)
-        } else {
-            legacy_path(dir, key)
-        };
+        let path = master_path(dir, key);
         if crate::profile::reject_reparse(&path).is_err() {
             return (0, 0);
         }

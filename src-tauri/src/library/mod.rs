@@ -171,15 +171,6 @@ impl Library {
         groups::ensure(&db)?;
         db.execute("UPDATE roots SET status='interrupted',error='Scan interrupted; existing entries retained. Rescan this root.' WHERE status='scanning'",[]).map_err(err)?;
         let weak = Arc::downgrade(&lib);
-        let shrink = weak.clone();
-        std::thread::spawn(move || {
-            let Some(lib) = shrink.upgrade() else {
-                return;
-            };
-            let dir = lib.art_dir.clone();
-            drop(lib);
-            let _ = artwork::convert_masters(&dir, || shrink.strong_count() == 0);
-        });
         std::thread::spawn(move || {
             while let Ok(key) = artwork_rx.recv() {
                 let Some(lib) = weak.upgrade() else {

@@ -21,7 +21,7 @@
 </script>
 
 {#if kind === 'scope'}<div class="discover-empty dsc" in:fade={{ duration: 200 * motion }}>
-    <Icon name="crate" size={30} />
+    <Icon name="box" size={30} />
     <p>Pick a corner of your collection.</p>
     <div class="genre-suggestions">
       {#each genres.slice(0, 8) as g}<button onclick={() => onscope(`genre:${g}`, g || 'Unknown genre')}>

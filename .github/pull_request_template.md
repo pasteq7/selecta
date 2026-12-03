@@ -8,3 +8,4 @@
 
 - [ ] Music stays read-only outside explicit imports; tests use generated profiles and music only
 - [ ] FEATURES doc updated if behaviour changed
+- [ ] `CHANGELOG.md` has a line under `[Unreleased]` if users will notice the change

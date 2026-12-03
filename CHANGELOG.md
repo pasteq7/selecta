@@ -5,35 +5,33 @@ Notable changes per release, newest first. Release downloads and notes are on [G
 Keep entries short: one line per user-visible change, grouped under the release that ships it.
 Test commands, verification notes and the reasoning behind a change belong in the commit message or pull request, not here (`npm run docs:check` enforces the size limits).
 
-## Unreleased
+## [Unreleased]
 
 Nothing yet.
 
-## 0.1.3 (2026-12-03)
+## [0.1.3] - 2026-12-03
 
 - Theater: the spectrum no longer overlaps the track title at higher display zoom.
 - Refreshed app icon.
 - Faster startup: the window appears as soon as the splash is drawn, startup reads run together, and the genre list no longer waits on a full read of the track table.
 
-## 0.1.2 (2026-12-03)
+## [0.1.2] - 2026-12-03
 
 - Genre play notice with Liked only now counts the liked tracks playback can actually reach, not the whole queue.
 - The Library sidebar starts visible when no preference is saved; hiding it is still remembered.
 
-## 0.1.1 (2026-12-02)
+## [0.1.1] - 2026-12-02
 
 - Fixed a race where music copied in right after a folder watch started could be missed.
-- Windows CI fixes (PowerShell setup, Prettier line endings); no app changes.
 
-## 0.1.0 (2026-12-02)
+## [0.1.0] - 2026-12-02
 
-First public release. The app was renamed from Crate to Selecta; profiles made before the rename are refused.
+First public release.
 
 **Distribution**
 
 - Per-user NSIS installer and a portable zip (`portable.txt` marks a portable copy).
 - Signed in-app updates for installed builds; portable copies are notified and update themselves when their folder is writable. A profile backup is made before a new version first opens it.
-- The README now targets users; build steps moved to CONTRIBUTING.
 
 **Library**
 
@@ -65,3 +63,9 @@ First public release. The app was renamed from Crate to Selecta; profiles made b
 
 - New Cuecut app icon; the title bar and taskbar icons follow the theme.
 - Bundled fonts, app-wide tooltips and consistent switches.
+
+[Unreleased]: https://github.com/pasteq7/selecta/compare/v0.1.3...HEAD
+[0.1.3]: https://github.com/pasteq7/selecta/compare/v0.1.2...v0.1.3
+[0.1.2]: https://github.com/pasteq7/selecta/compare/v0.1.1...v0.1.2
+[0.1.1]: https://github.com/pasteq7/selecta/compare/v0.1.0...v0.1.1
+[0.1.0]: https://github.com/pasteq7/selecta/releases/tag/v0.1.0

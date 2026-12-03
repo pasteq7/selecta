@@ -1,7 +1,7 @@
 // Keeps the project's Markdown docs from growing without bound.
 // Run with `npm run docs:check` (also part of CI). Raise a limit only on purpose.
-import { readdirSync, readFileSync, statSync } from 'node:fs';
-import { join, relative } from 'node:path';
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
+import { dirname, join, relative } from 'node:path';
 
 const root = new URL('..', import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1');
 const KB = 1024;
@@ -29,6 +29,8 @@ function* markdown(dir) {
 }
 
 const problems = [];
+const LINK = /\[[^\]]*\]\(([^)\s]+)\)/g;
+
 for (const file of markdown(root)) {
   const rel = relative(root, file).replaceAll('\\', '/');
   if (rel.startsWith('.github/')) continue; // short templates
@@ -37,6 +39,11 @@ for (const file of markdown(root)) {
   const limit = limits[rel] ?? DEFAULT_LIMIT;
   if (size > limit) {
     problems.push(`${rel}: ${size} bytes, limit ${limit}. Trim it or split it; do not just raise the limit.`);
+  }
+  for (const m of text.matchAll(LINK)) {
+    const target = m[1].split('#')[0];
+    if (!target || /^[a-z]+:/i.test(target)) continue; // anchors and external links
+    if (!existsSync(join(dirname(file), decodeURIComponent(target)))) problems.push(`${rel}: broken link ${m[1]}`);
   }
   const maxLine = MAX_LINE[rel];
   if (maxLine) {
