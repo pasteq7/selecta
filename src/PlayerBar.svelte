@@ -16,6 +16,7 @@
   import { prefetchArtwork } from './lib/thumbnails';
   import { previewNav } from './lib/previewNav.svelte';
   import Waveform from './Waveform.svelte';
+  import { seekView, setSeekStyle } from './lib/seekStyle.svelte';
   import { artworkPalette } from './lib/palette';
   import { onPush, PLAYER_STATUS } from './lib/push';
   let {
@@ -299,6 +300,10 @@
   });
   const barActions = $derived([
     { label: 'Customize control bar…', run: () => void startEditing() },
+    {
+      label: seekView.style === 'wave' ? 'Seek bar: use plain line' : 'Seek bar: show waveform',
+      run: () => setSeekStyle(seekView.style === 'wave' ? 'line' : 'wave'),
+    },
     {
       label: 'Reset to default',
       run: () => {
@@ -841,14 +846,14 @@
     </div>
     {#if shows('timeline')}<div class="timeline">
         <span>{duration(shownPosition)}</span>
-        <div class="seek" class:wave={waveReady}>
-          <Waveform
-            trackId={session?.preview ? null : (session?.current?.id ?? null)}
-            live={!!session?.player.running}
-            duration={session?.player.duration ?? 0}
-            fill={positionFill}
-            bind:ready={waveReady}
-          /><input
+        <div class="seek" class:wave={waveReady && seekView.style === 'wave'}>
+          {#if seekView.style === 'wave'}<Waveform
+              trackId={session?.preview ? null : (session?.current?.id ?? null)}
+              live={!!session?.player.running}
+              duration={session?.player.duration ?? 0}
+              fill={positionFill}
+              bind:ready={waveReady}
+            />{/if}<input
             style={`--range-fill:${positionFill}%`}
             aria-label="Playback position"
             type="range"

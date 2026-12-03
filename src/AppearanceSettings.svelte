@@ -1,5 +1,6 @@
 <script lang="ts">
   import { saveAlbumMode } from './lib/albumTheme';
+  import { seekView, setSeekStyle, type SeekStyle } from './lib/seekStyle.svelte';
   import {
     appearance,
     applyAppearance,
@@ -101,6 +102,17 @@
         </label>
       {/each}
     {/if}
+    <label>
+      Seek bar<select
+        aria-label="Seek bar style"
+        value={seekView.style}
+        onchange={(e) => setSeekStyle(e.currentTarget.value as SeekStyle)}
+      >
+        <option value="line">Plain line · Default</option>
+        <option value="wave">Waveform of the playing track</option>
+      </select>
+    </label>
+    <p class="scope-hint">The waveform is drawn from the same analysis as Theater's visualizer.</p>
     <label>
       Text size<select aria-label="Text size" bind:value={appearance.scale} onchange={save}>
         {#if !TEXT_SIZES.includes(appearance.scale)}<option value={appearance.scale}>{appearance.scale}%</option>{/if}
