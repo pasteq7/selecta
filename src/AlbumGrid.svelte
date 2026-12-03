@@ -4,6 +4,8 @@
   import { slide } from 'svelte/transition';
   import { glide, revealCollection, albumSpaceBefore, albumIndexAt } from './lib/collectionScroll';
   import Thumbnail from './Thumbnail.svelte';
+  import { albumMorph } from './lib/albumMorph';
+  import { largestCachedArtwork } from './lib/thumbnails';
   import { invoke } from '@tauri-apps/api/core';
   import { albumDr, duration, suspectLabels, type Group, type Page, type DiscBoundary } from './lib/types';
   let {
@@ -363,8 +365,33 @@
       window.removeEventListener('resize', orient);
     };
   });
+  // The image the clicked tile already shows, lent to the open band's artwork until its own larger size loads.
+  let seed = $state<{ key: string; url: string } | null>(null);
+  const tileFor = (key: string | null) =>
+    Array.from(grid.querySelectorAll<HTMLElement>('.album-cover')).find((b) => b.dataset.key === key);
+  const bandArt = () => grid?.querySelector<HTMLElement>('.album-band .expanded-art');
+  function seedFrom(g: Group) {
+    const img = tileFor(g.key)?.querySelector<HTMLImageElement>('.cover img');
+    const url = (g.artKey && largestCachedArtwork(g.artKey)) || img?.currentSrc;
+    seed = url ? { key: g.key, url } : null;
+  }
   async function open(g: Group) {
-    onexpand(g);
+    const tile = tileFor(g.key)?.querySelector<HTMLElement>('.cover') ?? null;
+    if (expanded === null && !movingWindow) {
+      // Opening from closed: the cover flies from its tile into the band.
+      seedFrom(g);
+      albumMorph(tile, bandArt, () => onexpand(g));
+    } else if (expanded === g.key && !error && !movingWindow) {
+      // Clicking the open album again closes it: the artwork flies back to its tile.
+      albumMorph(
+        bandArt() ?? null,
+        () => tile,
+        () => onexpand(g)
+      );
+    } else {
+      seedFrom(g);
+      onexpand(g);
+    }
     await tick();
     // By key, not `.expanded`: a switch commits only once the tracks arrive.
     Array.from(grid.querySelectorAll<HTMLButtonElement>('.album-cover'))
@@ -373,7 +400,7 @@
   }
   async function close() {
     const key = expanded;
-    onclose();
+    albumMorph(bandArt() ?? null, () => tileFor(key)?.querySelector<HTMLElement>('.cover'), onclose);
     await tick();
     const cover = Array.from(grid.querySelectorAll<HTMLButtonElement>('.album-cover')).find(
       (b) => b.dataset.key === key
@@ -457,8 +484,11 @@
       data-palette={palette}
       aria-label={`${album.label} tracks`}
     >
+      <div class="band-glow" aria-hidden="true"><Thumbnail artKey={album.artKey} label={album.label} /></div>
       <div class="album-summary">
-        <div class="expanded-art"><Thumbnail artKey={album.artKey} label={album.label} /></div>
+        <div class="expanded-art">
+          <Thumbnail artKey={album.artKey} label={album.label} seed={seed?.key === album.key ? seed.url : null} />
+        </div>
         <div class="art-reflection" aria-hidden="true"><Thumbnail artKey={album.artKey} label={album.label} /></div>
       </div>
       <div class="album-tracks">
@@ -724,9 +754,38 @@
     height: 9px;
     background: var(--album-surface);
   }
-  .album-summary {
+  /* Ambient light from the cover: a heavily blurred copy glows out from behind the artwork and fades out before the
+     tracklist, so the text keeps reading on the band's own surface. */
+  .band-glow {
+    position: absolute;
+    inset: 0;
+    overflow: hidden;
+    border-radius: inherit;
+    pointer-events: none;
+    mask-image: linear-gradient(to right, #000 0, #000 18%, transparent 46%);
+    opacity: 0.55;
+  }
+  .band-glow :global(.cover) {
+    position: absolute;
+    top: -12%;
+    left: -8%;
+    width: 56%;
+    height: auto;
+    aspect-ratio: 1;
+    border: 0;
+    border-radius: 0;
+    background: none;
+    filter: blur(56px) saturate(1.5);
+  }
+  .band-glow :global(.cover img) {
+    object-fit: cover;
+  }
+  .album-summary,
+  .album-tracks {
     position: relative;
     min-width: 0;
+  }
+  .album-summary {
     align-self: stretch;
   }
   .track-rows.stale {
@@ -779,9 +838,6 @@
   }
   .album-band:global([data-reflection='true']) .art-reflection {
     opacity: 0.2;
-  }
-  .album-tracks {
-    min-width: 0;
   }
   .album-heading {
     display: flex;

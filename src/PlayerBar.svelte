@@ -15,6 +15,7 @@
   import { theaterMorph } from './lib/theaterMorph';
   import { prefetchArtwork } from './lib/thumbnails';
   import { previewNav } from './lib/previewNav.svelte';
+  import Waveform from './Waveform.svelte';
   import { artworkPalette } from './lib/palette';
   import { onPush, PLAYER_STATUS } from './lib/push';
   let {
@@ -447,6 +448,8 @@
   let seekTarget: number | null = null;
   let seekSending = false;
   const shownPosition = $derived(scrub ?? session?.player.position ?? 0);
+  const positionFill = $derived(Math.min(100, (100 * shownPosition) / Math.max(0.01, session?.player.duration ?? 0)));
+  let waveReady = $state(false);
   function onscrub(seconds: number) {
     scrubbing = true;
     scrub = seconds;
@@ -837,20 +840,30 @@
       </div>
     </div>
     {#if shows('timeline')}<div class="timeline">
-        <span>{duration(shownPosition)}</span><input
-          style={`--range-fill:${Math.min(100, (100 * shownPosition) / Math.max(0.01, session?.player.duration ?? 0))}%`}
-          aria-label="Playback position"
-          type="range"
-          min="0"
-          max={Math.max(0.01, (session?.player.duration ?? 0) - 0.01)}
-          step=".01"
-          value={shownPosition}
-          disabled={blocked || !session?.player.running}
-          oninput={(e) => onscrub(Number(e.currentTarget.value))}
-          onchange={(e) => seekTo(Number(e.currentTarget.value))}
-          onpointerup={settleScrub}
-          onpointercancel={settleScrub}
-        /><span>{duration(session?.player.duration ?? 0)}</span>
+        <span>{duration(shownPosition)}</span>
+        <div class="seek" class:wave={waveReady}>
+          <Waveform
+            trackId={session?.preview ? null : (session?.current?.id ?? null)}
+            live={!!session?.player.running}
+            duration={session?.player.duration ?? 0}
+            fill={positionFill}
+            bind:ready={waveReady}
+          /><input
+            style={`--range-fill:${positionFill}%`}
+            aria-label="Playback position"
+            type="range"
+            min="0"
+            max={Math.max(0.01, (session?.player.duration ?? 0) - 0.01)}
+            step=".01"
+            value={shownPosition}
+            disabled={blocked || !session?.player.running}
+            oninput={(e) => onscrub(Number(e.currentTarget.value))}
+            onchange={(e) => seekTo(Number(e.currentTarget.value))}
+            onpointerup={settleScrub}
+            onpointercancel={settleScrub}
+          />
+        </div>
+        <span>{duration(session?.player.duration ?? 0)}</span>
       </div>{/if}
   </div>
   <div
@@ -1246,10 +1259,42 @@
     color: var(--muted);
     font-variant-numeric: tabular-nums;
   }
-  .timeline input {
+  .seek {
+    position: relative;
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    align-items: center;
+    height: 22px;
+  }
+  .seek input {
+    position: relative;
     flex: 1;
     width: 100%;
     min-width: 0;
+  }
+  /* With a waveform behind it the slider drops its own line and keeps a slim playhead. */
+  .seek.wave input {
+    height: 22px;
+  }
+  .seek.wave input::-webkit-slider-runnable-track {
+    height: 22px;
+    background: transparent;
+  }
+  .seek.wave input::-webkit-slider-thumb {
+    width: 4px;
+    height: 22px;
+    margin-top: 0;
+    border-radius: 2px;
+    opacity: 0;
+    transition:
+      opacity 0.15s,
+      box-shadow 0.15s;
+  }
+  .seek.wave:hover input::-webkit-slider-thumb,
+  .seek.wave input:focus-visible::-webkit-slider-thumb,
+  .seek.wave input:active::-webkit-slider-thumb {
+    opacity: 1;
   }
   .output {
     display: flex;

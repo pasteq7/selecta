@@ -212,6 +212,30 @@ input[role='switch']:disabled {
     transform: translateY(8px);
   }
 }
+/* Album open/close in the grid (lib/albumMorph.ts): only the cover moves between its tile and the open band. The page
+   underneath stays live (no cross-fade), so the band's own slide and the grid reflow play as usual. */
+:root[data-morph='album']::view-transition-old(root),
+:root[data-morph='album']::view-transition-old(album-scroller) {
+  display: none;
+}
+:root[data-morph='album']::view-transition-new(root),
+:root[data-morph='album']::view-transition-new(album-scroller),
+:root[data-morph='album']::view-transition-group(album-scroller) {
+  animation: none;
+}
+::view-transition-group-children(album-scroller) {
+  overflow: clip;
+}
+::view-transition-group(album-art) {
+  animation-duration: 360ms;
+  animation-timing-function: cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+::view-transition-old(album-art),
+::view-transition-new(album-art) {
+  animation-duration: 360ms;
+  height: 100%;
+  object-fit: cover;
+}
 /* Like reward in the collection (lib/likeFx.ts), a small echo of Theater's: heart pop with a ring, a band of light
    across the row, and a cover flash in an open album. Colour follows the album band when there is one. */
 .like-fx {

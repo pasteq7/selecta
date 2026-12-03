@@ -1,6 +1,12 @@
 <script lang="ts">
   import { artworkSize, measureArtwork, observeArtwork, thumbnail } from './lib/thumbnails';
-  let { artKey, label = '', small = false }: { artKey: string | null; label?: string; small?: boolean } = $props();
+  // `seed`: an already-loaded image of the same artwork (often smaller), shown instead of the loading shimmer.
+  let {
+    artKey,
+    label = '',
+    small = false,
+    seed = null,
+  }: { artKey: string | null; label?: string; small?: boolean; seed?: string | null } = $props();
   let near = $state(false),
     visible = $state(false),
     size = $state(0);
@@ -52,6 +58,9 @@
       src={loaded.url}
       alt=""
       decoding="async"
+    />{:else if artKey && failedKey !== artKey && seed}<img
+      src={seed}
+      alt=""
     />{:else if artKey && failedKey !== artKey}<span class="skeleton" aria-hidden="true"></span>{:else}<span
       class="blank"
       style:--hue={hue}
