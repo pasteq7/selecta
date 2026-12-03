@@ -456,6 +456,7 @@
               {:else if lib.view === 'albums'}<AlbumGrid
                   padding={lib.collectionPadding}
                   movingWindow={lib.movingWindow || lib.jumping}
+                  following={lib.jumping}
                   artworkMode={lib.artworkMode}
                   size={lib.coverSize}
                   groups={lib.page.groups}

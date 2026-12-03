@@ -8,6 +8,7 @@
   import { albumDr, duration, suspectLabels, type Group, type Page, type DiscBoundary } from './lib/types';
   let {
     movingWindow = false,
+    following = false,
     size = 130,
     padding = 12,
     artworkMode = 'below',
@@ -26,6 +27,8 @@
     onpage,
   }: {
     movingWindow?: boolean;
+    // The list is jumping to the playing track behind a fade: the library places it, so the grid neither holds nor reveals.
+    following?: boolean;
     size?: number;
     padding?: number;
     artworkMode?: 'artwork' | 'below' | 'overlay';
@@ -197,7 +200,8 @@
     prevOpen = key;
     pending = null;
     const band = grid?.querySelector<HTMLElement>('.album-band');
-    if (!key || !previous || key === previous || !band) return;
+    // Following playback, nothing was clicked: holding the old cover in place would undo the jump to the new track.
+    if (!key || !previous || key === previous || !band || untrack(() => following)) return;
     const covers = new Map<string, number>();
     for (const cover of grid.querySelectorAll<HTMLElement>('.album-cover'))
       covers.set(cover.dataset.key!, cover.getBoundingClientRect().top);
@@ -318,6 +322,8 @@
     const ready = inlineReady;
     if (!ready || selected < 0 || reveal === lastReveal) return;
     lastReveal = reveal;
+    // A second, later reveal here would glide against the jump that is already placing the playing track.
+    if (untrack(() => following)) return;
     const timer = setTimeout(
       () => {
         const cover = grid.querySelector<HTMLElement>('.album-cover.expanded');

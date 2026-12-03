@@ -164,6 +164,9 @@ export async function reveal(id: number, clear = false, ensureAlbum = false, fre
       if (!current()) return;
       await tick();
       revealCollection(trackRow(id), null, { instant: true });
+      // Settle while still faded out: a correction after the fade-in reads as a jolt, most often on short windows.
+      await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+      if (current()) revealCollection(trackRow(id), null, { instant: true });
     });
     // An opening album band is still growing (slide transition) when the jump measured it; settle on the track once it rests.
     if (needsExpand)
