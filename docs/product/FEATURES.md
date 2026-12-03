@@ -83,7 +83,7 @@ Settings > Playback > Global hotkeys: Play/Pause, Next, Previous, Stop, Volume U
 
 ### Scrobbling
 
-Settings > Playback > Scrobbling (ListenBrainz only). Opt-in; the user token is validated, DPAPI-encrypted and never returned to the UI. Counted plays that are at least 30 s and heard for half the track or 4 minutes are queued in `library.sqlite3` with the listen and submitted in batches by a background worker to the fixed ListenBrainz endpoint (artist, title, album, start time, duration only; no paths). Retries back off; a refused token halts sending; the queue holds at most 5000. Paused history queues nothing. No now-playing updates, Last.fm or history import.
+Settings > Playback > Scrobbling (ListenBrainz only). Opt-in; the user token is validated, DPAPI-encrypted and never returned to the UI. Counted plays that are at least 30 s and heard for half the track or 4 minutes are queued in `library.sqlite3` with the listen and submitted in batches by a background worker to the fixed ListenBrainz endpoint (artist, title, album, start time, duration only; no paths). Retries back off; a refused token halts sending; the queue holds at most 5000. Paused history queues nothing. A library track that keeps playing for 5 s is sent once as "playing now" (same fields, no time; previews, short or unnamed tracks and paused history send nothing; a failure is not retried). No Last.fm or history import.
 
 ### Equalizer
 

@@ -44,5 +44,10 @@ impl Session {
             library::listens::Active::start(current.as_ref().expect("current track"))
         });
         listen.observe(position, playing);
+        if playing {
+            if let Some(track) = current {
+                library::scrobble::playing(track, listen.started_at);
+            }
+        }
     }
 }

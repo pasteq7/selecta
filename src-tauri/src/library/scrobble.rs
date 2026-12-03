@@ -1,7 +1,8 @@
 //! Opt-in ListenBrainz scrobbling. Counted plays that meet the scrobble rule are queued in the
 //! library database while the setting is on, and a background worker submits them to the one
 //! fixed ListenBrainz endpoint. Only artist, title, album, start time and duration are sent (never
-//! paths or file names). The user token is DPAPI-encrypted in `preferences.sqlite3`; the UI can
+//! paths or file names). A track that keeps playing for a few seconds is also announced as
+//! "playing now", which ListenBrainz shows on the profile but does not keep. The user token is DPAPI-encrypted in `preferences.sqlite3`; the UI can
 //! save or remove it but never reads it back.
 use super::*;
 use rusqlite::OptionalExtension;
@@ -30,6 +31,50 @@ static STATE: Mutex<State> = Mutex::new(State {
 });
 fn state() -> std::sync::MutexGuard<'static, State> {
     STATE.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// The track to announce as playing now; `key` is (track id, listen start) so a repeat counts again.
+#[derive(Clone)]
+struct Announce {
+    key: (i64, i64),
+    row: Row,
+    since: std::time::Instant,
+    sent: bool,
+}
+static NOW: Mutex<Option<Announce>> = Mutex::new(None);
+/// How long a track must keep playing before it is announced, so quick skips send nothing.
+const NOW_DELAY: Duration = Duration::from_secs(5);
+
+/// Called on every playback tick while a library track plays; cheap when nothing changed.
+pub fn playing(track: &query::Track, started_at: i64) {
+    let mut now = NOW.lock().unwrap_or_else(|e| e.into_inner());
+    let key = (track.id, started_at);
+    if now.as_ref().is_some_and(|a| a.key == key) {
+        return;
+    }
+    *now = Some(Announce {
+        key,
+        row: Row {
+            id: 0,
+            listened_at: started_at,
+            artist: track.artist.clone(),
+            title: track.title.clone(),
+            album: track.album.clone(),
+            duration_ms: (track.duration * 1000.) as i64,
+        },
+        since: std::time::Instant::now(),
+        sent: false,
+    });
+}
+/// The announcement to send now, if one has played long enough and is not sent yet.
+fn due_announce() -> Option<Row> {
+    let mut now = NOW.lock().unwrap_or_else(|e| e.into_inner());
+    let a = now.as_mut()?;
+    if a.sent || a.since.elapsed() < NOW_DELAY {
+        return None;
+    }
+    a.sent = true;
+    Some(a.row.clone())
 }
 
 /// The usual scrobble rule: a track of at least 30 s, heard for half its length or 4 minutes.
@@ -67,6 +112,7 @@ pub(super) fn enqueue(db: &Connection, listens: &[listens::Listen]) -> rusqlite:
     Ok(())
 }
 
+#[derive(Clone)]
 struct Row {
     id: i64,
     listened_at: i64,
@@ -78,26 +124,38 @@ struct Row {
 fn clip(s: &str) -> String {
     s.chars().take(255).collect()
 }
+fn metadata(r: &Row) -> Value {
+    let mut meta = json!({
+        "artist_name": clip(&r.artist),
+        "track_name": clip(&r.title),
+        "additional_info": {
+            "media_player": "Selecta",
+            "submission_client": "Selecta",
+            "duration_ms": r.duration_ms,
+        },
+    });
+    if !r.album.trim().is_empty() {
+        meta["release_name"] = json!(clip(&r.album));
+    }
+    meta
+}
 fn payload(rows: &[Row]) -> Value {
     let listens: Vec<Value> = rows
         .iter()
-        .map(|r| {
-            let mut meta = json!({
-                "artist_name": clip(&r.artist),
-                "track_name": clip(&r.title),
-                "additional_info": {
-                    "media_player": "Selecta",
-                    "submission_client": "Selecta",
-                    "duration_ms": r.duration_ms,
-                },
-            });
-            if !r.album.trim().is_empty() {
-                meta["release_name"] = json!(clip(&r.album));
-            }
-            json!({"listened_at": r.listened_at, "track_metadata": meta})
-        })
+        .map(|r| json!({"listened_at": r.listened_at, "track_metadata": metadata(r)}))
         .collect();
     json!({"listen_type": "import", "payload": listens})
+}
+/// A "playing now" submission carries no timestamp.
+fn now_payload(r: &Row) -> Value {
+    json!({"listen_type": "playing_now", "payload": [{"track_metadata": metadata(r)}]})
+}
+/// Same names rule as a scrobble; the length rule is checked when the listen ends.
+fn announceable(r: &Row) -> bool {
+    r.duration_ms >= 30_000
+        && !r.title.trim().is_empty()
+        && !r.artist.trim().is_empty()
+        && r.artist != "Unknown artist"
 }
 
 enum Outcome {
@@ -351,24 +409,45 @@ fn submit_queue(lib: &Library, base: &str) -> Result<()> {
     Ok(())
 }
 
-/// Background worker: wakes every 15 s and does nothing unless scrobbling is on with a saved token.
+/// Sends a due "playing now" announcement. Failures are not retried (the moment has passed)
+/// and only a refused token is reported.
+fn announce(lib: &Library, base: &str) -> Result<()> {
+    let Some(row) = due_announce() else {
+        return Ok(());
+    };
+    let db = lib.connect()?;
+    if !enabled(&db) || listens::paused(&db) || !announceable(&row) || state().rejected {
+        return Ok(());
+    }
+    let Some((token, _)) = load_token(lib)? else {
+        return Ok(());
+    };
+    if let Outcome::Rejected(message) =
+        tauri::async_runtime::block_on(post(base, &token, &now_payload(&row)))
+    {
+        let mut s = state();
+        s.rejected = true;
+        s.error = message;
+    }
+    Ok(())
+}
+
+/// Background worker: checks for a "playing now" announcement every 0.25 s and submits the
+/// queue every 15 s; it does nothing unless scrobbling is on with a saved token.
 pub fn start(lib: &Arc<Library>, stop: Arc<AtomicBool>) {
     let weak = Arc::downgrade(lib);
     std::thread::spawn(move || {
-        let wait = |secs: u64| {
-            for _ in 0..secs * 4 {
-                if stop.load(Ordering::Relaxed) {
-                    return;
-                }
-                std::thread::sleep(Duration::from_millis(250));
-            }
-        };
-        wait(30);
+        // The first queue submission waits 30 s after launch.
+        let mut ticks: u32 = 60;
         while !stop.load(Ordering::Relaxed) {
+            std::thread::sleep(Duration::from_millis(250));
             let Some(lib) = weak.upgrade() else { break };
-            let _ = submit_queue(&lib, API);
-            drop(lib);
-            wait(15);
+            let _ = announce(&lib, API);
+            ticks += 1;
+            if ticks >= 120 {
+                ticks = 60;
+                let _ = submit_queue(&lib, API);
+            }
         }
     });
 }
@@ -455,6 +534,16 @@ mod tests {
         assert_eq!(meta["track_name"], "T");
         assert!(meta.get("release_name").is_none(), "empty album is omitted");
         assert_eq!(body["payload"][0]["listened_at"], 1_700_000_000);
+        let now = now_payload(&rows[0]);
+        assert_eq!(now["listen_type"], "playing_now");
+        assert!(now["payload"][0].get("listened_at").is_none());
+        assert_eq!(now["payload"][0]["track_metadata"]["track_name"], "T");
+        assert!(announceable(&rows[0]));
+        let short = Row {
+            duration_ms: 20_000,
+            ..rows[0].clone()
+        };
+        assert!(!announceable(&short));
     }
 
     /// One-shot local server: answers a single request with `status` and returns the raw request text.
@@ -517,6 +606,32 @@ mod tests {
             };
             assert!(ok, "HTTP {code} mapped to the wrong outcome");
         }
+    }
+
+    #[test]
+    fn playing_now_waits_and_is_sent_once() {
+        let row = Row {
+            id: 0,
+            listened_at: 1,
+            artist: "A".into(),
+            title: "T".into(),
+            album: String::new(),
+            duration_ms: 200_000,
+        };
+        let set = |age: Duration| {
+            *NOW.lock().unwrap() = Some(Announce {
+                key: (1, 1),
+                row: row.clone(),
+                since: std::time::Instant::now() - age,
+                sent: false,
+            });
+        };
+        set(Duration::from_secs(1));
+        assert!(due_announce().is_none(), "a quick skip sends nothing");
+        set(NOW_DELAY + Duration::from_secs(1));
+        assert!(due_announce().is_some());
+        assert!(due_announce().is_none(), "announced once");
+        *NOW.lock().unwrap() = None;
     }
 
     #[test]
