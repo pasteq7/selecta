@@ -631,12 +631,12 @@
 <style>
   /* A strip in the space the controls leave, never over the artwork. Brighter in intense sections. */
   .spectrum {
-    position: absolute;
-    left: 50%;
-    bottom: clamp(24px, 8cqh, 64px);
-    transform: translateX(-50%);
+    position: relative;
+    flex: none;
+    align-self: center;
     width: min(calc(100% - 48px), 560px);
-    height: clamp(36px, 9cqh, 80px);
+    height: var(--spectrum-h, 48px);
+    margin-bottom: -6px;
     z-index: 1;
     pointer-events: none;
     opacity: 0;

@@ -71,7 +71,7 @@
   $effect(() => {
     const saved = JSON.stringify(blur);
     try {
-      localStorage.setItem('selecta.theaterBlur', saved);
+      localStorage.setItem('selecta.theaterBlur2', saved);
     } catch {
       /* private mode: settings just last for this session */
     }
@@ -485,6 +485,8 @@
     --canvas: #08080b;
     --accent: #e4e3ec;
     --on-accent: #14131a;
+    /* The spectrum is its own row between the cover and the controls, so the cover never has to guess around it. */
+    --spectrum-h: clamp(28px, 5cqh, 48px);
     color-scheme: dark;
     position: fixed;
     inset: 0;
@@ -546,10 +548,6 @@
   .theater.docked {
     --side: 260px;
   }
-  .theater.side :global(.spectrum) {
-    left: calc((100% - var(--side)) / 2);
-    width: min(calc(100% - var(--side) - 48px), 560px);
-  }
   /* The cover stays still and carries a soft glow in the album colour. */
   /* Intense sections slowly widen and brighten the halo; it never flashes on hits. */
   .halo {
@@ -571,7 +569,7 @@
     border: 0;
     border-radius: 0;
     transform: translate(-50%, -50%) scale(16);
-    filter: blur(var(--blur, 0.8px)) brightness(0.62) saturate(1.4);
+    filter: blur(var(--blur, 1.2px)) brightness(0.62) saturate(1.4);
     animation: -global-theater-drift 240s ease-in-out infinite alternate;
   }
   /* Very slow, barely noticeable drift so the backdrop is never a frozen picture. */
@@ -630,7 +628,7 @@
   }
   .frame {
     position: relative;
-    width: min(100%, 100cqh - 190px, 100cqw - 20px);
+    width: min(100%, 100cqh - 176px - var(--spectrum-h), 100cqw - 20px);
     aspect-ratio: 1;
   }
   /* A docked queue is a full-height column on the right that stays put when the controls hide;
@@ -827,7 +825,7 @@
   }
   /* Track credit under the cover: one fixed place and size whether the controls are shown or hidden. */
   .stack {
-    width: min(100%, 100cqh - 190px, 100cqw - 20px);
+    width: min(100%, 100cqh - 176px - var(--spectrum-h), 100cqw - 20px);
     display: flex;
     flex-direction: column;
     align-items: center;
@@ -1083,7 +1081,7 @@
       display: none;
     }
     .stack {
-      width: min(100%, 100cqh - 110px);
+      width: min(100%, 100cqh - 110px - var(--spectrum-h));
     }
   }
   @media (prefers-reduced-motion: reduce) {
