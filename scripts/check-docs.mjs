@@ -1,0 +1,53 @@
+// Keeps the project's Markdown docs from growing without bound.
+// Run with `npm run docs:check` (also part of CI). Raise a limit only on purpose.
+import { readdirSync, readFileSync, statSync } from 'node:fs';
+import { join, relative } from 'node:path';
+
+const root = new URL('..', import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1');
+const KB = 1024;
+
+// Maximum size in bytes per file. Anything not listed gets DEFAULT_LIMIT.
+const limits = {
+  'CHANGELOG.md': 12 * KB,
+  'README.md': 8 * KB,
+  'CONTRIBUTING.md': 12 * KB,
+  'SECURITY.md': 4 * KB,
+  'docs/product/FEATURES.md': 32 * KB,
+  'docs/product/ARCHITECTURE.md': 32 * KB,
+  'docs/product/GUIDE.md': 16 * KB,
+};
+const DEFAULT_LIMIT = 16 * KB;
+const MAX_LINE = { 'CHANGELOG.md': 240 }; // changelog entries are one-liners, not essays
+
+function* markdown(dir) {
+  for (const name of readdirSync(dir)) {
+    if (['node_modules', 'target', '.git', '.local', 'dist', 'third-party'].includes(name)) continue;
+    const path = join(dir, name);
+    if (statSync(path).isDirectory()) yield* markdown(path);
+    else if (name.endsWith('.md')) yield path;
+  }
+}
+
+const problems = [];
+for (const file of markdown(root)) {
+  const rel = relative(root, file).replaceAll('\\', '/');
+  if (rel.startsWith('.github/')) continue; // short templates
+  const text = readFileSync(file, 'utf8');
+  const size = Buffer.byteLength(text);
+  const limit = limits[rel] ?? DEFAULT_LIMIT;
+  if (size > limit) {
+    problems.push(`${rel}: ${size} bytes, limit ${limit}. Trim it or split it; do not just raise the limit.`);
+  }
+  const maxLine = MAX_LINE[rel];
+  if (maxLine) {
+    text.split(/\r?\n/).forEach((line, i) => {
+      if (line.length > maxLine) problems.push(`${rel}:${i + 1}: line is ${line.length} chars, limit ${maxLine}.`);
+    });
+  }
+}
+
+if (problems.length) {
+  console.error(problems.join('\n'));
+  process.exit(1);
+}
+console.log('docs ok');

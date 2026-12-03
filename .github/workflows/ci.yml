@@ -29,6 +29,7 @@ jobs:
       # cmdlets such as Get-FileHash, so this step runs under Windows PowerShell itself.
       - run: npm run setup
         shell: powershell
+      - run: npm run docs:check
       - run: npm run format:check
       - run: npm run build
       - run: npm run lint

@@ -69,7 +69,7 @@ Run the checks that match your change, once, when you are done editing:
 | UI only (Svelte, TypeScript, CSS) | `npm run format:check` and `npm run build` |
 | Rust | `npm run lint`, then `cargo test --locked --manifest-path src-tauri/Cargo.toml --features harness <module>` |
 | Native calls, dependencies, Tauri config or capabilities | `npm run desktop:build` |
-| Docs | links resolve |
+| Docs | `npm run docs:check` and links resolve |
 
 `npm run format` fixes formatting.
 
@@ -82,4 +82,11 @@ Run the checks that match your change, once, when you are done editing:
 - Do not commit `.env` files, keys, music, profiles, caches, build output or installers.
 - Keep changes small and focused. Update the matching section of [FEATURES](docs/product/FEATURES.md) when behaviour changes.
 
-More background: [ARCHITECTURE](docs/product/ARCHITECTURE.md), [GUIDE](docs/product/GUIDE.md) (longer usage and verification notes) and the [CHANGELOG](CHANGELOG.md) (development log).
+## Keeping docs small
+
+- **CHANGELOG** lists user-visible changes only: one short line each, under the release that ships it (or `Unreleased`). Do not log refactors, CI tweaks, test commands, "verified" or "not eyeballed" notes; those belong in the commit message or pull request.
+- **FEATURES** describes current behaviour, and **ARCHITECTURE** describes current design. Rewrite a section when behaviour changes; do not append history.
+- No planning notes, status files or session logs in the repository (`.local/` is ignored and is the place for those).
+- `npm run docs:check` enforces a size limit per file (and a line length for the changelog) and runs in CI. When it fails, trim the doc rather than raising the limit.
+
+More background: [ARCHITECTURE](docs/product/ARCHITECTURE.md), [GUIDE](docs/product/GUIDE.md) (longer usage notes) and the [CHANGELOG](CHANGELOG.md).
