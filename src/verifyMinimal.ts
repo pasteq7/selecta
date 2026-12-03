@@ -163,7 +163,7 @@ export async function verifyMinimal() {
   document.querySelector<HTMLDialogElement>('.settings-dialog')?.close();
   document.querySelector<HTMLButtonElement>('[aria-label="Open activity"]')!.click();
   await until(() => !!document.querySelector('.activity-strip nav'), 'Activity drawer opens');
-  for (const heading of ['Import', 'Programs', 'Runs', 'AI']) {
+  for (const heading of ['Import', 'Programs', 'Runs', 'Discovery']) {
     Array.from(document.querySelectorAll<HTMLButtonElement>('.activity-strip nav button'))
       .find((button) => button.textContent?.trim() === heading)!
       .click();
@@ -196,6 +196,6 @@ export async function verifyMinimal() {
     queueNativeRepeat: true,
     playbackSettingsNativeResume: true,
     groupedTitlebarIcons: true,
-    activityTabs: ['Import', 'Programs', 'Runs', 'AI'],
+    activityTabs: ['Import', 'Programs', 'Runs', 'Discovery'],
   };
 }
