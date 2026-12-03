@@ -7,6 +7,8 @@ Test commands, verification notes and the reasoning behind a change belong in th
 
 ## [Unreleased]
 
+## [0.1.6] - 2026-12-03
+
 - The Windows media flyout shows the track's progress and lets you seek.
 - The Windows media flyout no longer shows a second entry named after the file, and media keys always reach Selecta.
 - ListenBrainz shows what you're playing now, not only finished listens.
@@ -87,7 +89,8 @@ First public release.
 - New Cuecut app icon; the title bar and taskbar icons follow the theme.
 - Bundled fonts, app-wide tooltips and consistent switches.
 
-[Unreleased]: https://github.com/pasteq7/selecta/compare/v0.1.5...HEAD
+[Unreleased]: https://github.com/pasteq7/selecta/compare/v0.1.6...HEAD
+[0.1.6]: https://github.com/pasteq7/selecta/compare/v0.1.5...v0.1.6
 [0.1.5]: https://github.com/pasteq7/selecta/compare/v0.1.4...v0.1.5
 [0.1.4]: https://github.com/pasteq7/selecta/compare/v0.1.3...v0.1.4
 [0.1.3]: https://github.com/pasteq7/selecta/compare/v0.1.2...v0.1.3
