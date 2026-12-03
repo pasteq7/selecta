@@ -522,12 +522,7 @@
                   {lib.windowError}
                 </span><button onclick={() => void load(true, 'refresh changed collection')}>
                   Refresh collection
-                </button>{:else if lib.page?.total && !(lib.playlistId !== null && lib.offset === 0 && lib.page.tracks.length >= lib.page.total)}<span>
-                  {lib.offset + 1}–{Math.min(
-                    lib.offset + (lib.view === 'tracks' ? lib.page.tracks.length : lib.page.groups.length),
-                    lib.page.total
-                  )} of {lib.page.total.toLocaleString()}
-                </span>{/if}
+                </button>{/if}
             </div>
           </div>
           <NowPill scroller={results} />

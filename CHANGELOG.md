@@ -11,6 +11,7 @@ Test commands, verification notes and the reasoning behind a change belong in th
 - The player bar's seek bar can show the playing track's waveform (Settings > Appearance, or right-click the player bar).
 - Opening an album flies its cover from the grid into the album panel, and a soft glow from the cover lights the panel.
 - Track details is redesigned and always fits the window, with Save kept in reach at any text size.
+- The library no longer shows the "1–6 of 6" count below the list.
 
 ## [0.1.6] - 2026-12-03
 
