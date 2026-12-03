@@ -346,14 +346,7 @@ pub async fn edit_queue(
     blocking(move || {
         let _guard = gate.lock().map_err(|_| "Playback unavailable".to_owned())?;
         check_playback_job(&lib)?;
-        if let Some(mut p) = foundation
-            .lock()
-            .map_err(|_| "Player unavailable".to_owned())?
-            .player
-            .take()
-        {
-            p.shutdown()?;
-        }
+        crate::stop_harness_player(&foundation)?;
         s.lock()
             .map_err(|_| "Player unavailable".to_owned())?
             .edit_queue(&lib, revision, action)
@@ -460,14 +453,7 @@ pub async fn start_library_job(
         let foundation = foundation.inner().clone();
         return blocking(move || {
             let _guard = gate.lock().map_err(|_| "Playback unavailable".to_owned())?;
-            if let Some(mut p) = foundation
-                .lock()
-                .map_err(|_| "Player unavailable".to_owned())?
-                .player
-                .take()
-            {
-                p.shutdown()?;
-            }
+            crate::stop_harness_player(&foundation)?;
             s.lock()
                 .map_err(|_| "Player unavailable".to_string())?
                 .stop()?;
@@ -565,14 +551,7 @@ pub async fn play_library(
     blocking(move || {
         let _guard = gate.lock().map_err(|_| "Playback unavailable".to_owned())?;
         check_playback_job(&lib)?;
-        if let Some(mut p) = foundation
-            .lock()
-            .map_err(|_| "Player unavailable".to_owned())?
-            .player
-            .take()
-        {
-            p.shutdown()?;
-        }
+        crate::stop_harness_player(&foundation)?;
         let mut s = session
             .lock()
             .map_err(|_| "Player unavailable".to_string())?;
@@ -599,14 +578,7 @@ pub async fn library_transport(
     let result = blocking(move || {
         let _guard = gate.lock().map_err(|_| "Playback unavailable".to_owned())?;
         check_playback_job(&lib)?;
-        if let Some(mut p) = foundation
-            .lock()
-            .map_err(|_| "Player unavailable".to_owned())?
-            .player
-            .take()
-        {
-            p.shutdown()?;
-        }
+        crate::stop_harness_player(&foundation)?;
         s.lock()
             .map_err(|_| "Player unavailable".to_string())?
             .transport(&lib, action)

@@ -4,6 +4,7 @@ use std::{
     os::windows::fs::{MetadataExt, OpenOptionsExt},
     path::{Path, PathBuf},
 };
+use windows_sys::Win32::Storage::FileSystem::FILE_ATTRIBUTE_REPARSE_POINT;
 
 pub const IDENTITY: &str = "dev.selecta.a1e48c8e";
 pub struct Profile {
@@ -16,7 +17,7 @@ pub fn reject_reparse(path: &Path) -> Result<(), String> {
     for part in path.components() {
         current.push(part);
         if let Ok(meta) = fs::symlink_metadata(&current) {
-            if meta.file_attributes() & 0x400 != 0 {
+            if meta.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0 {
                 return Err("Profile/fixture path contains a junction or symlink".into());
             }
         }

@@ -8,6 +8,7 @@ use crate::{caller, Fault};
     deny_unknown_fields
 )]
 pub enum Action {
+    #[cfg(feature = "harness")]
     PrepareFixtures {},
     ChooseSources {
         source_kind: String,
@@ -68,7 +69,7 @@ pub enum Action {
     },
 }
 #[tauri::command]
-pub fn m3_status(
+pub fn transfer_status(
     window: tauri::WebviewWindow,
     state: tauri::State<'_, Arc<Service>>,
 ) -> std::result::Result<Overview, Fault> {
@@ -76,7 +77,7 @@ pub fn m3_status(
     state.overview().map_err(Into::into)
 }
 #[tauri::command]
-pub async fn m3_action(
+pub async fn transfer_action(
     window: tauri::WebviewWindow,
     state: tauri::State<'_, Arc<Service>>,
     runtime: tauri::State<'_, crate::library_api::Runtime>,
@@ -88,6 +89,7 @@ pub async fn m3_action(
     let gate = runtime.gate.clone();
     tauri::async_runtime::spawn_blocking(move || -> Result<serde_json::Value> {
         let value = match action {
+            #[cfg(feature = "harness")]
             Action::PrepareFixtures {} => {
                 serde_json::to_value(service.prepare_fixtures()?).map_err(err)?
             }

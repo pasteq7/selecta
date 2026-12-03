@@ -9,7 +9,7 @@ use std::{
     path::{Path, PathBuf},
     sync::{
         atomic::{AtomicBool, Ordering},
-        Arc, Mutex, OnceLock,
+        Arc, Mutex, MutexGuard, OnceLock, PoisonError,
     },
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
@@ -199,6 +199,10 @@ pub struct Service {
 }
 
 impl Service {
+    /// Update state stays usable after a panic elsewhere: every write leaves it consistent.
+    fn state(&self) -> MutexGuard<'_, Inner> {
+        self.inner.lock().unwrap_or_else(PoisonError::into_inner)
+    }
     pub fn new(
         profile: &Path,
         exe_dir: &Path,
@@ -237,7 +241,7 @@ impl Service {
             std::thread::sleep(FIRST_CHECK);
             loop {
                 let due = {
-                    let inner = service.inner.lock().unwrap();
+                    let inner = service.state();
                     inner.prefs.auto_check
                         && !matches!(inner.phase, Phase::Downloading | Phase::Ready)
                 };
@@ -250,7 +254,7 @@ impl Service {
     }
 
     pub fn status(&self) -> Status {
-        let inner = self.inner.lock().unwrap();
+        let inner = self.state();
         let update = inner.update.as_ref();
         Status {
             current: env!("CARGO_PKG_VERSION"),
@@ -309,7 +313,7 @@ impl Service {
             }
             Action::Restart => {
                 let ready = {
-                    let inner = self.inner.lock().unwrap();
+                    let inner = self.state();
                     inner.bytes.is_some() || inner.staged
                 };
                 if !ready {
@@ -340,7 +344,7 @@ impl Service {
     pub fn install_pending(&self) {
         let restart = self.restart.load(Ordering::SeqCst);
         if self.mode == Some(Mode::Portable) {
-            if !self.inner.lock().unwrap().staged {
+            if !self.state().staged {
                 return;
             }
             match crate::portable::swap(&self.exe_dir) {
@@ -359,7 +363,7 @@ impl Service {
             return;
         }
         let (update, bytes) = {
-            let inner = self.inner.lock().unwrap();
+            let inner = self.state();
             match (&inner.update, &inner.bytes) {
                 (Some(update), Some(bytes)) => (update.clone(), bytes.clone()),
                 _ => return,
@@ -377,7 +381,7 @@ impl Service {
         if self.busy.swap(true, Ordering::SeqCst) {
             return;
         }
-        if self.inner.lock().unwrap().phase == Phase::Ready {
+        if self.state().phase == Phase::Ready {
             self.busy.store(false, Ordering::SeqCst);
             return;
         }
@@ -431,7 +435,7 @@ impl Service {
         if self.busy.swap(true, Ordering::SeqCst) {
             return;
         }
-        let Some(update) = self.inner.lock().unwrap().update.clone() else {
+        let Some(update) = self.state().update.clone() else {
             self.busy.store(false, Ordering::SeqCst);
             return;
         };
@@ -447,7 +451,7 @@ impl Service {
         let result = update
             .download(
                 move |chunk, total| {
-                    let mut inner = progress.inner.lock().unwrap();
+                    let mut inner = progress.state();
                     inner.downloaded += chunk as u64;
                     inner.total = total;
                     let percent = total.map_or(0, |t| inner.downloaded * 100 / t.max(1));
@@ -488,7 +492,7 @@ impl Service {
     }
 
     fn change(&self, f: impl FnOnce(&mut Inner)) {
-        f(&mut self.inner.lock().unwrap());
+        f(&mut self.state());
         self.emit();
     }
 
@@ -499,7 +503,7 @@ impl Service {
     }
 
     fn save_prefs(&self) -> Result<(), String> {
-        let prefs = self.inner.lock().unwrap().prefs.clone();
+        let prefs = self.state().prefs.clone();
         let bytes = serde_json::to_vec_pretty(&prefs).map_err(|e| e.to_string())?;
         crate::profile::reject_reparse(&self.prefs_path)?;
         std::fs::write(&self.prefs_path, bytes).map_err(|e| e.to_string())

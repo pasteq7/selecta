@@ -27,8 +27,9 @@ function select(label: string, value: string) {
   node.value = value;
   node.dispatchEvent(new Event('change', { bubbles: true }));
 }
-const status = () => invoke<TransferStatus>('m3_status');
-const act = <T = unknown>(kind: string, data: object = {}) => invoke<T>('m3_action', { action: { kind, ...data } });
+const status = () => invoke<TransferStatus>('transfer_status');
+const act = <T = unknown>(kind: string, data: object = {}) =>
+  invoke<T>('transfer_action', { action: { kind, ...data } });
 async function capture(name: string) {
   await invoke('verification_phase', { phase: 'workflow-capture-' + name });
   await delay(1500);

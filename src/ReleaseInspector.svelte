@@ -90,7 +90,7 @@
     const token = epoch,
       id = record.id;
     const results = await Promise.allSettled([
-      invoke<TransferStatus>('m3_status'),
+      invoke<TransferStatus>('transfer_status'),
       act<{ choices: RunDestination[] }>('runTargets', { id }),
     ]);
     if (token !== epoch) return;
@@ -108,7 +108,7 @@
   async function refreshPrograms() {
     const token = epoch;
     try {
-      const next = (await invoke<TransferStatus>('m3_status')).programs;
+      const next = (await invoke<TransferStatus>('transfer_status')).programs;
       if (token !== epoch) return;
       programs = next;
       const preferred = localStorage.getItem('selecta.defaultProgram');

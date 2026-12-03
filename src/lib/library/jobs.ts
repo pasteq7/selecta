@@ -194,7 +194,7 @@ export async function measure() {
 
 export async function prepareImportFixtures() {
   try {
-    await invoke('m3_action', { action: { kind: 'prepareFixtures' } });
+    await invoke('transfer_action', { action: { kind: 'prepareFixtures' } });
     await refreshRoots();
     lib.activityOpen = true;
     lib.transferTab = 'imports';
@@ -204,7 +204,8 @@ export async function prepareImportFixtures() {
 }
 
 export async function checkFoundation() {
-  lib.busy = 'Checking M0 regression';
+  lib.busy = 'Checking playback regression';
+  lib.checkingPlayback = true;
   lib.error = '';
   try {
     lib.foundationReport = await invoke('verify_m0');
@@ -213,5 +214,6 @@ export async function checkFoundation() {
     lib.error = message(e);
   } finally {
     lib.busy = '';
+    lib.checkingPlayback = false;
   }
 }

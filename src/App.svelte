@@ -233,7 +233,7 @@
   />{/if}
 {#if recap}{#key recap.kind + recap.key}<Recap
       period={recap}
-      disabled={!!lib.busy || !!lib.verifying}
+      disabled={lib.locked}
       onclose={() => (recap = null)}
       onplaytrack={playTopTrack}
       onsave={saveTop}
@@ -362,7 +362,7 @@
       albumKey={lib.albumKey}
       currentId={lib.currentId}
       revision={lib.page?.revision}
-      disabled={!!lib.busy || !!lib.verifying || lib.measuring}
+      disabled={lib.locked || lib.measuring}
       starting={lib.startingGenre}
       ongenrepage={genrePage}
       onfindgenre={findGenre}
@@ -396,7 +396,7 @@
             covers={lib.openPlaylistRecord?.covers}
             seconds={lib.search ? undefined : lib.openPlaylistRecord?.seconds}
             empty={!lib.page?.total}
-            blocked={!!lib.busy || lib.verifying}
+            blocked={lib.locked}
             mix={!!lib.openPlaylistRecord?.mix}
             smart={!!lib.openPlaylistRecord?.smart}
             onedit={() => (lib.smartDialog = { playlist: lib.openPlaylistRecord ?? null })}
@@ -447,7 +447,7 @@
                   numberFrom={lib.playlistId !== null && lib.sort === 'playlist' && !lib.descending
                     ? lib.offset
                     : undefined}
-                  disabled={!!lib.busy || lib.verifying || lib.loading}
+                  disabled={lib.locked || lib.loading}
                   onplay={(id) => play(false, id)}
                   onlike={like}
                   onedit={(id) => (lib.editing = id)}
@@ -465,7 +465,7 @@
                   error={lib.inlineError}
                   offset={lib.inlineOffset}
                   currentId={lib.currentId}
-                  disabled={!!lib.busy || !!lib.verifying || lib.loading}
+                  disabled={lib.locked || lib.loading}
                   onexpand={(g, at = 0) => {
                     if (lib.expanded === g.key && at === 0 && !lib.inlineError) {
                       lib.expanded = null;
@@ -494,7 +494,7 @@
                   currentId={lib.currentId}
                   loading={lib.loading}
                   measuring={lib.measuring}
-                  blocked={!!lib.busy || lib.verifying}
+                  blocked={lib.locked}
                   ontoggle={toggle}
                   onexpand={(group, at) => expand(group, at)}
                   onplay={(shuffle, id, group) => play(shuffle, id, scope(group))}
@@ -538,7 +538,7 @@
           playlists={lib.playlists}
           openId={lib.playlistId}
           size={lib.coverSize}
-          disabled={!!lib.busy || !!lib.verifying || lib.measuring}
+          disabled={lib.locked || lib.measuring}
           onopen={openPlaylist}
           onplay={(id) =>
             void playFilter({ playlistId: id }, lib.playlists.find((p) => p.id === id)?.name ?? 'Playlist')}
@@ -554,7 +554,7 @@
           padding={lib.collectionPadding}
           artworkMode={lib.artworkMode}
           revision={lib.page?.revision ?? null}
-          disabled={!!lib.busy || !!lib.verifying}
+          disabled={lib.locked}
           currentId={lib.currentId}
           onplay={(g, id) =>
             void playFilter({ group: { kind: 'album', key: g.key } }, g.label, { startId: id ?? null })}
@@ -568,7 +568,7 @@
       <div class="screen">
         <Stats
           revision={lib.playerToken}
-          disabled={!!lib.busy || !!lib.verifying}
+          disabled={lib.locked}
           onartist={(name) => void selectArtist(name)}
           onalbum={(key, label) => void selectAlbum(key, label)}
           onplayalbum={(key, label) => void playFilter({ group: { kind: 'album', key } }, label)}
@@ -686,7 +686,7 @@
   bind:viewMode={lib.viewMode}
   onmodes={(value) => (lib.playerModes = value)}
   refreshToken={lib.playerToken}
-  blocked={!!lib.verifying || lib.busy === 'Checking M0 regression'}
+  blocked={lib.verifying || lib.checkingPlayback}
   ontrack={playing}
   onedit={(id) => (lib.editing = id)}
   onerror={(value) => (lib.error = value)}

@@ -156,6 +156,8 @@ class LibraryStore {
   notice = $state('');
   job = $state<Job | null>(null);
   busy = $state('');
+  // The harness playback regression check is running; the player bar stays hands-off meanwhile.
+  checkingPlayback = $state(false);
   // Genre whose playback is starting (null = all genres); undefined when none. Shown as a spinner on its Play button.
   startingGenre = $state<string | null | undefined>(undefined);
   currentId = $state<number | null>(null);
@@ -185,6 +187,8 @@ class LibraryStore {
   openPlaylistRecord = $derived(this.playlists.find((p) => p.id === this.playlistId));
   running = $derived(this.job?.state === 'running');
   verifying = $derived(this.running && this.job?.kind === 'verify');
+  // A one-off job or library verification owns the app; actions that would race it are disabled.
+  locked = $derived(!!this.busy || this.verifying);
   totalTracks = $derived(this.roots.reduce((sum, root) => sum + root.tracks, 0));
   selectedRoot = $derived(this.roots.find((root) => root.id === this.rootId));
   filtered = $derived(

@@ -86,7 +86,7 @@
                 : 'Idle'
   );
   async function action<T = unknown>(kind: string, data: object = {}): Promise<T> {
-    return invoke('m3_action', { action: { kind, ...data } });
+    return invoke('transfer_action', { action: { kind, ...data } });
   }
   // Rust pings `transfers-changed` on every job, review, program or log change; a ping during a
   // refresh runs one more afterwards so the last change is never missed.
@@ -101,7 +101,7 @@
     refreshAgain = false;
     const epoch = statusEpoch;
     try {
-      const next = await invoke<Status>('m3_status');
+      const next = await invoke<Status>('transfer_status');
       if (!active || epoch !== statusEpoch) return;
       status = next;
       if (selected === null || !next.jobs.some((j) => j.id === selected))
