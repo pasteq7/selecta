@@ -18,6 +18,7 @@ import { lib } from './store.svelte';
 import { expand, genrePage, load, reveal } from './browse';
 import { playFilter } from './playback';
 import { theaterMorph } from '../theaterMorph';
+import { fadeThrough } from '../collectionScroll';
 import { lyricsView, setLyricsOpen } from '../lyrics.svelte';
 import { savedLibrary, savedPlaylistPlaces, type LibraryPlace, type PlaylistPlace } from '../savedState';
 
@@ -266,13 +267,16 @@ export async function showLibrary() {
   lib.followRequest++;
   const token = ++lib.genreNav;
   lib.navigating = false;
-  resetFocus();
-  lib.screen = 'library';
-  if (!before) {
-    await load(true, 'categories');
-    return;
-  }
-  await restoreLibrary(before, token, 'categories');
+  // On screen, the playlist fades out and the library fades in already in place: the grid, its open album and
+  // its scroll position are rebuilt while the list is invisible.
+  const shown = lib.screen === 'library' ? document.querySelector<HTMLElement>('.results') : null;
+  await fadeThrough(shown, true, async () => {
+    if (token !== lib.genreNav) return;
+    resetFocus();
+    lib.screen = 'library';
+    if (!before) await load(true, 'categories');
+    else await restoreLibrary(before, token, 'categories');
+  });
 }
 
 /** At launch: the library comes back where it was left (filters, view, open album, scroll). */
@@ -289,7 +293,21 @@ export function savedLibraryPlace(): LibraryPlace | null {
   return lib.roots.some((r) => r.id === place.rootId) ? place : { ...place, rootId: null };
 }
 
+// The album opens at once (no slide) and the grid does not glide to it: the saved scroll position places it.
+// `jumping` tells the grid the library is placing the view, as when jumping to the playing track.
 async function restoreLibrary(place: LibraryPlace, token: number, action: string) {
+  lib.jumping = true;
+  try {
+    await placeLibrary(place, token, action);
+    // Past the grid's reveal effect, which reads `jumping` when the album's tracks arrive.
+    await tick();
+    await new Promise((resolve) => requestAnimationFrame(resolve));
+  } finally {
+    lib.jumping = false;
+  }
+}
+
+async function placeLibrary(place: LibraryPlace, token: number, action: string) {
   lib.view = place.view;
   lib.sort = place.sort;
   lib.descending = place.descending;
