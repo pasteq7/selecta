@@ -42,7 +42,10 @@ pub enum Action {
         id: u64,
     },
     ClearFinished {},
+    YtDlpStatus {},
     InstallYtDlp {},
+    UpdateYtDlp {},
+    UninstallYtDlp {},
     CancelGeneration {},
     CancelPreview {},
     Records {
@@ -280,7 +283,13 @@ pub async fn discovery_action(
                 explain,
             } => json!(s.generate(context_id, fresh, explain)?),
             Action::ClearFinished {} => json!(s.clear_finished()?),
-            Action::InstallYtDlp {} => json!({"ready": super::fallback::install_yt_dlp()?}),
+            Action::YtDlpStatus {} => json!(super::ytdlp::status()),
+            Action::InstallYtDlp {} => json!(super::ytdlp::install()?),
+            Action::UpdateYtDlp {} => {
+                let (status, updated) = super::ytdlp::update()?;
+                json!({"status": status, "updated": updated})
+            }
+            Action::UninstallYtDlp {} => json!(super::ytdlp::uninstall()?),
             Action::Cancel { id } => {
                 s.cancel(id)?;
                 Value::Null

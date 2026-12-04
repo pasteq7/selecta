@@ -5,6 +5,7 @@
   import Icon from './Icon.svelte';
   import ProgramSettings from './ProgramSettings.svelte';
   import UpdateSettings from './UpdateSettings.svelte';
+  import YtDlpSettings from './YtDlpSettings.svelte';
 
   // The modal Settings dialog: a section list plus the open section. Library and Playback come from the app
   // shell, AI providers from Discovery (which owns provider state); Appearance and Programs are self-contained.
@@ -92,7 +93,7 @@
           {:else if section === 'playback'}{@render playbackSettings()}
           {:else if section === 'library'}{@render librarySettings()}
           {:else if section === 'providers'}{@render providerSettings()}
-          {:else if section === 'programs'}<ProgramSettings {roots} />
+          {:else if section === 'programs'}<ProgramSettings {roots} /><YtDlpSettings />
           {:else if section === 'updates'}<UpdateSettings />{/if}
         </div>
       </div>

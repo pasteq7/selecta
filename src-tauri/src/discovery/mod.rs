@@ -18,6 +18,7 @@ pub(crate) mod shelf;
 #[cfg(test)]
 mod tests;
 mod workflow;
+mod ytdlp;
 use crate::library::err;
 use crate::library::{self, Error, Result};
 use rusqlite::{params, OptionalExtension};

@@ -378,9 +378,9 @@
   }
   /** Install yt-dlp with winget (the user confirmed it in the options), then turn the fallback on. */
   async function installYtDlp() {
-    const { ready } = await act<{ ready: boolean }>('installYtDlp');
-    youtubeReady = ready;
-    if (ready) setYoutube(true);
+    const { installed } = await act<{ installed: boolean }>('installYtDlp');
+    youtubeReady = installed;
+    if (installed) setYoutube(true);
   }
   function setDistance(value: string) {
     if (distance === value) return;
