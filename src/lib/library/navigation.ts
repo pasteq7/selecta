@@ -19,6 +19,7 @@ import { expand, genrePage, load, reveal } from './browse';
 import { playFilter } from './playback';
 import { theaterMorph } from '../theaterMorph';
 import { lyricsView, setLyricsOpen } from '../lyrics.svelte';
+import { savedPlaylistPlaces, type PlaylistPlace } from '../savedState';
 
 const genrePositions = new Map<string, { offset: number; scroll: number; expanded: string | null }>();
 
@@ -192,14 +193,34 @@ export function setMissingArtwork(on: boolean) {
   void load(true, 'missing artwork');
 }
 
-/** Where each playlist was left this session (view, sort and scroll), so reopening it lands in the same spot. */
-export type PlaylistPlace = { view: View; sort: Sort; descending: boolean; offset: number; scroll: number };
-export const playlistPlaces = new Map<number, PlaylistPlace>();
+/** Where each playlist was left (view, sort and scroll), so reopening it lands in the same spot, also after a restart. */
+export type { PlaylistPlace };
+export const playlistPlaces = new Map<number, PlaylistPlace>(savedPlaylistPlaces);
+const placesKept = 200;
+
+/** Writes the Playlists tab state to storage; called after every change and while scrolling (debounced). */
+export function savePlaylists() {
+  clearTimeout(saveTimer);
+  try {
+    localStorage.setItem(
+      'selecta.playlists',
+      JSON.stringify({
+        grid: lib.playlistGrid,
+        last: lib.lastPlaylistId,
+        gridScroll: lib.playlistsScroll,
+        places: [...playlistPlaces],
+      })
+    );
+  } catch {}
+}
+let saveTimer: ReturnType<typeof setTimeout> | undefined;
 
 /** Records where the open playlist is, whether it is on screen or kept behind another tab. */
 export function rememberPlaylist() {
   if (lib.playlistId === null) return;
   const scroller = lib.screen === 'library' ? document.querySelector<HTMLElement>('.results') : null;
+  // Most recently left last, so the oldest drop off first.
+  playlistPlaces.delete(lib.playlistId);
   playlistPlaces.set(lib.playlistId, {
     view: lib.view,
     sort: lib.sort,
@@ -207,6 +228,18 @@ export function rememberPlaylist() {
     offset: lib.offset,
     scroll: scroller?.scrollTop ?? lib.libraryScroll,
   });
+  for (const id of playlistPlaces.keys()) {
+    if (playlistPlaces.size <= placesKept) break;
+    playlistPlaces.delete(id);
+  }
+  savePlaylists();
+}
+
+/** Scrolling the open playlist or the grid: save the position once the scrolling pauses. */
+export function playlistScrolled() {
+  clearTimeout(saveTimer);
+  // An open playlist kept behind another tab still has its position in lib.libraryScroll.
+  saveTimer = setTimeout(() => (lib.playlistId !== null ? rememberPlaylist() : savePlaylists()), 400);
 }
 
 export function leavePlaylist() {

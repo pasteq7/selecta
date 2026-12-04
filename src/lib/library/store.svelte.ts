@@ -1,6 +1,16 @@
 // Reactive state for the library window (browsing, playback, playlists, jobs, layout). Behaviour lives in the
 // sibling modules, which read and write this single shared instance.
-import { savedDescending, savedPlaylist, savedSort, savedText, savedUnknownGenre, savedView } from '../savedState';
+import {
+  savedDescending,
+  savedLastPlaylist,
+  savedPlaylist,
+  savedPlaylistGrid,
+  savedPlaylistsScroll,
+  savedSort,
+  savedText,
+  savedUnknownGenre,
+  savedView,
+} from '../savedState';
 import {
   type Playlist,
   type SideKind,
@@ -58,10 +68,10 @@ class LibraryStore {
     scroll: number;
   } | null = null;
   // What the Playlists tab returns to: the grid (true), or the last opened playlist (false), where it was left.
-  playlistGrid = savedPlaylist === null;
-  lastPlaylistId: number | null = savedPlaylist;
-  // Scroll position of the Playlists grid, kept while another tab replaces it.
-  playlistsScroll = 0;
+  playlistGrid = savedPlaylistGrid;
+  lastPlaylistId: number | null = savedLastPlaylist;
+  // Scroll position of the Playlists grid, kept while another tab replaces it and between launches.
+  playlistsScroll = savedPlaylistsScroll;
   albumKey = $state('');
   // Mood mix dialog: a preselected source (playlist, genre, artist) and/or a track to build around.
   // The mood mix last played from the dialog. The queue shows its name and a Save button while

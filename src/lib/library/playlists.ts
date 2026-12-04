@@ -2,7 +2,15 @@ import { tick } from 'svelte';
 import { invoke } from '@tauri-apps/api/core';
 import { message, type Playlist } from '../types';
 import { lib, type MenuItem, type Source } from './store.svelte';
-import { leavePlaylist, playlistPlaces, rememberPlaylist, resetFocus, setView, type PlaylistPlace } from './navigation';
+import {
+  leavePlaylist,
+  playlistPlaces,
+  rememberPlaylist,
+  resetFocus,
+  savePlaylists,
+  setView,
+  type PlaylistPlace,
+} from './navigation';
 import { load } from './browse';
 
 export async function refreshPlaylists() {
@@ -47,6 +55,7 @@ export function openPlaylist(id: number) {
   lib.beforePlaylist = before;
   lib.lastPlaylistId = id;
   lib.playlistGrid = false;
+  savePlaylists();
   lib.search = '';
   lib.genre = '';
   lib.unknownGenre = false;
@@ -92,6 +101,17 @@ export function openPlaylist(id: number) {
   else show(false);
 }
 
+/** At launch: the playlist open when the app closed comes back where it was left. */
+export async function resumePlaylist() {
+  const id = lib.playlistId;
+  const place = id === null ? undefined : playlistPlaces.get(id);
+  if (id === null || !place) return load(true, 'initial view');
+  lib.view = place.view;
+  lib.sort = place.sort;
+  lib.descending = place.descending;
+  await restorePlace(id, lib.genreNav, place);
+}
+
 async function restorePlace(id: number, token: number, place: PlaylistPlace) {
   const count = lib.playlists.find((p) => p.id === id)?.count;
   // The playlist shrank past where it was left: start over at the top.
@@ -131,6 +151,7 @@ export function showPlaylists() {
 export function allPlaylists() {
   if (lib.screen === 'library') rememberPlaylist();
   lib.playlistGrid = true;
+  savePlaylists();
   lib.screen = 'playlists';
   void refreshPlaylists();
 }
@@ -340,6 +361,7 @@ export async function submitPlaylist(name: string) {
       }
       playlistPlaces.delete(id);
       if (lib.lastPlaylistId === id) lib.lastPlaylistId = null;
+      savePlaylists();
       lib.notice = `Deleted “${dialog.playlist.name}”.`;
     }
   } catch (e) {

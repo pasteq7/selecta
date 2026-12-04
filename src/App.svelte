@@ -59,6 +59,9 @@
     windowAction,
     setMissingArtwork,
     setQuality,
+    playlistScrolled,
+    rememberPlaylist,
+    savePlaylists,
   } from './lib/library/navigation';
   import {
     browsing,
@@ -89,6 +92,7 @@
     openPlaylist,
     allPlaylists,
     showPlaylists,
+    resumePlaylist,
     refreshMix,
     refreshPlaylists,
     saveMix,
@@ -163,7 +167,7 @@
         // Sidebar lists fill in when they arrive; the library view does not wait for them.
         void facets('genre');
         void facets('artist');
-        await Promise.all([load(true, 'initial view'), poll()]);
+        await Promise.all([resumePlaylist(), poll()]);
         await resumeInterrupted();
       } catch (e) {
         lib.error = message(e);
@@ -183,6 +187,9 @@
     const unpush = onPush(LIBRARY_CHANGED, () => void poll());
     const shown = () => !document.hidden && void poll();
     document.addEventListener('visibilitychange', shown);
+    // Closing the window: keep exactly where the open playlist is for the next launch.
+    const leaving = () => (lib.playlistId !== null ? rememberPlaylist() : savePlaylists());
+    window.addEventListener('pagehide', leaving);
     const browseEvents = ['wheel', 'pointerdown', 'keydown', 'touchstart'] as const;
     for (const name of browseEvents) window.addEventListener(name, browsing, { passive: true, capture: true });
     const unlistenView = listen('global-hotkey-toggle-theater', toggleTheater).catch(() => undefined);
@@ -197,6 +204,8 @@
       unupdates();
       unpush();
       document.removeEventListener('visibilitychange', shown);
+      window.removeEventListener('pagehide', leaving);
+      leaving();
       clearTimeout(lib.debounce);
       for (const name of browseEvents) window.removeEventListener(name, browsing, { capture: true });
     };
@@ -536,7 +545,10 @@
           openId={lib.playlistId}
           size={lib.coverSize}
           scroll={lib.playlistsScroll}
-          onscrolled={(top) => (lib.playlistsScroll = top)}
+          onscrolled={(top) => {
+            lib.playlistsScroll = top;
+            playlistScrolled();
+          }}
           disabled={lib.locked || lib.measuring}
           onopen={openPlaylist}
           onplay={(id) =>
