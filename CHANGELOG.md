@@ -7,6 +7,8 @@ Test commands, verification notes and the reasoning behind a change belong in th
 
 ## [Unreleased]
 
+- An open album shows each track's artist dimmed beside its title on compilations, and on any track whose artist differs from the album's ("feat. X" for guests).
+
 ## [0.1.9] - 2026-12-04
 
 - Discover's YouTube fallback can install yt-dlp for you: switch it on, confirm, and the app installs it with winget, with no admin prompt. If it can't, the option shows why and the manual command.

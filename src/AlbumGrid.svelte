@@ -61,6 +61,30 @@
     else if (inline) shown = inline;
   });
   const stale = $derived(!!shown && !inline);
+  // The album key's third part is the grouped artist; regrouping sets it to 'various artists' for compilations.
+  const various = (album: Group) => {
+    try {
+      return JSON.parse(album.key)[2] === 'various artists';
+    } catch {
+      return false;
+    }
+  };
+  const fold = (s: string) =>
+    s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().split(/\s+/).filter(Boolean).join(' ');
+  // Credit shown dimmed beside a track title: every track's artist on a compilation, otherwise only where the
+  // track artist differs from the album artist, trimmed to "feat. X" when it just adds a guest.
+  function credit(album: Group, artist: string, albumArtist: string) {
+    const own = fold(artist);
+    if (!own || own === 'various artists') return '';
+    if (various(album)) return artist.trim();
+    const lead = fold(albumArtist);
+    if (!lead || own === lead) return '';
+    if (own.startsWith(`${lead} `)) {
+      const rest = artist.trim().slice(albumArtist.trim().length).trim();
+      if (/^(feat\.?|ft\.?|featuring|with)\s/i.test(rest)) return rest;
+    }
+    return artist.trim();
+  }
   const selectedArtKey = $derived(groups.find((group) => group.key === expanded)?.artKey);
   let palette = $state<string | null>(null);
   // Under the Album colours theme the band follows that theme's forced light/dark instead of its own artwork surface.
@@ -541,7 +565,7 @@
             <div aria-hidden="true" style:height={`${albumSpaceBefore(offset, shown.discLayout ?? [])}px`}></div>
             {#each shown.tracks as track, i (track.id)}{@const boundary = shown.discLayout?.find(
                 (d) => d.offset === offset + i
-              )}{#if boundary}<div
+              )}{@const by = credit(album, track.artist, track.albumArtist)}{#if boundary}<div
                   class="disc-heading"
                   class:first-disc={boundary.offset === 0}
                   role="heading"
@@ -563,11 +587,12 @@
                   {track.id === currentId ? '♪' : `${track.disc > 1 ? `${track.disc}.` : ''}${track.track || '—'}`}
                 </span><button
                   class="track-name"
-                  title={`Play ${track.title}`}
+                  title={by ? `Play ${track.title} by ${track.artist}` : `Play ${track.title}`}
+                  aria-label={by ? `${track.title}, ${by}` : undefined}
                   {disabled}
                   onclick={() => onplay(album, track.id)}
                 >
-                  {track.title}
+                  <span class="track-title">{track.title}</span>{#if by}<span class="track-by">{by}</span>{/if}
                 </button><button
                   class="track-like"
                   aria-label={`${track.favorite ? 'Unlike' : 'Like'} ${track.title}`}
@@ -922,12 +947,29 @@
     padding: 8px 0;
   }
   .album-track .track-name {
+    display: flex;
+    align-items: baseline;
+    gap: 0.7em;
+    min-width: 0;
     text-align: left;
-    overflow: hidden;
     white-space: nowrap;
-    text-overflow: ellipsis;
     line-height: 1.5;
     font-size: 12px;
+  }
+  .track-name > span {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .track-title {
+    flex: 0 1 auto;
+  }
+  /* The credit gives way first: it ellipsizes long before the title starts to. */
+  .track-name .track-by {
+    flex: 0 1000 auto;
+    color: var(--album-muted);
+    font-weight: 400;
+    font-size: 11px;
   }
   .album-track:hover,
   .album-track:focus-within {
