@@ -4,6 +4,7 @@
     KNOBS,
     QUEUES,
     CONTROLS,
+    SIZES,
     BLUR_MAX,
     defaultTune,
     type EffectId,
@@ -51,6 +52,20 @@
       onchange={(e) => (view.spectrum = e.currentTarget.checked)}
     /><span>Show spectrum while controls are hidden</span>
   </label>
+  <h2>Size</h2>
+  {#each SIZES as s (s.key)}<label>
+      <span>{s.label}</span><input
+        type="range"
+        min={s.min}
+        max={s.max}
+        step="0.05"
+        value={view[s.key]}
+        aria-label={s.label}
+        oninput={(e) => (view[s.key] = Number(e.currentTarget.value))}
+        ondblclick={() => (view[s.key] = 1)}
+        title="Double-click to reset"
+      />
+    </label>{/each}
   <h2>Queue</h2>
   <div class="effects">
     {#each QUEUES as q (q.id)}<button

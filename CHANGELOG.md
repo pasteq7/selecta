@@ -12,6 +12,7 @@ Test commands, verification notes and the reasoning behind a change belong in th
 - More AI providers for Discover: Anthropic, OpenRouter, Mistral, Groq, DeepSeek and xAI with your own key, and LM Studio running locally.
 - An album opened on the Recent page now stays current: likes and track edits show straight away, and it closes cleanly if the album is renamed.
 - Theater settings can keep the controls always shown, or turn off the spectrum that appears when they hide.
+- Theater settings have Cover size and Text size sliders; text size also scales the lyrics.
 - The empty library screen just asks for your music folder; the generated test fixtures and the Diagnostics screen are gone.
 
 ## [0.1.8] - 2026-12-04

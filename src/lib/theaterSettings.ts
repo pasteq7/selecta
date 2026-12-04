@@ -58,16 +58,28 @@ export const CONTROLS = [
   { id: 'always', label: 'Always shown' },
 ] as const;
 export type ControlsMode = (typeof CONTROLS)[number]['id'];
-export type View = { spectrum: boolean; controls: ControlsMode };
+// Cover and text sizes are factors: the cover of the largest size that fits, the text of its usual size.
+export const SIZES = [
+  { key: 'cover', label: 'Cover size', min: 0.4, max: 1 },
+  { key: 'text', label: 'Text size', min: 0.8, max: 1.8 },
+] as const;
+export type View = { spectrum: boolean; controls: ControlsMode; cover: number; text: number };
+const DEFAULT_VIEW: View = { spectrum: true, controls: 'auto', cover: 1, text: 1 };
 export function loadView(): View {
   try {
     const saved = JSON.parse(localStorage.getItem('selecta.theaterView') ?? '{}');
-    return {
+    const view: View = {
+      ...DEFAULT_VIEW,
       spectrum: saved.spectrum !== false,
       controls: CONTROLS.some((c) => c.id === saved.controls) ? saved.controls : 'auto',
     };
+    for (const s of SIZES) {
+      const v = Number(saved[s.key]);
+      if (Number.isFinite(v)) view[s.key] = Math.min(s.max, Math.max(s.min, v));
+    }
+    return view;
   } catch {
-    return { spectrum: true, controls: 'auto' };
+    return { ...DEFAULT_VIEW };
   }
 }
 

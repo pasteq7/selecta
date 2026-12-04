@@ -315,6 +315,8 @@
   class:still={fx === 'none'}
   class:idle={hidden}
   style={tint}
+  style:--cover-scale={view.cover}
+  style:--text-scale={view.text}
   role="dialog"
   aria-label="Theater view"
   aria-modal="true"
@@ -518,6 +520,8 @@
     /* It only shows while the controls are hidden, so it hangs down into their space: lower and taller,
        without taking room from the cover. Kept under the controls' own height (about 98px). */
     --spectrum-drop: clamp(36px, 8cqh, 80px);
+    /* Larger text takes its extra height from the cover, so the title never pushes the controls down. */
+    --text-room: calc((var(--text-scale, 1) - 1) * 22px);
     color-scheme: dark;
     position: fixed;
     inset: 0;
@@ -854,9 +858,12 @@
     color: var(--muted);
     font-size: 12px;
   }
-  /* Track credit under the cover: one fixed place and size whether the controls are shown or hidden. */
+  /* Track credit under the cover: one fixed place and size whether the controls are shown or hidden.
+     The cover is the largest that fits, scaled down by the Cover size setting. */
   .stack {
-    width: min(100%, 100cqh - 176px - var(--spectrum-h), 100cqw - 20px);
+    width: calc(
+      min(100%, 100cqh - 176px - var(--text-room) - var(--spectrum-h), 100cqw - 20px) * var(--cover-scale, 1)
+    );
     display: flex;
     flex-direction: column;
     align-items: center;
@@ -865,15 +872,16 @@
   .stack .frame {
     width: 100%;
   }
+  /* A small cover doesn't cut the title short: it may run wider than the cover, centred under it. */
   .credit {
     margin: 0;
-    max-width: 100%;
+    max-width: max(100%, min(100cqw - 40px, 560px * var(--text-scale, 1)));
     display: flex;
     justify-content: center;
     align-items: baseline;
     gap: 8px;
     color: #fff;
-    font-size: 14px;
+    font-size: calc(14px * var(--text-scale, 1));
     white-space: nowrap;
     text-shadow: 0 1px 6px #0007;
   }
@@ -902,7 +910,7 @@
     border: 0;
     background: none;
     color: #ffffffb3;
-    font-size: 18px;
+    font-size: calc(18px * var(--text-scale, 1));
     line-height: 1;
     cursor: pointer;
     text-shadow: 0 1px 6px #0007;
@@ -994,7 +1002,11 @@
   }
   .stage.with-lyrics .stack {
     flex: none;
-    width: min(100cqh - 190px, 40cqw);
+    width: calc(min(100cqh - 190px - var(--text-room), 40cqw) * var(--cover-scale, 1));
+  }
+  /* Beside the lyrics the title stays within the cover's column. */
+  .stage.with-lyrics .credit {
+    max-width: 100%;
   }
   .online-card {
     position: absolute;
@@ -1070,7 +1082,7 @@
     flex: 0 1 620px;
     align-self: stretch;
     min-width: 0;
-    font-size: clamp(20px, 2.3cqw, 34px);
+    font-size: calc(clamp(20px, 2.3cqw, 34px) * var(--text-scale, 1));
     font-weight: 700;
     letter-spacing: -0.01em;
     text-align: left;
@@ -1104,7 +1116,7 @@
     .stage.with-lyrics .lyrics-pane {
       flex: 1 1 0;
       min-height: 0;
-      font-size: clamp(20px, 5.4cqw, 28px);
+      font-size: calc(clamp(20px, 5.4cqw, 28px) * var(--text-scale, 1));
     }
   }
   @container (max-height:360px) {
@@ -1112,7 +1124,7 @@
       display: none;
     }
     .stack {
-      width: min(100%, 100cqh - 110px - var(--spectrum-h));
+      width: calc(min(100%, 100cqh - 110px - var(--spectrum-h)) * var(--cover-scale, 1));
     }
   }
   @media (prefers-reduced-motion: reduce) {
