@@ -7,6 +7,7 @@ Test commands, verification notes and the reasoning behind a change belong in th
 
 ## [Unreleased]
 
+- Clicked buttons and tabs no longer grow a focus border when you press a key afterwards (Space to play, a shortcut, switching back to the app); the border shows only while you move around with Tab or the arrow keys.
 - In Discover's From my library, changing Familiar / Further / Wild, Any / Albums / Tracks, Liked only, the direction or the record count no longer clears the page: finds and the album review stay put while the request updates.
 - Discover picks how to discover from one switch: Search, Describe (AI) or From my library (AI), with a line saying what each does. Its genre, playlist and folder list now always fits above the player bar.
 - The library reopens where you left it after restarting the app: same filters, view, sort, scroll position and open album. Leaving a playlist fades straight back to that spot, with the album still open.

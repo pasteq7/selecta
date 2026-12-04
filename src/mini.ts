@@ -4,5 +4,7 @@ import './fonts.css';
 import { mount } from 'svelte';
 import MiniPlayer from './MiniPlayer.svelte';
 import { followLook } from './lib/look';
+import { trackInputModality } from './lib/inputModality';
+trackInputModality();
 followLook();
 mount(MiniPlayer, { target: document.getElementById('mini')! });

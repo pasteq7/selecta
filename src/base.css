@@ -93,6 +93,16 @@ input[role='switch']:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
 }
+/* Focus rings are for keyboard users: after a click, hide them everywhere (lib/inputModality.ts).
+   Text fields keep theirs, since a caret is about to appear there either way. */
+:root[data-input='pointer']
+  :focus-visible:not(
+    textarea,
+    [contenteditable],
+    input:not([type='checkbox'], [type='radio'], [type='range'], [type='button'], [type='color'])
+  ) {
+  outline: none !important;
+}
 input[role='switch']:disabled {
   opacity: 0.4;
   cursor: default;
