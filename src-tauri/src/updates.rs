@@ -57,9 +57,6 @@ pub fn availability(
     layout: Layout,
     updater: Option<&serde_json::Value>,
 ) -> Result<Mode, &'static str> {
-    if cfg!(feature = "harness") {
-        return Err("Updates are off in test builds.");
-    }
     if matches!(layout, Layout::Custom) {
         return Err("This copy uses its own profile folder (SELECTA_PROFILE), so it does not check for updates.");
     }

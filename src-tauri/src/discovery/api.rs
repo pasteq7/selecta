@@ -154,7 +154,6 @@ pub async fn discovery_action(
     window: tauri::WebviewWindow,
     state: tauri::State<'_, Arc<Service>>,
     runtime: tauri::State<'_, crate::library_api::Runtime>,
-    foundation: tauri::State<'_, crate::Shared>,
     transfers: tauri::State<'_, Arc<crate::transfer::Service>>,
     action: Action,
 ) -> std::result::Result<Value, Fault> {
@@ -235,11 +234,9 @@ pub async fn discovery_action(
         let lib = runtime.lib.clone();
         let session = runtime.session.clone();
         let gate = runtime.gate.clone();
-        let foundation = foundation.inner().clone();
         return tauri::async_runtime::spawn_blocking(move || -> Result<Value> {
             let _guard = gate.lock().map_err(|_| "Playback unavailable")?;
             s.cancelled(&cancel)?;
-            crate::stop_harness_player(&foundation)?;
             let snapshot = session
                 .lock()
                 .map_err(|_| "Playback unavailable")?

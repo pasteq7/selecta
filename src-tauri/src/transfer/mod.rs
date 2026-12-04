@@ -1,8 +1,6 @@
 //! Narrow native import/program service, one command/import chain at a time.
 pub mod api;
 mod command_line;
-#[cfg(feature = "harness")]
-mod fixtures;
 mod fs;
 mod imports;
 mod programs;

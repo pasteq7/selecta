@@ -266,7 +266,7 @@ fn save(profile: &std::path::Path, config: &Config) -> Result<(), String> {
     Ok(())
 }
 impl Service {
-    pub fn start(runtime: &library_api::Runtime, foundation: crate::Shared) -> Arc<Self> {
+    pub fn start(runtime: &library_api::Runtime) -> Arc<Self> {
         let (tx, rx) = mpsc::sync_channel(8);
         let lib = runtime.lib.clone();
         let session = runtime.session.clone();
@@ -320,7 +320,6 @@ impl Service {
                     let _guard = gate
                         .lock()
                         .map_err(|_| "Playback unavailable".to_string())?;
-                    crate::stop_harness_player(&foundation)?;
                     let mut s = session
                         .lock()
                         .map_err(|_| "Player unavailable".to_string())?;

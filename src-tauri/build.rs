@@ -1,4 +1,4 @@
-/// Commands every build exposes. The fixture and playback-check commands exist only with the `harness` feature.
+/// Commands the app exposes.
 const COMMANDS: &[&str] = &[
     "foundation_info",
     "app_ready",
@@ -36,23 +36,13 @@ const COMMANDS: &[&str] = &[
     "update_status",
     "update_action",
 ];
-const HARNESS_COMMANDS: &[&str] = &[
-    "seed_fixture",
-    "query_catalog",
-    "transport",
-    "player_status",
-    "verify_m0",
-];
 fn main() {
     // Icon-only edits must rerun the Windows resource compiler in this build script.
     println!("cargo:rerun-if-changed=icons/icon.ico");
     println!("cargo:rerun-if-changed=icons/icon.png");
-    let mut commands = COMMANDS.to_vec();
-    if std::env::var_os("CARGO_FEATURE_HARNESS").is_some() {
-        commands.extend_from_slice(HARNESS_COMMANDS);
-    }
-    tauri_build::try_build(tauri_build::Attributes::new().app_manifest(
-        tauri_build::AppManifest::new().commands(Box::leak(commands.into_boxed_slice())),
-    ))
+    tauri_build::try_build(
+        tauri_build::Attributes::new()
+            .app_manifest(tauri_build::AppManifest::new().commands(COMMANDS)),
+    )
     .expect("Tauri build failed");
 }

@@ -9,8 +9,6 @@ publish = false
 
 [features]
 custom-protocol = ["tauri/custom-protocol"]
-# Scenario/verification harness and its IPC commands. Never enabled in release builds.
-harness = []
 
 [build-dependencies]
 tauri-build = { version = "=2.7.5", features = [] }

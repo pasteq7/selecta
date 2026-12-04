@@ -8,8 +8,6 @@ use crate::{caller, Fault};
     deny_unknown_fields
 )]
 pub enum Action {
-    #[cfg(feature = "harness")]
-    PrepareFixtures {},
     ChooseSources {
         source_kind: String,
     },
@@ -89,10 +87,6 @@ pub async fn transfer_action(
     let gate = runtime.gate.clone();
     tauri::async_runtime::spawn_blocking(move || -> Result<serde_json::Value> {
         let value = match action {
-            #[cfg(feature = "harness")]
-            Action::PrepareFixtures {} => {
-                serde_json::to_value(service.prepare_fixtures()?).map_err(err)?
-            }
             Action::ChooseSources { source_kind } => {
                 let picker = rfd::FileDialog::new()
                     .set_parent(&window)

@@ -26,7 +26,7 @@ pub struct Runtime {
 /// to the windows (`push::PLAYER_STATUS`): at once when anything but the position changed, and
 /// every `PROGRESS` while playing so the position moves. Nothing is sent while paused and idle.
 ///
-/// `library_player` stays as a synchronous one-off read (on show, and for the harness). Async Tauri
+/// `library_player` stays as a synchronous one-off read (on show). Async Tauri
 /// commands drop their webview on a worker thread, which races Tauri's non-thread-safe `Rc` and can
 /// crash the app (STATUS_ILLEGAL_INSTRUCTION). Only a stale snapshot waits at most `STATUS_WAIT`
 /// for a fresh one. Position is advanced by the snapshot's age while playing, so lyrics and the
@@ -334,7 +334,6 @@ pub async fn queue_page(
 pub async fn edit_queue(
     window: tauri::WebviewWindow,
     state: tauri::State<'_, Runtime>,
-    foundation: tauri::State<'_, crate::Shared>,
     revision: u64,
     action: session::QueueAction,
 ) -> Result<session::Snapshot, Fault> {
@@ -342,10 +341,8 @@ pub async fn edit_queue(
     let lib = state.lib.clone();
     let s = state.session.clone();
     let gate = state.gate.clone();
-    let foundation = foundation.inner().clone();
     blocking(move || {
         let _guard = gate.lock().map_err(|_| "Playback unavailable".to_owned())?;
-        crate::stop_harness_player(&foundation)?;
         s.lock()
             .map_err(|_| "Player unavailable".to_owned())?
             .edit_queue(&lib, revision, action)
@@ -520,20 +517,17 @@ pub async fn library_thumbnail(
 pub async fn play_library(
     window: tauri::WebviewWindow,
     state: tauri::State<'_, Runtime>,
-    foundation: tauri::State<'_, crate::Shared>,
     request: library::query::Request,
     shuffle: bool,
     start_id: Option<i64>,
     ids: Option<Vec<i64>>,
 ) -> Result<session::Snapshot, Fault> {
     caller(&window)?;
-    let foundation = foundation.inner().clone();
     let gate = state.gate.clone();
     let lib = state.lib.clone();
     let session = state.session.clone();
     blocking(move || {
         let _guard = gate.lock().map_err(|_| "Playback unavailable".to_owned())?;
-        crate::stop_harness_player(&foundation)?;
         let mut s = session
             .lock()
             .map_err(|_| "Player unavailable".to_string())?;
@@ -550,16 +544,13 @@ pub async fn library_transport(
     window: tauri::WebviewWindow,
     state: tauri::State<'_, Runtime>,
     action: session::Action,
-    foundation: tauri::State<'_, crate::Shared>,
 ) -> Result<session::Snapshot, Fault> {
     caller(&window)?;
     let lib = state.lib.clone();
     let s = state.session.clone();
     let gate = state.gate.clone();
-    let foundation = foundation.inner().clone();
     let result = blocking(move || {
         let _guard = gate.lock().map_err(|_| "Playback unavailable".to_owned())?;
-        crate::stop_harness_player(&foundation)?;
         s.lock()
             .map_err(|_| "Player unavailable".to_string())?
             .transport(&lib, action)
@@ -584,25 +575,6 @@ pub async fn equalizer_action(
             .lock()
             .map_err(|_| "Player unavailable".to_owned())?
             .equalizer_action(&lib, action)
-    })
-    .await
-}
-#[cfg(feature = "harness")]
-pub async fn foundation_work<T: Send + 'static>(
-    shared: crate::Shared,
-    runtime: &Runtime,
-    f: impl FnOnce(&mut crate::Backend) -> library::Result<T> + Send + 'static,
-) -> Result<T, Fault> {
-    let gate = runtime.gate.clone();
-    let session = runtime.session.clone();
-    blocking(move || {
-        let _guard = gate.lock().map_err(|_| "Playback unavailable".to_owned())?;
-        let mut b = shared.lock().map_err(|_| "Player unavailable".to_owned())?;
-        session
-            .lock()
-            .map_err(|_| "Player unavailable".to_owned())?
-            .stop()?;
-        f(&mut b)
     })
     .await
 }

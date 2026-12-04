@@ -2,8 +2,6 @@
 mod artwork_protocol;
 #[cfg(test)]
 mod artwork_scenario;
-#[cfg(any(test, feature = "harness"))]
-mod catalog;
 mod collection_api;
 #[cfg(all(windows, debug_assertions))]
 mod crash_trace;
@@ -11,10 +9,6 @@ mod discovery;
 mod equalizer;
 #[cfg(test)]
 mod equalizer_tests;
-#[cfg(feature = "harness")]
-mod fixture;
-#[cfg(feature = "harness")]
-mod foundation;
 mod hotkeys;
 mod instance;
 mod library;
@@ -44,31 +38,8 @@ use std::{
 
 struct Backend {
     profile: profile::Profile,
-    #[cfg(feature = "harness")]
-    db: rusqlite::Connection,
-    #[cfg(feature = "harness")]
-    binary: PathBuf,
-    /// The fixture player the harness transport commands drive; library playback stops it first.
-    #[cfg(feature = "harness")]
-    player: Option<player::Player>,
 }
 type Shared = Arc<Mutex<Backend>>;
-/// Stops the harness fixture player before library playback takes the audio device.
-/// Release builds have no such player, so this never touches the lock there.
-fn stop_harness_player(shared: &Shared) -> Result<(), String> {
-    #[cfg(feature = "harness")]
-    if let Some(mut p) = shared
-        .lock()
-        .map_err(|_| "Player unavailable".to_string())?
-        .player
-        .take()
-    {
-        p.shutdown()?;
-    }
-    #[cfg(not(feature = "harness"))]
-    let _ = shared;
-    Ok(())
-}
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct Fault {
@@ -148,72 +119,48 @@ async fn foundation_info(
 ) -> Result<serde_json::Value, Fault> {
     caller(&window)?;
     work(state.inner().clone(), |b| {
-        #[cfg_attr(not(feature = "harness"), allow(unused_mut))]
-        let mut info = json!({"identity":profile::IDENTITY,"profile":b.profile.root.display().to_string(),"version":env!("CARGO_PKG_VERSION")});
-        #[cfg(feature = "harness")]
-        {
-            info["rows"] = json!(catalog::count(&b.db)?);
-        }
-        Ok(info)
+        Ok(json!({"identity":profile::IDENTITY,"profile":b.profile.root.display().to_string(),"version":env!("CARGO_PKG_VERSION")}))
     })
     .await
 }
-macro_rules! commands {
-    ($($harness:tt)*) => {
-        tauri::generate_handler![
-            foundation_info,
-            window_state::app_ready,
-            push::ui_watch,
-            tray::mini_player,
-            tray::window_icon,
-            library_api::library_roots,
-            library_api::choose_music_root,
-            library_api::start_library_job,
-            library_api::library_job,
-            library_api::cancel_library_job,
-            library_api::browse_library,
-            library_api::library_facets,
-            library_api::library_thumbnail,
-            library_api::play_library,
-            library_api::library_transport,
-            hotkeys::global_hotkeys,
-            library_api::equalizer_action,
-            library_api::library_player,
-            library_api::library_spectrum,
-            collection_api::collection_action,
-            library_api::track_details,
-            library_api::track_lyrics,
-            library_api::enqueue_track,
-            library_api::save_personal,
-            library_api::enqueue_library,
-            library_api::queue_page,
-            library_api::edit_queue,
-            library_api::audio_devices,
-            library_api::locate_track,
-            transfer::api::transfer_status,
-            transfer::api::transfer_action,
-            discovery::api::discovery_status,
-            discovery::api::discovery_action,
-            updates::update_status,
-            updates::update_action,
-            $($harness)*
-        ]
-    };
-}
-#[cfg(not(feature = "harness"))]
 fn handler() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static {
-    commands!()
-}
-/// The `harness` feature adds the fixture and playback-check commands used by the Diagnostics screen.
-#[cfg(feature = "harness")]
-fn handler() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static {
-    commands!(
-        foundation::seed_fixture,
-        foundation::query_catalog,
-        foundation::transport,
-        foundation::player_status,
-        foundation::verify_m0
-    )
+    tauri::generate_handler![
+        foundation_info,
+        window_state::app_ready,
+        push::ui_watch,
+        tray::mini_player,
+        tray::window_icon,
+        library_api::library_roots,
+        library_api::choose_music_root,
+        library_api::start_library_job,
+        library_api::library_job,
+        library_api::cancel_library_job,
+        library_api::browse_library,
+        library_api::library_facets,
+        library_api::library_thumbnail,
+        library_api::play_library,
+        library_api::library_transport,
+        hotkeys::global_hotkeys,
+        library_api::equalizer_action,
+        library_api::library_player,
+        library_api::library_spectrum,
+        collection_api::collection_action,
+        library_api::track_details,
+        library_api::track_lyrics,
+        library_api::enqueue_track,
+        library_api::save_personal,
+        library_api::enqueue_library,
+        library_api::queue_page,
+        library_api::edit_queue,
+        library_api::audio_devices,
+        library_api::locate_track,
+        transfer::api::transfer_status,
+        transfer::api::transfer_action,
+        discovery::api::discovery_status,
+        discovery::api::discovery_action,
+        updates::update_status,
+        updates::update_action,
+    ]
 }
 fn run() -> Result<(), Box<dyn std::error::Error>> {
     let exe = std::env::current_exe()?;
@@ -230,14 +177,8 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     let root = match explicit {
         Some(root) => PathBuf::from(root),
         // Portable copies keep `profile` beside the exe; installs use LocalAppData.
-        // Harness builds stay explicit.
-        None if cfg!(not(feature = "harness")) => {
-            profile::default_root(exe_dir, std::env::var_os("LOCALAPPDATA").map(PathBuf::from))?
-        }
         None => {
-            return Err(
-                "Set SELECTA_PROFILE to an explicit isolated directory; see scripts/run.ps1".into(),
-            )
+            profile::default_root(exe_dir, std::env::var_os("LOCALAPPDATA").map(PathBuf::from))?
         }
     };
     let portable_copy = matches!(layout, updates::Layout::Portable { .. });
@@ -284,27 +225,16 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     let profile_root = profile.root.clone();
     let webview = profile.root.join("webview");
     let mini_place = tray::MiniPlace::open(&profile.root, webview.clone());
-    #[cfg(feature = "harness")]
-    let db = catalog::open(&profile.root.join("catalog.sqlite3"))?;
     let binary = exe_dir.join("selecta-mpv.exe");
     let runtime = library_api::Runtime::new(&profile.root, &binary)?;
     player::prewarm(&binary);
     let transfers = transfer::Service::new(runtime.lib.clone())?;
     let discoveries = discovery::Service::new(runtime.lib.clone())?;
-    let shared = Arc::new(Mutex::new(Backend {
-        profile,
-        #[cfg(feature = "harness")]
-        db,
-        #[cfg(feature = "harness")]
-        binary,
-        #[cfg(feature = "harness")]
-        player: None,
-    }));
-    let shutdown = shared.clone();
+    let shared = Arc::new(Mutex::new(Backend { profile }));
     let window_store = Arc::new(window_state::Store::open(&profile_root));
     let (track_store, setup_store, exit_store) =
         (window_store.clone(), window_store.clone(), window_store);
-    let hotkeys = hotkeys::Service::start(&runtime, shared.clone());
+    let hotkeys = hotkeys::Service::start(&runtime);
     let builder = tauri::Builder::default()
         .register_asynchronous_uri_scheme_protocol("selecta-art", |ctx, request, responder| {
             use tauri::Manager;
@@ -423,7 +353,6 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             app.state::<library_api::Runtime>().shutdown();
             app.state::<Arc<transfer::Service>>().shutdown();
             app.state::<Arc<discovery::Service>>().shutdown();
-            let _ = stop_harness_player(&shutdown);
             // Last, with playback stopped: a downloaded update installs now.
             app.state::<Arc<updates::Service>>().install_pending();
         }
