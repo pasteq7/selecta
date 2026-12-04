@@ -30,9 +30,12 @@
     try {
       const [g, f] = await Promise.all([
         invoke<string[]>('library_facets', { request: { kind: 'genre', prefix: search, offset: 0 } }),
-        invoke<typeof folders>('discovery_action', {
-          action: { kind: 'folders', rootId: null, offset, prefix: search },
-        }),
+        // Single folders only while searching: a big library has thousands, and they buried genres and playlists.
+        search.trim()
+          ? invoke<typeof folders>('discovery_action', {
+              action: { kind: 'folders', rootId: null, offset, prefix: search },
+            })
+          : Promise.resolve([]),
       ]);
       if (token === epoch) {
         genres = g;
@@ -107,26 +110,27 @@
         >
           {folder.label}
         </button>{/each}
+      {#if !search.trim() && roots.length}<p class="hint">Search to pick a single folder.</p>{/if}
     </section>
-    <div class="scope-pages">
-      <button
-        disabled={!offset || busy}
-        onclick={() => {
-          offset = Math.max(0, offset - 50);
-          void load();
-        }}
-      >
-        Previous folders
-      </button><button
-        disabled={folders.length < 50 || busy}
-        onclick={() => {
-          offset += 50;
-          void load();
-        }}
-      >
-        More folders
-      </button>
-    </div>
+    {#if search.trim() && (offset || folders.length >= 50)}<div class="scope-pages">
+        <button
+          disabled={!offset || busy}
+          onclick={() => {
+            offset = Math.max(0, offset - 50);
+            void load();
+          }}
+        >
+          Previous folders
+        </button><button
+          disabled={folders.length < 50 || busy}
+          onclick={() => {
+            offset += 50;
+            void load();
+          }}
+        >
+          More folders
+        </button>
+      </div>{/if}
     {#if !busy && !genres.length && !folders.length && !roots.length}<p>
         No indexed music yet. Add and scan a music folder in Settings.
       </p>{/if}
@@ -224,6 +228,11 @@
     font-size: 10px;
     color: var(--muted);
     margin-left: 8px;
+  }
+  .scope-popover p.hint {
+    margin: 2px 7px 0;
+    font-size: 11px;
+    line-height: 1.4;
   }
   .scope-pages {
     display: flex;

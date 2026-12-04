@@ -10,6 +10,7 @@ Test commands, verification notes and the reasoning behind a change belong in th
 - Settings > Appearance is laid out like Playback: grouped into Theme, Text and Player bar, with each control lined up on the right and a larger font preview.
 - Imports tag genre from the folder name and remove comment tags from copies by default.
 - During shuffled playback the library scrolls to the playing album again, also with "Jump to the playing track" off.
+- Discover's genre picker lists each music folder once; single folders show up when you search.
 
 ## [0.1.7] - 2026-12-03
 
