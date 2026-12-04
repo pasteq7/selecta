@@ -199,6 +199,43 @@ fn import_reliability_direct_program_output_and_recoverable_removal() {
     gone(&lib.profile.join("program-output/42"));
     service.shutdown();
 }
+#[test]
+fn working_output_removal_deletes_only_unchanged_new_items() {
+    let lib = lib("working-removal");
+    let cwd = lib.profile.join("generated/Working");
+    disk::create_dir_all(cwd.join("Album/Disc 1")).unwrap();
+    disk::create_dir_all(cwd.join("Changed")).unwrap();
+    disk::create_dir_all(cwd.join("Grown")).unwrap();
+    disk::create_dir_all(cwd.join("Published")).unwrap();
+    wave(&cwd.join("Album/Disc 1/one.wav"));
+    disk::write(cwd.join("Album/cover.txt"), b"cover").unwrap();
+    disk::write(cwd.join("Changed/two.txt"), b"before").unwrap();
+    disk::write(cwd.join("Grown/three.txt"), b"three").unwrap();
+    disk::write(cwd.join("Published/four.txt"), b"four").unwrap();
+    let cancel = AtomicBool::new(false);
+    let entries = fs::inventory(&cwd, &cancel).unwrap();
+    // Predates the run: never part of the working record, so it must survive.
+    disk::write(cwd.join("old.txt"), b"old").unwrap();
+    let working = Working {
+        folder: fs::canonical(&cwd).unwrap(),
+        files: entries.iter().filter(|e| !e.directory).cloned().collect(),
+        dirs: entries
+            .iter()
+            .filter(|e| e.directory)
+            .map(|e| e.relative.clone())
+            .collect(),
+    };
+    disk::write(cwd.join("Changed/two.txt"), b"after!").unwrap();
+    disk::write(cwd.join("Grown/late.txt"), b"added later").unwrap();
+    let kept = fs::remove_working(&working, &[working.folder.join("Published")], &cancel).unwrap();
+    assert!(!cwd.join("Album").exists());
+    assert!(!cwd.join("Grown/three.txt").exists() && cwd.join("Grown/late.txt").exists());
+    assert_eq!(disk::read(cwd.join("Changed/two.txt")).unwrap(), b"after!");
+    assert!(cwd.join("Published/four.txt").exists());
+    assert!(cwd.join("old.txt").exists());
+    // Changed file + its folder, Grown folder, Published file + folder.
+    assert_eq!(kept, 5);
+}
 fn gone(path: &Path) {
     let until = Instant::now() + Duration::from_secs(10);
     while path.exists() && Instant::now() < until {
@@ -467,6 +504,7 @@ fn m3_folder_zip_no_overwrite_cleanup_fallback_and_recovery() {
             zip: false,
         }],
         from_run: None,
+        working_folder: None,
     };
     let rec = ImportRecord {
         job: Job {
@@ -477,6 +515,7 @@ fn m3_folder_zip_no_overwrite_cleanup_fallback_and_recovery() {
             ..Default::default()
         },
         options: options(&review, root, false),
+        working: None,
         review,
     };
     lib.connect()
@@ -797,9 +836,16 @@ fn m3_native_program_fifo_output_stop() {
         !dest.join("Ambient/New Album").exists(),
         "auto-open must never auto-import"
     );
+    assert_eq!(
+        review.working_folder.as_deref(),
+        Some(fs::canonical(&cwd).unwrap().as_path())
+    );
     let imported = service.import(options(&review, root, true)).unwrap();
     assert_eq!(wait(&service, imported).state, "complete");
-    assert!(cwd.join("New Album/track.wav").exists());
+    // Asked to delete the source: only what the run created leaves the working folder.
+    assert!(!cwd.join("New Album").exists());
+    assert!(cwd.join("seed.wav").exists() && cwd.join("existing.txt").exists());
+    assert!(cwd.join("renamed-existing.wav").exists());
     assert!(dest.join("Ambient/New Album/cover.txt").exists());
     assert!(!dest
         .join(format!("Ambient/Program output {first}"))

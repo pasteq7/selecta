@@ -402,31 +402,12 @@ pub fn cleanup(source: &Path, expected: &[Entry], cancel: &AtomicBool) -> Result
                     .into(),
             );
         }
-        let path = source.join(relative(&entry.relative)?);
-        let _parents = pin_dirs(path.parent().ok_or("Missing parent")?)?;
-        let mut f = OpenOptions::new()
-            .read(true)
-            .access_mode(GENERIC_READ | DELETE)
-            .share_mode(FILE_SHARE_READ)
-            .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT)
-            .open(&path)
-            .map_err(err)?;
-        if f.metadata().map_err(err)?.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0
-            || digest_checked(&mut f, Some(cancel))? != entry.sha256
-        {
+        if !delete_verified(
+            &source.join(relative(&entry.relative)?),
+            &entry.sha256,
+            cancel,
+        )? {
             return Err("Source changed during cleanup; remaining files retained".into());
-        }
-        let info = FILE_DISPOSITION_INFO { DeleteFile: true };
-        if unsafe {
-            SetFileInformationByHandle(
-                f.as_raw_handle(),
-                FileDispositionInfo,
-                &info as *const _ as _,
-                std::mem::size_of_val(&info) as u32,
-            )
-        } == 0
-        {
-            return Err(err(std::io::Error::last_os_error()));
         }
     }
     for dir in dirs.into_iter().chain(Some(source.to_owned())) {
@@ -435,6 +416,82 @@ pub fn cleanup(source: &Path, expected: &[Entry], cancel: &AtomicBool) -> Result
         std::fs::remove_dir(dir).map_err(err)?;
     }
     Ok(())
+}
+// Delete one regular file through its opened handle, only while its bytes still hash to `sha256`.
+// Ok(false): the file changed or became a link, and was left alone.
+fn delete_verified(path: &Path, sha256: &str, cancel: &AtomicBool) -> Result<bool> {
+    let _parents = pin_dirs(path.parent().ok_or("Missing parent")?)?;
+    let mut f = OpenOptions::new()
+        .read(true)
+        .access_mode(GENERIC_READ | DELETE)
+        .share_mode(FILE_SHARE_READ)
+        .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT)
+        .open(path)
+        .map_err(err)?;
+    if f.metadata().map_err(err)?.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0
+        || digest_checked(&mut f, Some(cancel))? != sha256
+    {
+        return Ok(false);
+    }
+    let info = FILE_DISPOSITION_INFO { DeleteFile: true };
+    if unsafe {
+        SetFileInformationByHandle(
+            f.as_raw_handle(),
+            FileDispositionInfo,
+            &info as *const _ as _,
+            std::mem::size_of_val(&info) as u32,
+        )
+    } == 0
+    {
+        return Err(err(std::io::Error::last_os_error()));
+    }
+    Ok(true)
+}
+/// Delete what a program run created in its working folder, after its output was imported: each
+/// new file only while unchanged, then each new folder only once empty. Anything that predates the
+/// run, changed since, or was added to those folders later stays, and so does anything inside or
+/// above a `protected` path (what the import published). Returns how many items were kept.
+pub fn remove_working(
+    working: &Working,
+    protected: &[PathBuf],
+    cancel: &AtomicBool,
+) -> Result<usize> {
+    let guarded = |p: &Path| protected.iter().any(|q| within(p, q) || within(q, p));
+    crate::profile::reject_reparse(&working.folder)?;
+    let mut kept = 0;
+    for entry in &working.files {
+        if cancel.load(Ordering::Relaxed) {
+            return Err("Cleanup interrupted; the rest of the program output was kept".into());
+        }
+        let path = working.folder.join(relative(&entry.relative)?);
+        if guarded(&path) {
+            kept += 1;
+            continue;
+        }
+        match delete_verified(&path, &entry.sha256, cancel) {
+            Ok(true) => {}
+            Err(_) if !path.exists() => {}
+            _ => kept += 1,
+        }
+    }
+    let mut dirs = working.dirs.clone();
+    dirs.sort_by_key(|d| std::cmp::Reverse(d.matches('/').count()));
+    for dir in dirs {
+        let path = working.folder.join(relative(&dir)?);
+        if !path.exists() {
+            continue;
+        }
+        if guarded(&path) {
+            kept += 1;
+            continue;
+        }
+        // remove_dir never recurses: a folder that still holds anything is kept.
+        let _parent = pin_dirs(path.parent().ok_or("Missing parent")?)?;
+        if crate::profile::reject_reparse(&path).is_err() || std::fs::remove_dir(&path).is_err() {
+            kept += 1;
+        }
+    }
+    Ok(kept)
 }
 pub fn writable_stage(path: &Path, expected_identity: &str) -> Result<File> {
     let f = OpenOptions::new()

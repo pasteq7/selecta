@@ -542,6 +542,40 @@ pub fn execute(service: &Service, record: &mut ImportRecord, cancel: &AtomicBool
             }
         }
     }
+    // Asked for at review: the program's own copy in its working folder goes too, now that the
+    // import is published and verified. Only what that run created, and only while unchanged.
+    if !keep_recovery && record.options.remove_sources {
+        if let (Some(run), Some(working)) = (record.review.from_run, &record.working) {
+            service.update(record.job.id, |j| {
+                j.phase = "Deleting the program's output from its working folder".into()
+            });
+            let published = service
+                .data()?
+                .jobs
+                .iter()
+                .find(|j| j.id == record.job.id)
+                .map(|j| j.published.clone())
+                .unwrap_or_default();
+            match fs::remove_working(working, &published, cancel) {
+                Ok(0) => {
+                    if let Ok(mut d) = service.data() {
+                        d.working.remove(&run);
+                    }
+                }
+                Ok(kept) => service.update(record.job.id, |j| {
+                    j.warnings.push(format!(
+                        "{kept} item(s) in {} changed or are in use and were kept",
+                        library::display_path(&working.folder)
+                    ))
+                }),
+                Err(error) => service.update(record.job.id, |j| {
+                    j.warnings.push(format!(
+                        "Program output kept in its working folder: {error}"
+                    ))
+                }),
+            }
+        }
+    }
     service.update(record.job.id, |j| {
         j.phase = "Indexing the published import".into()
     });

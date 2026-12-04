@@ -107,4 +107,5 @@ Settings > Playback > Scrobbling (ListenBrainz only). Opt-in; the user token is 
 ## Imports
 
 - Stage, verify, then publish with no overwrite. A program-output container publishes its children directly into the destination; normal folder/ZIP imports keep their album folder. ZIP originals stay. Completion indexes only the published files (scanner wait capped at 30 s, then a rescan warning) and reconciles Wishlist.
+- Delete source folders (hand-picked folders) or the program's output folder (program runs) after a verified import. For a run, only the files it created in its working folder go, each only while its bytes match what was imported; folders are removed only once empty, and nothing that predates the run or overlaps the published albums is touched. Review options (genre, comments, delete) are remembered, deletion separately for runs and for hand-picked folders.
 - Remove imported content… (Activity) requires unchanged verified snapshots, stops affected playback, then moves the output to `.selecta-removed-<job>` beside the root. Modified or relocated content is refused.

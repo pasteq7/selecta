@@ -47,7 +47,7 @@ The profile (`library.sqlite3`, `preferences.sqlite3`, caches) lives in `%LOCALA
 
 ## Imports and external programs (`transfer/`)
 
-- Imports stage outside watched folders, verify copies, validate output, publish without overwriting and remove sources only after verified success. ZIP originals are kept. A journal records recovery state.
+- Imports stage outside watched folders, verify copies, validate output, publish without overwriting and remove sources only after verified success. For program output that means only the files the run created in its working folder (hash-checked) and folders left empty. ZIP originals are kept. A journal records recovery state.
 - Indexing after an import visits only verified publications and never prunes unvisited tracks.
 - External commands launch directly, never through a shell: the command line is parsed with `CommandLineToArgvW`, executables are resolved to validated paths when saved, and runs are FIFO with bounded sanitized output, no stdin and process-tree cancellation.
 

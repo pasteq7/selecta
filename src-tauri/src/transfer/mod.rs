@@ -50,6 +50,18 @@ pub struct Review {
     pub id: u64,
     pub sources: Vec<Source>,
     pub from_run: Option<u64>,
+    /// The program's working folder, when the files this run created there are still known and
+    /// can be deleted after a verified import.
+    #[serde(default)]
+    pub working_folder: Option<PathBuf>,
+}
+/// What a program run created in its working folder: only these files and folders may be deleted
+/// after its output is imported, and each file only while its bytes still match.
+#[derive(Clone, Serialize, Deserialize)]
+pub struct Working {
+    pub folder: PathBuf,
+    pub files: Vec<fs::Entry>,
+    pub dirs: Vec<String>,
 }
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -95,6 +107,8 @@ struct ImportRecord {
     job: Job,
     review: Review,
     options: ImportOptions,
+    #[serde(default)]
+    working: Option<Working>,
 }
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -139,6 +153,7 @@ struct Data {
     cancel: HashMap<u64, Arc<AtomicBool>>,
     logs: HashMap<u64, String>,
     outputs: HashMap<u64, Vec<Source>>,
+    working: HashMap<u64, Working>,
     choices: HashMap<u64, PathBuf>,
     retries: HashMap<u64, RetrySpec>,
     chain: Option<u64>,
@@ -205,6 +220,7 @@ impl Service {
                 cancel: HashMap::new(),
                 logs: HashMap::new(),
                 outputs: HashMap::new(),
+                working: HashMap::new(),
                 choices: HashMap::new(),
                 retries: HashMap::new(),
                 chain: None,
@@ -296,12 +312,15 @@ impl Service {
             }
             sources.push(Source { path, label, zip });
         }
+        let mut d = self.data()?;
         let review = Review {
             id: self.id(),
             sources,
             from_run,
+            working_folder: from_run
+                .and_then(|run| d.working.get(&run))
+                .map(|w| w.folder.clone()),
         };
-        let mut d = self.data()?;
         if d.review.is_some() {
             return Err("Finish or dismiss the current import review first".into());
         }
@@ -458,10 +477,18 @@ impl Service {
             }),
             ..Default::default()
         };
+        let working = if options.remove_sources {
+            review
+                .from_run
+                .and_then(|run| self.data().ok()?.working.get(&run).cloned())
+        } else {
+            None
+        };
         let mut record = ImportRecord {
             job: job.clone(),
             review,
             options,
+            working,
         };
         {
             let mut d = self.data()?;
@@ -544,6 +571,7 @@ impl Service {
         d.jobs.retain(|j| j.id != id);
         d.logs.remove(&id);
         d.outputs.remove(&id);
+        d.working.remove(&id);
         d.cancel.remove(&id);
         d.retries.remove(&id);
         d.revision += 1;
@@ -590,6 +618,7 @@ impl Service {
         for id in &ids {
             d.logs.remove(id);
             d.outputs.remove(id);
+            d.working.remove(id);
             d.cancel.remove(id);
             d.retries.remove(id);
         }

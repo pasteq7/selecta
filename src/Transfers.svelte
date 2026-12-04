@@ -9,6 +9,7 @@
     rootCaption,
     fileSize,
     tidyLogLine,
+    rememberedOptions,
     jobTone,
     type FolderWatch,
     type TransferJob as Job,
@@ -162,9 +163,7 @@
           id: next.review.id,
           root: String(target?.rootId ?? selectedRoot ?? (roots.length === 1 ? roots[0].id : '')),
           destination: target?.destination ?? '',
-          genre: true,
-          clean: true,
-          remove: false,
+          ...rememberedOptions(next.review.fromRun !== null),
         };
         if (open && tab === 'activity' && selected === next.review.fromRun) {
           tab = 'imports';

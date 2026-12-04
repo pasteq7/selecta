@@ -1,6 +1,12 @@
 <script lang="ts">
   import { message, type Root } from './lib/types';
-  import type { TransferReview, TransferJob, ImportDraft, RunDestination } from './lib/transfers';
+  import {
+    rememberOptions,
+    type TransferReview,
+    type TransferJob,
+    type ImportDraft,
+    type RunDestination,
+  } from './lib/transfers';
   import DestinationPicker from './DestinationPicker.svelte';
   let {
     review,
@@ -25,6 +31,8 @@
     draft.root = target ? String(target.rootId) : '';
     draft.destination = target?.destination ?? '';
   });
+  // Program output can only be deleted while the run's new files are still known.
+  const canRemove = $derived(!review.fromRun || !!review.workingFolder);
   const title = $derived(
     job?.origin
       ? `${job.origin.artist} — ${job.origin.release}`
@@ -32,6 +40,7 @@
         ? review.sources[0].label
         : `${review.sources.length} items`
   );
+  const remember = () => rememberOptions(draft, !!review.fromRun);
   async function perform(kind: string, data: object) {
     pending = true;
     error = '';
@@ -50,8 +59,10 @@
   <details class="sources">
     <summary>
       {review.sources.length}
-      {review.sources.length === 1 ? 'source' : 'sources'}{review.fromRun ? ' · new program output' : ''} · originals stay
-      untouched
+      {review.sources.length === 1 ? 'source' : 'sources'}{review.fromRun ? ' · new program output' : ''} · {draft.remove &&
+      canRemove
+        ? 'originals deleted after a verified import'
+        : 'originals stay untouched'}
     </summary>{#each review.sources as source}<div class="source">
         <strong>{source.zip ? 'ZIP' : 'Folder'} · {source.label}</strong><small>{source.path}</small>
       </div>{/each}
@@ -59,13 +70,18 @@
   {#if error}<p class="error" role="alert">{error}</p>{/if}
   <DestinationPicker {roots} bind:value={target} suggested={job?.origin ? [job.origin.destination] : []} />
   <details class="options">
-    <summary>Options{!draft.genre || !draft.clean || draft.remove ? ' · changed' : ''}</summary><label>
-      <input type="checkbox" bind:checked={draft.genre} /> Tag genre from folder name
+    <summary>Options{!draft.genre || !draft.clean || (draft.remove && canRemove) ? ' · changed' : ''}</summary><label>
+      <input type="checkbox" bind:checked={draft.genre} onchange={remember} /> Tag genre from folder name
     </label><label>
-      <input type="checkbox" bind:checked={draft.clean} /> Remove comment tags from copies
+      <input type="checkbox" bind:checked={draft.clean} onchange={remember} /> Remove comment tags from copies
     </label>{#if !review.fromRun}<label>
-        <input type="checkbox" bind:checked={draft.remove} /> Delete source folders after a verified import
-      </label>{/if}
+        <input type="checkbox" bind:checked={draft.remove} onchange={remember} /> Delete source folders after a verified import
+      </label>{:else if review.workingFolder}<label title={review.workingFolder}>
+        <input type="checkbox" bind:checked={draft.remove} onchange={remember} /> Delete the program's output folder after
+        a verified import
+      </label>{#if draft.remove}<small class="hint">
+          Only what this run created in {review.workingFolder} is deleted, and only files that are unchanged.
+        </small>{/if}{/if}
   </details>
   <footer>
     <button
@@ -84,7 +100,7 @@
             destination: draft.destination,
             genreFromDestination: draft.genre,
             cleanComments: draft.clean,
-            removeSources: draft.remove,
+            removeSources: draft.remove && canRemove,
           },
         })}
     >
@@ -131,6 +147,10 @@
   }
   .source small {
     display: block;
+  }
+  .options .hint {
+    display: block;
+    margin: 2px 0 0 22px;
   }
   .options label {
     display: flex;

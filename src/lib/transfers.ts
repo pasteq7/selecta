@@ -8,7 +8,13 @@ export type RunOrigin = {
   destination: RunDestination;
 };
 export type TransferSource = { path: string; label: string; zip: boolean };
-export type TransferReview = { id: number; sources: TransferSource[]; fromRun: number | null };
+export type TransferReview = {
+  id: number;
+  sources: TransferSource[];
+  fromRun: number | null;
+  /** A program run's working folder, while what the run created there can still be deleted. */
+  workingFolder: string | null;
+};
 export type TransferJob = {
   id: number;
   kind: string;
@@ -73,6 +79,38 @@ export type ImportDraft = {
   clean: boolean;
   remove: boolean;
 };
+/** The review options last chosen, kept between imports. Deleting sources is remembered apart for
+ * program output and for folders picked by hand, since those are different decisions. */
+type ImportChoices = { genre: boolean; clean: boolean; remove: boolean; removeProgram: boolean };
+const choicesKey = 'selecta.importOptions';
+function importChoices(): ImportChoices {
+  const fallback = { genre: true, clean: true, remove: false, removeProgram: false };
+  try {
+    const saved = JSON.parse(localStorage.getItem(choicesKey) ?? '{}');
+    return Object.fromEntries(
+      Object.entries(fallback).map(([key, value]) => [key, typeof saved[key] === 'boolean' ? saved[key] : value])
+    ) as ImportChoices;
+  } catch {
+    return fallback;
+  }
+}
+/** Option toggles for a new review: the last ones chosen. */
+export function rememberedOptions(fromRun: boolean) {
+  const saved = importChoices();
+  return { genre: saved.genre, clean: saved.clean, remove: fromRun ? saved.removeProgram : saved.remove };
+}
+export function rememberOptions(draft: ImportDraft, fromRun: boolean) {
+  const saved = importChoices();
+  localStorage.setItem(
+    choicesKey,
+    JSON.stringify({
+      ...saved,
+      genre: draft.genre,
+      clean: draft.clean,
+      [fromRun ? 'removeProgram' : 'remove']: draft.remove,
+    })
+  );
+}
 export function rootCaption(root: import('./types').Root) {
   return `${root.label} · ${root.path}`;
 }

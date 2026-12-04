@@ -7,6 +7,7 @@ Test commands, verification notes and the reasoning behind a change belong in th
 
 ## [Unreleased]
 
+- Importing a program's output can delete that output from the program's working folder once the import is verified; only files the run created and that are unchanged are deleted. Import review options are remembered between imports.
 - Activity › Runs has a calm Overview beside the Terminal that ticks off each new music file in the run's working folder as it finishes. Programs are set up in Settings › External programs now.
 - An open album shows each track's artist dimmed beside its title on compilations, and on any track whose artist differs from the album's ("feat. X" for guests).
 - Albums copied into a music folder outside Selecta now appear in the library within seconds, without a rescan.

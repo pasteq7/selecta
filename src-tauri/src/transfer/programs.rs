@@ -426,7 +426,7 @@ impl Service {
             j.phase = "Snapshotting existing output".into();
             j.stage = Some(cwd.clone());
         });
-        let result = (|| -> Result<(i32, Vec<Source>)> {
+        let result = (|| -> Result<(i32, Vec<Source>, Option<Working>)> {
             if cancel.load(Ordering::Relaxed) {
                 return Err("Cancelled before execution".into());
             }
@@ -545,7 +545,7 @@ impl Service {
                 if !exit.success() {
                     return Err(format!("Program exited {code}; no new importable output").into());
                 }
-                return Ok((code, vec![]));
+                return Ok((code, vec![], None));
             }
             let scratch = self.lib.profile.join("program-output");
             crate::profile::reject_reparse(&scratch)?;
@@ -577,6 +577,16 @@ impl Service {
                 let _parent = fs::pin_dirs(path.parent().ok_or("Missing output parent")?)?;
                 entry.sha256 = fs::digest_checked(&mut fs::read(&path)?, Some(&cancel))?;
             }
+            // Everything selected so far is new in the working folder; parents added below may predate the run.
+            let working = Working {
+                folder: cwd.clone(),
+                files: selected.iter().filter(|e| !e.directory).cloned().collect(),
+                dirs: selected
+                    .iter()
+                    .filter(|e| e.directory)
+                    .map(|e| e.relative.clone())
+                    .collect(),
+            };
             let mut dir_names = selected
                 .iter()
                 .filter(|e| e.directory)
@@ -651,10 +661,10 @@ impl Service {
                     "More than 32 output ZIPs; scratch output retained for manual review".into(),
                 );
             }
-            Ok((code, sources))
+            Ok((code, sources, Some(working)))
         })();
         match result {
-            Ok((code, sources)) => {
+            Ok((code, sources, working)) => {
                 let count = sources.len();
                 let crashed = code != 0;
                 if let Ok(mut d) = self.data() {
@@ -662,6 +672,9 @@ impl Service {
                     if count > 0 {
                         d.chain = Some(id);
                         d.outputs.insert(id, sources);
+                        if let Some(working) = working {
+                            d.working.insert(id, working);
+                        }
                     }
                 }
                 self.update(id, |j| {
@@ -781,6 +794,7 @@ impl Service {
             id: self.id(),
             sources,
             from_run: Some(id),
+            working_folder: d.working.get(&id).map(|w| w.folder.clone()),
         };
         d.review = Some(review.clone());
         d.revision += 1;
