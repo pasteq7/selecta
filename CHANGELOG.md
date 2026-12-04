@@ -7,6 +7,8 @@ Test commands, verification notes and the reasoning behind a change belong in th
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-04
+
 - Importing a program's output can delete that output from the program's working folder once the import is verified; only files the run created and that are unchanged are deleted. Import review options are remembered between imports.
 - Discover's release panel lets you switch the preview source (Deezer, Apple Music, Bandcamp, YouTube) and pick a store link beyond Amazon Music, showing which ones have a clip or an exact release page.
 - Discover's release panel is redesigned: Play, Save and Open sit in a fixed header, tracks scroll beside the grid, and Send to program folds away. Fixes misplaced clicks and stuck scrolling; Esc closes it.
@@ -140,7 +142,9 @@ First public release.
 - New Cuecut app icon; the title bar and taskbar icons follow the theme.
 - Bundled fonts, app-wide tooltips and consistent switches.
 
-[Unreleased]: https://github.com/pasteq7/selecta/compare/v0.1.8...HEAD
+[Unreleased]: https://github.com/pasteq7/selecta/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/pasteq7/selecta/compare/v0.1.9...v0.2.0
+[0.1.9]: https://github.com/pasteq7/selecta/compare/v0.1.8...v0.1.9
 [0.1.8]: https://github.com/pasteq7/selecta/compare/v0.1.7...v0.1.8
 [0.1.7]: https://github.com/pasteq7/selecta/compare/v0.1.6...v0.1.7
 [0.1.6]: https://github.com/pasteq7/selecta/compare/v0.1.5...v0.1.6
