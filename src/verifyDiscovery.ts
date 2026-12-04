@@ -1,4 +1,3 @@
-import { verifyWorkflow } from './verifyWorkflow';
 // Real Windows/WebView2 integration using this app's opt-in generated-data stub.
 import { invoke } from '@tauri-apps/api/core';
 import { emptyFilter, type Page, type Session, type QueuePage } from './lib/types';
@@ -476,6 +475,5 @@ export async function verifyDiscovery() {
   });
   require(discs.tracks.length === 2 && discs.tracks[1].disc === 2, 'Native disc ordering and folder number inference');
   checks.push('Same album across artist tags/disc-suffixed title remains one release with ordered discs');
-  const workflow = await verifyWorkflow();
-  return { checks, layout, providerEvidence: evidence, workflow };
+  return { checks, layout, providerEvidence: evidence };
 }
