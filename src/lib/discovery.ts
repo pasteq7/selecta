@@ -63,10 +63,22 @@ export type DiscoveryRecord = {
     previewMatch?: string | null;
     youtube?: string | null;
     album?: string | null;
+    previewChoice?: string | null;
   };
   scopeLabel: string;
   state: string;
 };
+/** One preview source for a release; only `ready` sources have a clip to play. */
+export type PreviewOption = {
+  id: 'deezer' | 'apple' | 'bandcamp' | 'youtube';
+  label: string;
+  state: 'ready' | 'missing' | 'off' | 'error';
+  detail: string;
+  title: string | null;
+  current: boolean;
+};
+/** One store link for a release: an exact release page, or a store search when none is known. */
+export type StoreLink = { id: string; label: string; url: string; exact: boolean; detail: string };
 export type ReleaseTrack = {
   key: string;
   title: string;

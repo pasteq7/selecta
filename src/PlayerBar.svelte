@@ -779,10 +779,22 @@
           if (session?.current) onedit(session.current.id);
         }}
       >
-        <strong>{session?.previewLabel ?? session?.current?.title ?? 'Your music, ready.'}</strong><small>
-          {session?.preview ? 'PREVIEW CLIP' : (session?.current?.artist ?? 'Choose an album to get started.')}
-        </small>
-      </button>{#if formatLabel && !session?.preview && shows('format')}<button
+        <strong>
+          {session?.previewLabel ?? session?.current?.title ?? 'Your music, ready.'}
+        </strong>{#if !session?.preview}<small>
+            {session?.current?.artist ?? 'Choose an album to get started.'}
+          </small>{/if}
+      </button>{#if session?.preview}<span class="preview-tag">
+          <span class="preview-from"><Icon name="sparkle" size={10} />Discovery preview</span><button
+            class="preview-exit"
+            aria-label="Exit preview and return to your music"
+            title="Exit preview · back to your music"
+            disabled={pending || blocked}
+            onclick={() => transport('return')}
+          >
+            <Icon name="close" size={10} />
+          </button>
+        </span>{/if}{#if formatLabel && !session?.preview && shows('format')}<button
           bind:this={formatButton}
           class="format-badge"
           aria-label={`Signal path, ${formatLabel}`}
@@ -796,8 +808,6 @@
           }}
         >
           {formatLabel}
-        </button>{/if}{#if session?.preview}<button class="return-music" onclick={() => transport('return')}>
-          Return to your music
         </button>{/if}
     </div>
     {#if session?.current && !session.preview && shows('like')}<button
@@ -1453,13 +1463,55 @@
     color: var(--ink);
     border-color: color-mix(in srgb, var(--accent) 60%, transparent);
   }
-  .return-music {
-    display: block;
-    font-size: 10px;
+  /* Discovery preview: a faint accent wash on the bar plus a source chip whose × returns to the library. */
+  .player-bar.preview {
+    background: color-mix(in srgb, var(--accent) 5%, var(--field));
+    border-top-color: color-mix(in srgb, var(--accent) 45%, var(--line));
+  }
+  .preview-tag {
+    display: inline-flex;
+    align-items: center;
+    max-width: 100%;
+    margin-top: 5px;
+    border: 1px solid color-mix(in srgb, var(--accent) 40%, transparent);
+    border-radius: 999px;
     color: var(--accent);
-    padding: 3px 0;
-    background: transparent;
+    font-size: 9px;
+    font-weight: 600;
+    letter-spacing: 0.06em;
+    line-height: 14px;
+    text-transform: uppercase;
+  }
+  .preview-from {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    min-width: 0;
+    padding: 0 2px 0 7px;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+  .preview-exit {
+    flex: none;
+    display: grid;
+    place-items: center;
+    width: 16px;
+    height: 14px;
+    margin-right: 2px;
+    padding: 0;
     border: 0;
+    border-radius: 999px;
+    background: transparent;
+    color: color-mix(in srgb, var(--accent) 70%, var(--muted));
+    transition:
+      background 0.15s,
+      color 0.15s;
+  }
+  .preview-exit:hover:not(:disabled),
+  .preview-exit:focus-visible {
+    background: var(--accent);
+    color: var(--on-accent);
   }
   button:disabled {
     opacity: 0.45;

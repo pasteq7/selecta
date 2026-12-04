@@ -116,13 +116,6 @@
     memoryText = '',
     memoryRun = $state(false);
   const motion = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 1;
-  function paneSize(node: HTMLElement) {
-    const set = () => node.style.setProperty('--pane-h', `${node.clientHeight}px`);
-    set();
-    const o = new ResizeObserver(set);
-    o.observe(node);
-    return { destroy: () => o.disconnect() };
-  }
   function checkingNow(r: RecordRow) {
     return catalogBusy && (!r.catalog.checkedAt || r.catalog.status === 'error');
   }
@@ -939,14 +932,15 @@
   function albumOf(r: RecordRow) {
     return r.candidate.kind === 'track' ? (r.catalog.album ?? r.candidate.album ?? '') : '';
   }
-  async function preview(r: RecordRow, trackKey?: string, reveal = true) {
+  /** `restart`: play again even when this clip is already playing (its source just changed). */
+  async function preview(r: RecordRow, trackKey?: string, reveal = true, restart = false) {
     if (reveal) inspectId = r.id;
     if (previewBusy) return false;
     previewBusy = true;
     pendingId = r.id;
     const token = ++previewEpoch;
     try {
-      if (previewId === r.id && (!trackKey || previewTrackKey === trackKey)) {
+      if (!restart && previewId === r.id && (!trackKey || previewTrackKey === trackKey)) {
         await stopListen();
         return false;
       }
@@ -966,6 +960,12 @@
       previewBusy = false;
       pendingId = null;
     }
+  }
+  /** The release panel switched this record's preview source: show it and play the new clip. */
+  async function changeSource(id: string, catalog: RecordRow['catalog']) {
+    records = records.map((r) => (r.id === id ? { ...r, catalog } : r));
+    const r = records.find((x) => x.id === id);
+    if (r) await preview(r, undefined, false, true);
   }
   async function listen(at = 0) {
     const clips = visible.filter(playable);
@@ -1056,6 +1056,11 @@
       void stopListen();
       return;
     }
+    if (e.key === 'Escape' && inspectId) {
+      e.preventDefault();
+      closeInspector();
+      return;
+    }
     if (!listening) return;
     if (e.key === 'ArrowRight' || e.key === 'n') {
       e.preventDefault();
@@ -1113,276 +1118,277 @@
 </script>
 
 <svelte:window onkeydown={keys} />
-<section class="discovery" use:paneSize aria-label={tab}>
-  <header hidden={tab === 'discover'}>
-    <h1>{tab === 'wishlist' ? 'Your Wishlist' : 'Discover'}</h1>
-  </header>
-  <ErrorBanner
-    {error}
-    help={errorHelp}
-    hidden={settingsOpen}
-    actions={tab === 'discover'}
-    busy={preparing || generationBusy}
-    {motion}
-    ondismiss={() => (error = '')}
-    onretry={retry}
-    onconfigure={configure}
-    {onactivity}
-  />
-  {#if tab === 'discover'}
-    <section class="discover-start" aria-label="Discovery collection">
-      <DiscoverySearch
-        {mode}
-        bind:memory
-        bind:query
-        {searchMode}
-        {searchBusy}
-        {generationBusy}
-        {preparing}
-        {starting}
-        {providerReady}
-        {memoryRun}
-        hasReview={!!review}
-        recordCount={records.length}
-        {hits}
-        {albumMatches}
-        {pick}
-        {pickLabel}
-        {counts}
-        {kind}
-        {typeTotal}
-        onsubmit={submitSearch}
-        onclear={clearSearch}
-        oncancel={cancelGeneration}
-        onmore={() => generate(true)}
-        onsource={setSource}
-        onartist={(id, type) => openArtist(id, undefined, type)}
-        onalbums={openAlbums}
-        {motion}
-      />
-      {#if mode === 'taste'}
-        <DiscoveryTuning
-          {reference}
-          {scopeChoice}
-          scopeLabel={scopeMode === 'genre' ? genre : scopeLabelFor(review?.label)}
-          {roots}
-          {distance}
-          {want}
-          {likedOnly}
-          bind:direction
-          bind:count
-          bind:country
-          {provider}
-          {youtube}
-          {youtubeReady}
-          {canGenerate}
+<div class="discovery-shell" class:inspecting={!!inspectorRecord}>
+  <section class="discovery" aria-label={tab}>
+    <header hidden={tab === 'discover'}>
+      <h1>{tab === 'wishlist' ? 'Your Wishlist' : 'Discover'}</h1>
+    </header>
+    <ErrorBanner
+      {error}
+      help={errorHelp}
+      hidden={settingsOpen}
+      actions={tab === 'discover'}
+      busy={preparing || generationBusy}
+      {motion}
+      ondismiss={() => (error = '')}
+      onretry={retry}
+      onconfigure={configure}
+      {onactivity}
+    />
+    {#if tab === 'discover'}
+      <section class="discover-start" aria-label="Discovery collection">
+        <DiscoverySearch
+          {mode}
+          bind:memory
+          bind:query
+          {searchMode}
+          {searchBusy}
           {generationBusy}
-          hasRecords={aiRecords.length > 0}
-          {motion}
-          onclearreference={() => {
-            reference = null;
-            scopeChanged();
-          }}
-          onchoose={chooseScope}
-          ondistance={setDistance}
-          onwant={setWant}
-          onliked={(on) => {
-            likedOnly = on;
-            tuningChanged();
-          }}
-          ontune={tuningChanged}
-          ongenerate={() => generate(aiRecords.length > 0)}
+          {preparing}
+          {starting}
+          {providerReady}
+          {memoryRun}
+          hasReview={!!review}
+          recordCount={records.length}
+          {hits}
+          {albumMatches}
+          {pick}
+          {pickLabel}
+          {counts}
+          {kind}
+          {typeTotal}
+          onsubmit={submitSearch}
+          onclear={clearSearch}
           oncancel={cancelGeneration}
-          onregion={regionChanged}
-          onprovider={(next) => {
-            provider = next;
-            setConfig();
+          onmore={() => generate(true)}
+          onsource={setSource}
+          onartist={(id, type) => openArtist(id, undefined, type)}
+          onalbums={openAlbums}
+          {motion}
+        />
+        {#if mode === 'taste'}
+          <DiscoveryTuning
+            {reference}
+            {scopeChoice}
+            scopeLabel={scopeMode === 'genre' ? genre : scopeLabelFor(review?.label)}
+            {roots}
+            {distance}
+            {want}
+            {likedOnly}
+            bind:direction
+            bind:count
+            bind:country
+            {provider}
+            {youtube}
+            {youtubeReady}
+            {canGenerate}
+            {generationBusy}
+            hasRecords={aiRecords.length > 0}
+            {motion}
+            onclearreference={() => {
+              reference = null;
+              scopeChanged();
+            }}
+            onchoose={chooseScope}
+            ondistance={setDistance}
+            onwant={setWant}
+            onliked={(on) => {
+              likedOnly = on;
+              tuningChanged();
+            }}
+            ontune={tuningChanged}
+            ongenerate={() => generate(aiRecords.length > 0)}
+            oncancel={cancelGeneration}
+            onregion={regionChanged}
+            onprovider={(next) => {
+              provider = next;
+              setConfig();
+            }}
+            onyoutube={setYoutube}
+            oninstallytdlp={installYtDlp}
+            onconfigure={configure}
+            {onactivity}
+          />
+        {/if}
+        <ProviderGate show={mode !== 'catalog'} {configReady} {providerReady} {motion} onsetup={configure} />
+        {#if mode === 'taste' && review && contextPage}
+          <AlbumContext
+            {review}
+            page={contextPage}
+            offset={contextOffset}
+            loading={contextLoading}
+            busy={generationBusy || preparing}
+            label={reference ? reference.label : scopeMode === 'genre' ? genre : scopeLabelFor(review.label)}
+            {providerLabel}
+            {likedOnly}
+            {count}
+            {distance}
+            {motion}
+            onpage={contextAt}
+            onrefresh={prepare}
+          />
+        {:else if mode === 'taste' && preparing}<p class="context-progress dsc" role="status">
+            <span class="spinner" aria-hidden="true"></span>Reading your albums…
+          </p>{/if}
+        <DiscoveryEmpty
+          kind={emptyKind}
+          {genres}
+          {motion}
+          onlibrary={() => setSource('taste')}
+          onscope={chooseScope}
+          onexample={(text) => {
+            memory = text;
+            void findByMemory();
           }}
-          onyoutube={setYoutube}
-          oninstallytdlp={installYtDlp}
-          onconfigure={configure}
-          {onactivity}
         />
-      {/if}
-      <ProviderGate show={mode !== 'catalog'} {configReady} {providerReady} {motion} onsetup={configure} />
-      {#if mode === 'taste' && review && contextPage}
-        <AlbumContext
-          {review}
-          page={contextPage}
-          offset={contextOffset}
-          loading={contextLoading}
-          busy={generationBusy || preparing}
-          label={reference ? reference.label : scopeMode === 'genre' ? genre : scopeLabelFor(review.label)}
-          {providerLabel}
-          {likedOnly}
-          {count}
-          {distance}
-          {motion}
-          onpage={contextAt}
-          onrefresh={prepare}
-        />
-      {:else if mode === 'taste' && preparing}<p class="context-progress dsc" role="status">
-          <span class="spinner" aria-hidden="true"></span>Reading your albums…
-        </p>{/if}
-      <DiscoveryEmpty
-        kind={emptyKind}
-        {genres}
-        {motion}
-        onlibrary={() => setSource('taste')}
-        onscope={chooseScope}
-        onexample={(text) => {
-          memory = text;
-          void findByMemory();
-        }}
+      </section>
+    {:else if tab === 'wishlist'}
+      <WishlistFilters
+        bind:shelfState
+        bind:group
+        selected={selected.length}
+        onchange={() => void shelf()}
+        onreset={() => (shelfOffset = 0)}
+        onbulk={() => shelve(selected, shelfState === 'rejected' ? 'available' : 'removed')}
+        onexport={exportShelf}
       />
-    </section>
-  {:else if tab === 'wishlist'}
-    <WishlistFilters
-      bind:shelfState
-      bind:group
-      selected={selected.length}
-      onchange={() => void shelf()}
-      onreset={() => (shelfOffset = 0)}
-      onbulk={() => shelve(selected, shelfState === 'rejected' ? 'available' : 'removed')}
-      onexport={exportShelf}
-    />
-  {/if}
-  {#if tab === 'discover' || tab === 'wishlist'}
-    <ResultToolbar
-      hidden={tab === 'discover' && !records.length}
-      label={`${records.length} ${tab === 'discover' ? (searchMode ? 'releases' : 'finds') : 'records'}`}
-      bind:withPreviews
-      {listening}
-      canListen={visible.some(playable) && !previewBusy}
-      returnable={!!previewId}
-      onlisten={openListen}
-      onstop={stopListen}
-    />
-    {#if records.length && (catalogBusy || catalogDone)}<CatalogProgress {records} busy={catalogBusy} />{/if}
-    <div class="discovery-workspace" class:with-inspector={!!inspectorRecord}>
-      {#if trackList}<TrackFinds
-          records={visible}
-          loading={generationBusy ? Math.min(count, 12) : 0}
-          {previewId}
-          {pendingId}
-          {inspectId}
-          {previewBusy}
-          {motion}
-          {playable}
-          checking={checkingNow}
-          retrying={retryMode}
-          owned={isOwned}
-          album={albumOf}
-          onpreview={(r) => preview(r, undefined, false)}
-          oninspect={(r, e) => inspectRelease(r.id, e)}
-          onretry={(r) => retryCatalog(r.id)}
-          onshelve={(r, state) => shelve([r.id], state)}
-        />{:else}<div class="records-grid">
-          {#if tab === 'discover' && ((generationBusy && !searchMode) || searchBusy) && !records.length}{#each Array.from({ length: Math.min(count, 12) }, (_, i) => i) as i (i)}<div
-                class="ghost"
-                style={`animation-delay:${i * 60}ms`}
-                aria-hidden="true"
-              >
-                <div></div>
-                <span></span><span></span>
-              </div>{/each}{/if}
-          {#each visible as r, i (r.id)}
-            <div
-              class="record-slot"
-              in:fly={{ y: 14, duration: 320 * motion, delay: Math.min(i, 12) * 40 * motion }}
-              animate:flip={{ duration: 240 * motion }}
-            >
-              <RecordCard
-                record={r}
-                shelf={tab === 'wishlist'}
-                shelfLabel={group === 'genre' ? r.candidate.genre : r.scopeLabel}
-                selected={selected.includes(r.id)}
-                inspected={inspectId === r.id}
-                playing={previewId === r.id}
-                pending={pendingId === r.id}
-                owned={isOwned(r)}
-                playable={playable(r)}
-                checking={checkingNow(r)}
-                retrying={retryMode(r)}
-                {previewBusy}
-                source={source(r)}
-                connection={connection(r)}
-                album={albumOf(r)}
-                canExplain={!!review && !generationBusy}
-                {motion}
-                onselect={(on) => (selected = on ? [...selected, r.id] : selected.filter((id) => id !== r.id))}
-                oninspect={(e) => inspectRelease(r.id, e)}
-                onpreview={() => preview(r, undefined, false)}
-                onretry={() => retryCatalog(r.id)}
-                onshelve={(state) => shelve([r.id], state)}
-                onexplain={() => explain(r)}
-              />
-            </div>
-          {/each}
-        </div>{/if}
-      {#if inspectorRecord}{#key inspectorRecord.id}<div class:listen-view={listening}>
-            <ReleaseInspector
-              record={inspectorRecord}
-              {roots}
-              {previewId}
-              {previewTrackKey}
-              {previewBusy}
-              playable={playable(inspectorRecord)}
-              source={source(inspectorRecord)}
-              onpreview={preview}
-              onclose={closeInspector}
-              {onrun}
-              onprograms={() => {
-                settingsSection = 'programs';
-                settingsOpen = true;
-              }}
-              onsave={() => shelve([inspectorRecord!.id], inspectorRecord!.state === 'wish' ? 'available' : 'wish')}
-            />
-          </div>{/key}{/if}
-    </div>
-    {#if !visible.length && (tab === 'wishlist' || records.length > 0 || (searchMode && !searchBusy) || generationJob?.state === 'success')}<p
-        class="empty"
-        in:fade={{ duration: 200 * motion }}
-      >
-        {records.length
-          ? memoryRun && !withPreviews
-            ? 'The catalog could not confirm any of these tracks. Try describing it another way.'
-            : 'No playable finds yet. Turn off the headphones filter to see all.'
-          : searchMode
-            ? 'No releases listed for this search.'
-            : tab === 'wishlist'
-              ? 'No records on this shelf.'
-              : 'No new records this time. Try another direction.'}
-      </p>{/if}
-    {#if tab === 'wishlist'}<WishlistPager
-        total={shelfTotal}
-        offset={shelfOffset}
-        pageSize={50}
-        onpage={(next) => {
-          shelfOffset = next;
-          void shelf();
-        }}
-      />{/if}
-    {#if listenRecord}<ListenBar
-        record={listenRecord}
-        source={source(listenRecord)}
-        owned={isOwned(listenRecord)}
-        {motion}
-        onprevious={() => stepListen(-1)}
+    {/if}
+    {#if tab === 'discover' || tab === 'wishlist'}
+      <ResultToolbar
+        hidden={tab === 'discover' && !records.length}
+        label={`${records.length} ${tab === 'discover' ? (searchMode ? 'releases' : 'finds') : 'records'}`}
+        bind:withPreviews
+        {listening}
+        canListen={visible.some(playable) && !previewBusy}
+        returnable={!!previewId}
+        onlisten={openListen}
         onstop={stopListen}
-        onnext={() => stepListen(1, true)}
-        onsave={() => shelve([listenRecord!.id], listenRecord!.state === 'wish' ? 'available' : 'wish')}
-        onskip={skipFocused}
-      />{/if}
-  {/if}
-  <ShelfNotice
-    {notice}
-    hidden={settingsOpen}
-    canUndo={!!undo && (tab === 'discover' || tab === 'wishlist')}
-    {motion}
-    onundo={undoShelf}
-  />
-</section>
+      />
+      {#if records.length && (catalogBusy || catalogDone)}<CatalogProgress {records} busy={catalogBusy} />{/if}
+      <div class="discovery-workspace" class:with-inspector={!!inspectorRecord}>
+        {#if trackList}<TrackFinds
+            records={visible}
+            loading={generationBusy ? Math.min(count, 12) : 0}
+            {previewId}
+            {pendingId}
+            {inspectId}
+            {previewBusy}
+            {motion}
+            {playable}
+            checking={checkingNow}
+            retrying={retryMode}
+            owned={isOwned}
+            album={albumOf}
+            onpreview={(r) => preview(r, undefined, false)}
+            oninspect={(r, e) => inspectRelease(r.id, e)}
+            onretry={(r) => retryCatalog(r.id)}
+            onshelve={(r, state) => shelve([r.id], state)}
+          />{:else}<div class="records-grid">
+            {#if tab === 'discover' && ((generationBusy && !searchMode) || searchBusy) && !records.length}{#each Array.from({ length: Math.min(count, 12) }, (_, i) => i) as i (i)}<div
+                  class="ghost"
+                  style={`animation-delay:${i * 60}ms`}
+                  aria-hidden="true"
+                >
+                  <div></div>
+                  <span></span><span></span>
+                </div>{/each}{/if}
+            {#each visible as r, i (r.id)}
+              <div
+                class="record-slot"
+                in:fly={{ y: 14, duration: 320 * motion, delay: Math.min(i, 12) * 40 * motion }}
+                animate:flip={{ duration: 240 * motion }}
+              >
+                <RecordCard
+                  record={r}
+                  shelf={tab === 'wishlist'}
+                  shelfLabel={group === 'genre' ? r.candidate.genre : r.scopeLabel}
+                  selected={selected.includes(r.id)}
+                  inspected={inspectId === r.id}
+                  playing={previewId === r.id}
+                  pending={pendingId === r.id}
+                  owned={isOwned(r)}
+                  playable={playable(r)}
+                  checking={checkingNow(r)}
+                  retrying={retryMode(r)}
+                  {previewBusy}
+                  source={source(r)}
+                  connection={connection(r)}
+                  album={albumOf(r)}
+                  canExplain={!!review && !generationBusy}
+                  {motion}
+                  onselect={(on) => (selected = on ? [...selected, r.id] : selected.filter((id) => id !== r.id))}
+                  oninspect={(e) => inspectRelease(r.id, e)}
+                  onpreview={() => preview(r, undefined, false)}
+                  onretry={() => retryCatalog(r.id)}
+                  onshelve={(state) => shelve([r.id], state)}
+                  onexplain={() => explain(r)}
+                />
+              </div>
+            {/each}
+          </div>{/if}
+      </div>
+      {#if !visible.length && (tab === 'wishlist' || records.length > 0 || (searchMode && !searchBusy) || generationJob?.state === 'success')}<p
+          class="empty"
+          in:fade={{ duration: 200 * motion }}
+        >
+          {records.length
+            ? memoryRun && !withPreviews
+              ? 'The catalog could not confirm any of these tracks. Try describing it another way.'
+              : 'No playable finds yet. Turn off the headphones filter to see all.'
+            : searchMode
+              ? 'No releases listed for this search.'
+              : tab === 'wishlist'
+                ? 'No records on this shelf.'
+                : 'No new records this time. Try another direction.'}
+        </p>{/if}
+      {#if tab === 'wishlist'}<WishlistPager
+          total={shelfTotal}
+          offset={shelfOffset}
+          pageSize={50}
+          onpage={(next) => {
+            shelfOffset = next;
+            void shelf();
+          }}
+        />{/if}
+      {#if listenRecord}<ListenBar
+          record={listenRecord}
+          source={source(listenRecord)}
+          owned={isOwned(listenRecord)}
+          {motion}
+          onprevious={() => stepListen(-1)}
+          onstop={stopListen}
+          onnext={() => stepListen(1, true)}
+          onsave={() => shelve([listenRecord!.id], listenRecord!.state === 'wish' ? 'available' : 'wish')}
+          onskip={skipFocused}
+        />{/if}
+    {/if}
+    <ShelfNotice
+      {notice}
+      hidden={settingsOpen}
+      canUndo={!!undo && (tab === 'discover' || tab === 'wishlist')}
+      {motion}
+      onundo={undoShelf}
+    />
+  </section>
+  {#if inspectorRecord}{#key inspectorRecord.id}<ReleaseInspector
+        record={inspectorRecord}
+        {roots}
+        {previewId}
+        {previewTrackKey}
+        {previewBusy}
+        playable={playable(inspectorRecord)}
+        source={source(inspectorRecord)}
+        onpreview={preview}
+        onsource={changeSource}
+        onclose={closeInspector}
+        {onrun}
+        onprograms={() => {
+          settingsSection = 'programs';
+          settingsOpen = true;
+        }}
+        onsave={() => shelve([inspectorRecord!.id], inspectorRecord!.state === 'wish' ? 'available' : 'wish')}
+      />{/key}{/if}
+</div>
 
 <SettingsDialog
   bind:open={settingsOpen}
@@ -1492,43 +1498,21 @@
       opacity: 1;
     }
   }
-  .discovery-workspace {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr);
-    gap: 26px;
-    align-items: start;
-  }
-  .discovery-workspace.with-inspector {
-    grid-template-columns: minmax(0, 1fr) minmax(280px, 32%);
-  }
-  .discovery-workspace > div {
+  /* The grid page and the release panel sit side by side, each scrolling on its own. */
+  .discovery-shell {
+    display: flex;
+    flex: 1;
     min-width: 0;
+    min-height: 0;
+    position: relative;
   }
-  .discovery-workspace .listen-view {
-    display: block;
+  .discovery-workspace {
+    min-width: 0;
   }
   .discovery-workspace.with-inspector .records-grid {
     grid-template-columns: repeat(auto-fill, minmax(min(100%, 160px), 1fr));
   }
-  @media (min-width: 1500px) {
-    .discovery-workspace.with-inspector {
-      grid-template-columns: minmax(0, 1fr) 360px;
-    }
-  }
-  @media (min-width: 761px) {
-    .discovery-workspace.with-inspector > div:last-child {
-      position: sticky;
-      top: 0;
-      align-self: start;
-    }
-  }
   @media (max-width: 760px) {
-    .discovery-workspace.with-inspector {
-      grid-template-columns: minmax(0, 1fr);
-    }
-    .discovery-workspace.with-inspector > div:last-child {
-      grid-row: 1;
-    }
     .records-grid,
     .discovery-workspace.with-inspector .records-grid {
       grid-template-columns: repeat(auto-fill, minmax(min(100%, 140px), 1fr));

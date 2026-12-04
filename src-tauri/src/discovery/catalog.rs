@@ -513,10 +513,12 @@ impl Service {
         r: &Record,
         cancel: &AtomicBool,
     ) -> Result<(Catalog, Option<String>)> {
-        match self.primary_lookup(r, cancel).await? {
-            (found, true) => Ok(found),
-            (found, false) => self.backup_lookup(r, found, cancel).await,
-        }
+        let mut found = match self.primary_lookup(r, cancel).await? {
+            (found, true) => found,
+            (found, false) => self.backup_lookup(r, found, cancel).await?,
+        };
+        self.keep_choice(r, &mut found.0, cancel).await;
+        Ok(found)
     }
     /// Deezer first (one fast request, clips for nearly every release), then Apple.
     /// `true` when a clip was found; otherwise the slower backup search is still due.
@@ -735,7 +737,8 @@ impl Service {
                         continue;
                     }
                     match s.primary_lookup(&record, &cancel).await? {
-                        (found, true) => {
+                        (mut found, true) => {
+                            s.keep_choice(&record, &mut found.0, &cancel).await;
                             s.store_checked(id, rid, found, &mut failures, &cancel)
                                 .await?
                         }
@@ -745,7 +748,8 @@ impl Service {
                 // The slow backup ladder runs last, so releases with a catalog clip play sooner.
                 for (rid, record, found) in backups {
                     s.cancelled(&cancel)?;
-                    let found = s.backup_lookup(&record, found, &cancel).await?;
+                    let mut found = s.backup_lookup(&record, found, &cancel).await?;
+                    s.keep_choice(&record, &mut found.0, &cancel).await;
                     s.store_checked(id, rid, found, &mut failures, &cancel)
                         .await?;
                 }

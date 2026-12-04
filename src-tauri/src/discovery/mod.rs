@@ -15,6 +15,7 @@ pub(crate) mod scenario;
 mod search;
 mod seeds;
 pub(crate) mod shelf;
+mod sources;
 #[cfg(test)]
 mod tests;
 mod workflow;
@@ -244,6 +245,9 @@ pub struct Catalog {
     pub album: Option<String>,
     /// Deezer track behind the clip: its signed link expires after minutes, so it is renewed by id.
     pub preview_track: Option<i64>,
+    /// Preview source the user picked in the inspector ("deezer", "apple", "bandcamp", "youtube");
+    /// later catalog lookups keep it while that source still has a clip.
+    pub preview_choice: Option<String>,
 }
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -335,6 +339,7 @@ pub struct Service {
     web_gate: tokio::sync::Mutex<Instant>,
     link_gate: tokio::sync::Mutex<Instant>,
     preview_cancel: Mutex<Arc<AtomicBool>>,
+    sources_cancel: Mutex<Arc<AtomicBool>>,
     release_cancel: Mutex<Arc<AtomicBool>>,
 }
 pub fn timestamp() -> u64 {
@@ -391,6 +396,7 @@ impl Service {
             web_gate: tokio::sync::Mutex::new(Instant::now() - Duration::from_secs(4)),
             link_gate: tokio::sync::Mutex::new(Instant::now() - Duration::from_secs(7)),
             preview_cancel: Mutex::new(Arc::new(AtomicBool::new(false))),
+            sources_cancel: Mutex::new(Arc::new(AtomicBool::new(false))),
             release_cancel: Mutex::new(Arc::new(AtomicBool::new(false))),
         });
         service.initialize_preferences()?;

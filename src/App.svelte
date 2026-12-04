@@ -708,7 +708,7 @@
   .discovery-host.inactive {
     display: contents;
   }
-  .discovery-host.inactive > :global(.discovery) {
+  .discovery-host.inactive > :global(.discovery-shell) {
     display: none;
   }
   .screen,

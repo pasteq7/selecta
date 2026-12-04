@@ -116,7 +116,32 @@ pub(super) fn find_exe(exe: &str, extra: &[&str]) -> Option<PathBuf> {
     dirs.into_iter().map(|d| d.join(exe)).find(|p| p.is_file())
 }
 pub(super) fn yt_dlp() -> Option<PathBuf> {
-    find_exe("yt-dlp.exe", &["WinGet", "Links"])
+    find_exe("yt-dlp.exe", &["WinGet", "Links"]).or_else(|| {
+        // If winget cannot create a link, it adds the package directory to the registry PATH.
+        // A running Selecta still has its old PATH, so look in the portable package roots too.
+        let user = std::env::var_os("LOCALAPPDATA")
+            .map(|p| PathBuf::from(p).join("Microsoft/WinGet/Packages"));
+        let machine =
+            std::env::var_os("ProgramFiles").map(|p| PathBuf::from(p).join("WinGet/Packages"));
+        [user, machine]
+            .into_iter()
+            .flatten()
+            .find_map(|packages| winget_yt_dlp(&packages))
+    })
+}
+fn winget_yt_dlp(packages: &Path) -> Option<PathBuf> {
+    std::fs::read_dir(packages)
+        .ok()?
+        .flatten()
+        .filter(|entry| {
+            entry
+                .file_name()
+                .to_str()
+                .and_then(|name| name.split_once('_'))
+                .is_some_and(|(id, _)| id.eq_ignore_ascii_case("yt-dlp.yt-dlp"))
+        })
+        .map(|entry| entry.path().join("yt-dlp.exe"))
+        .find(|path| path.is_file())
 }
 pub(super) fn youtube_ready() -> bool {
     yt_dlp().is_some()
@@ -179,7 +204,12 @@ impl Service {
         }
         Err(format!("{provider} busy").into())
     }
-    async fn bandcamp_clip(&self, c: &Candidate, page: &str, cancel: &AtomicBool) -> Option<Clip> {
+    pub(super) async fn bandcamp_clip(
+        &self,
+        c: &Candidate,
+        page: &str,
+        cancel: &AtomicBool,
+    ) -> Option<Clip> {
         if !bandcamp_page(page) {
             return None;
         }
@@ -199,7 +229,7 @@ impl Service {
             track: None,
         })
     }
-    async fn bandcamp_search(&self, c: &Candidate, cancel: &AtomicBool) -> Option<Clip> {
+    pub(super) async fn bandcamp_search(&self, c: &Candidate, cancel: &AtomicBool) -> Option<Clip> {
         let mut names = vec![c.artist.clone()];
         names.extend(c.alt_artist.clone().filter(|a| norm(a) != norm(&c.artist)));
         for artist in names {
@@ -241,7 +271,7 @@ impl Service {
         None
     }
     /// MusicBrainz release links: an exact Bandcamp page, or a YouTube page for later.
-    async fn musicbrainz_links(
+    pub(super) async fn musicbrainz_links(
         &self,
         c: &Candidate,
         cancel: &AtomicBool,
@@ -409,7 +439,7 @@ impl Service {
         cancel: &AtomicBool,
     ) -> Result<(PathBuf, String, String)> {
         let exe =
-            yt_dlp().ok_or("YouTube clips need yt-dlp. Install it with: winget install yt-dlp")?;
+            yt_dlp().ok_or("YouTube clips need yt-dlp. Install it with: winget install --id yt-dlp.yt-dlp --exact --source winget")?;
         let target = match r.catalog.youtube.as_deref().and_then(youtube_url) {
             Some(url) => url,
             None => format!(
@@ -520,6 +550,37 @@ impl Service {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn winget_portable_is_found_without_a_link_or_path_refresh() {
+        let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .parent()
+            .unwrap()
+            .join(".local/tests")
+            .join(format!(
+                "yt-dlp-packages-{}-{}",
+                std::process::id(),
+                std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .unwrap()
+                    .as_nanos()
+            ));
+        let packages = root.join("Microsoft/WinGet/Packages");
+        assert!(winget_yt_dlp(&packages).is_none());
+        for name in ["other.yt-dlp_source", "yt-dlp.yt-dlp-extra_source"] {
+            let dir = packages.join(name);
+            std::fs::create_dir_all(&dir).unwrap();
+            std::fs::write(dir.join("yt-dlp.exe"), b"unrelated").unwrap();
+        }
+        let package = packages.join("YT-DLP.yt-dlp_Microsoft.Winget.Source_8wekyb3d8bbwe");
+        std::fs::create_dir_all(&package).unwrap();
+        assert!(winget_yt_dlp(&packages).is_none());
+        let exe = package.join("yt-dlp.exe");
+        std::fs::write(&exe, b"fixture").unwrap();
+        assert_eq!(winget_yt_dlp(&packages), Some(exe.clone()));
+        std::fs::remove_file(exe).unwrap();
+        assert!(winget_yt_dlp(&packages).is_none());
+        std::fs::remove_dir_all(root).unwrap();
+    }
     #[test]
     fn bandcamp_pages_streams_and_youtube_links_are_validated() {
         assert!(bandcamp_page("https://artist.bandcamp.com/album/x"));

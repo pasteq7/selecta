@@ -6,11 +6,7 @@ pub struct Link {
     pub label: String,
 }
 fn music_host(host: &str) -> bool {
-    [
-        "com", "fr", "de", "co.uk", "it", "es", "ca", "co.jp", "com.au", "com.br", "com.mx", "in",
-    ]
-    .iter()
-    .any(|s| host == format!("music.amazon.{s}"))
+    amazon_host(host, "music.")
 }
 fn validate_amazon(raw: &str, kind: &str) -> Result<()> {
     if raw.len() > 2048 || raw.chars().any(char::is_control) {
@@ -56,14 +52,62 @@ fn page_data(html: &str) -> Result<Value> {
         serde_json::from_str(&rest[start..end]).map_err(|_| "Invalid sharing page data")?;
     Ok(v["props"]["pageProps"]["pageData"].clone())
 }
+/// True when a sharing page describes this release (or track).
 /// `trusted`: the page was fetched from an exact catalog id, so only the entity type is checked
 /// (names such as "AC/DC" or "Beyoncé" may be spelled differently by the sharing service).
-fn mapped_link(c: &Candidate, v: &Value, trusted: bool) -> Option<String> {
+pub(super) fn page_matches(c: &Candidate, v: &Value, trusted: bool) -> bool {
     let entity = &v["entityData"];
-    if entity["type"].as_str() != Some(if c.kind == "track" { "song" } else { "album" })
-        || !(trusted
-            || catalog::identity(c, entity["artistName"].as_str()?, entity["title"].as_str()?))
-    {
+    entity["type"].as_str() == Some(if c.kind == "track" { "song" } else { "album" })
+        && (trusted
+            || catalog::identity(
+                c,
+                entity["artistName"].as_str().unwrap_or(""),
+                entity["title"].as_str().unwrap_or(""),
+            ))
+}
+/// Only what link matching reads: the entity and each platform link.
+fn trimmed_page(v: &Value) -> Value {
+    let e = &v["entityData"];
+    let links = v["sections"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|s| s["links"].as_array())
+        .flatten()
+        .filter(|l| l["platform"].is_string() && l["url"].is_string())
+        .map(|l| json!({"platform": l["platform"], "url": l["url"]}))
+        .collect::<Vec<_>>();
+    json!({
+        "entityData": {"type": e["type"], "artistName": e["artistName"], "title": e["title"]},
+        "sections": [{"links": links}],
+    })
+}
+/// Amazon domain suffix for a store region.
+pub(super) fn amazon_suffix(country: &str) -> &'static str {
+    match country {
+        "FR" => "fr",
+        "DE" => "de",
+        "GB" => "co.uk",
+        "IT" => "it",
+        "ES" => "es",
+        "JP" => "co.jp",
+        "CA" => "ca",
+        "AU" => "com.au",
+        "BR" => "com.br",
+        "MX" => "com.mx",
+        "IN" => "in",
+        _ => "com",
+    }
+}
+pub(super) fn amazon_host(host: &str, prefix: &str) -> bool {
+    [
+        "com", "fr", "de", "co.uk", "it", "es", "ca", "co.jp", "com.au", "com.br", "com.mx", "in",
+    ]
+    .iter()
+    .any(|s| host == format!("{prefix}amazon.{s}"))
+}
+fn mapped_link(c: &Candidate, v: &Value, trusted: bool) -> Option<String> {
+    if !page_matches(c, v, trusted) {
         return None;
     }
     v["sections"]
@@ -106,21 +150,7 @@ fn track_album(v: &Value) -> Option<String> {
 }
 impl Service {
     fn music_search(&self, r: &Record, label: &str) -> Result<Link> {
-        let country = self.discovery_preferences()?.country;
-        let suffix = match country.as_str() {
-            "FR" => "fr",
-            "DE" => "de",
-            "GB" => "co.uk",
-            "IT" => "it",
-            "ES" => "es",
-            "JP" => "co.jp",
-            "CA" => "ca",
-            "AU" => "com.au",
-            "BR" => "com.br",
-            "MX" => "com.mx",
-            "IN" => "in",
-            _ => "com",
-        };
+        let suffix = amazon_suffix(&self.discovery_preferences()?.country);
         let mut u =
             tauri::Url::parse(&format!("https://music.amazon.{suffix}/search/")).map_err(err)?;
         u.path_segments_mut()
@@ -277,7 +307,7 @@ impl Service {
         Ok(link)
     }
     /// The catalog identifier a lookup matched, as a sharing-service (platform, id) pair.
-    fn songlink_source(&self, r: &Record) -> Option<(&'static str, String)> {
+    pub(super) fn songlink_source(&self, r: &Record) -> Option<(&'static str, String)> {
         let source = r
             .catalog
             .url
@@ -362,13 +392,28 @@ impl Service {
         }
         Err("Amazon Music does not list this release, even by track".into())
     }
-    async fn sharing_page(
+    fn sharing_key(platform: &str, kind: &str, source_id: &str) -> String {
+        format!("sharing-v1:{kind}:{platform}:{source_id}")
+    }
+    /// A sharing page fetched in the last week, without touching the network.
+    pub(super) fn cached_sharing(
+        &self,
+        platform: &str,
+        kind: &str,
+        source_id: &str,
+    ) -> Result<Option<Value>> {
+        self.cached_json(&Self::sharing_key(platform, kind, source_id), 7 * 86400)
+    }
+    pub(super) async fn sharing_page(
         &self,
         platform: &str,
         kind: &str,
         source_id: &str,
         cancel: &AtomicBool,
     ) -> Result<Value> {
+        if let Some(v) = self.cached_sharing(platform, kind, source_id)? {
+            return Ok(v);
+        }
         {
             let url = if let Some(base) = &self.test_base {
                 format!("{base}/sharing/{platform}/{source_id}")
@@ -395,7 +440,9 @@ impl Service {
                 return Err(format!("Sharing lookup HTTP {code}").into());
             }
             let html = std::str::from_utf8(&bytes).map_err(err)?;
-            page_data(html)
+            let page = trimmed_page(&page_data(html)?);
+            self.cache(&Self::sharing_key(platform, kind, source_id), &page)?;
+            Ok(page)
         }
     }
     pub fn confirm_link(&self, id: &str, url: &str) -> Result<()> {
@@ -408,7 +455,7 @@ impl Service {
                 params![id, url],
             )
             .map_err(err)?;
-        Ok(())
+        self.forget_store_links(id)
     }
     pub fn clear_link(&self, id: &str) -> Result<()> {
         let db = self.lib.connect()?;
@@ -419,7 +466,7 @@ impl Service {
             [format!("amazon-music-v2:%:{id}")],
         )
         .map_err(err)?;
-        Ok(())
+        self.forget_store_links(id)
     }
     pub fn browser_link(&self, id: &str, kind: &str) -> Result<String> {
         let r = self.record(id)?;

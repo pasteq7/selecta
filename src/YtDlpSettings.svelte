@@ -17,16 +17,31 @@
   let status = $state<Status | null>(null),
     busy = $state<'' | 'install' | 'update' | 'uninstall'>(''),
     confirm = $state<'' | 'install' | 'uninstall'>(''),
+    updateAvailable = $state(false),
     note = $state(''),
     error = $state('');
+  let updateCheck = 0;
+
+  async function checkForUpdate() {
+    const request = ++updateCheck;
+    updateAvailable = false;
+    if (!status?.installed) return;
+    const available = await act<boolean>('ytDlpUpdateAvailable').catch(() => false);
+    if (request === updateCheck) updateAvailable = available;
+  }
 
   onMount(() => {
     act<Status>('ytDlpStatus')
-      .then((s) => (status = s))
+      .then((s) => {
+        status = s;
+        void checkForUpdate();
+      })
       .catch((e) => (error = message(e)));
   });
 
   async function change(kind: 'install' | 'update' | 'uninstall') {
+    ++updateCheck;
+    updateAvailable = false;
     confirm = '';
     busy = kind;
     note = '';
@@ -45,6 +60,7 @@
       status = await act<Status>('ytDlpStatus').catch(() => status);
     } finally {
       busy = '';
+      void checkForUpdate();
     }
   }
 
@@ -73,7 +89,7 @@
     <span class="check-result" class:ok={status?.installed && !busy} role="status"><i></i>{line}</span>
     {#if status && !busy}
       {#if status.installed}
-        <button onclick={() => change('update')}>Update</button>
+        {#if updateAvailable}<button onclick={() => change('update')}>Update</button>{/if}
         {#if status.winget}<button onclick={() => (confirm = 'uninstall')}>Uninstall</button>{/if}
       {:else if status.canInstall}<button onclick={() => (confirm = 'install')}>Install</button>{/if}
     {/if}
@@ -94,7 +110,9 @@
     </div>
   {/if}
   {#if status && !status.installed && !status.canInstall}<p>
-      winget isn’t available here. Install yt-dlp yourself: <code>winget install yt-dlp</code>
+      winget isn’t available here. Install yt-dlp yourself: <code>
+        winget install --id yt-dlp.yt-dlp --exact --source winget
+      </code>
     </p>{/if}
   {#if status?.installed && !status.winget && status.path}<p>
       This copy wasn’t installed with winget, so Selecta can update it but leaves removing it to you. It’s at

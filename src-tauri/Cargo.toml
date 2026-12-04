@@ -25,7 +25,6 @@ tauri = { version = "=2.12.0", features = ["tray-icon"] }
 serde = { version = "=1.0.229", features = ["derive"] }
 serde_json = "=1.0.154"
 rusqlite = { version = "=0.43.0", features = ["bundled"] }
-hound = "=3.5.1"
 lofty = "=0.25.5"
 symphonia = { version = "=0.5.5", features = ["aac", "alac", "isomp4", "mp3", "aiff"] }
 image = { version = "=0.25.10", default-features = false, features = ["png", "jpeg"] }
@@ -34,7 +33,6 @@ unicode-normalization = "=0.1.26"
 sha2 = "=0.11.1"
 base64 = "=0.23.1"
 rand = "=0.10.4"
-junction = "=2.1.0"
 zip = { version = "=9.6.0", default-features = false, features = ["deflate"] }
 tauri-plugin-updater = { version = "=2.14.1", default-features = false, features = ["native-tls"] }
 reqwest = { version = "=0.13.5", default-features = false, features = ["json", "native-tls", "stream"] }
@@ -42,4 +40,7 @@ tokio = { version = "=1.54.1", features = ["time", "macros", "rt-multi-thread", 
 windows = { version = "=0.62.2", features = ["Foundation", "Media", "Storage_Streams", "Win32_Foundation", "Win32_System_Com", "Win32_System_WinRT"] }
 windows-sys = { version = "=0.61.2", features = ["Win32_Foundation", "Win32_Security", "Win32_Security_Authorization", "Win32_Security_Cryptography", "Win32_Storage_FileSystem", "Win32_System_Pipes", "Win32_System_IO", "Win32_System_Ioctl", "Win32_System_JobObjects", "Win32_System_Threading", "Win32_System_Memory", "Win32_System_Com", "Win32_System_Diagnostics_ToolHelp", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging", "Win32_UI_Input_KeyboardAndMouse", "Win32_System_DataExchange"] }
 
-
+# Test-only: WAV fixtures and the junction-escape acceptance case.
+[dev-dependencies]
+hound = "=3.5.1"
+junction = "=2.1.0"

@@ -43,6 +43,7 @@ pub enum Action {
     },
     ClearFinished {},
     YtDlpStatus {},
+    YtDlpUpdateAvailable {},
     InstallYtDlp {},
     UpdateYtDlp {},
     UninstallYtDlp {},
@@ -93,6 +94,28 @@ pub enum Action {
     Open {
         id: String,
         link_kind: String,
+    },
+    PreviewSources {
+        id: String,
+        #[serde(default)]
+        retry: bool,
+    },
+    ChoosePreview {
+        id: String,
+        source: String,
+    },
+    StoreLinks {
+        id: String,
+        #[serde(default)]
+        retry: bool,
+    },
+    OpenStore {
+        id: String,
+        store: String,
+    },
+    CopyStore {
+        id: String,
+        store: String,
     },
     Run {
         id: String,
@@ -164,6 +187,52 @@ pub async fn discovery_action(
         Action::Open { id, link_kind } if link_kind == "amazon" => Some(id.clone()),
         _ => None,
     };
+    if let Action::YtDlpUpdateAvailable {} = action {
+        return super::ytdlp::update_available(&s)
+            .await
+            .map(|available| json!(available))
+            .map_err(Into::into);
+    }
+    let kind_is_open = matches!(action, Action::OpenStore { .. });
+    match action {
+        Action::PreviewSources { id, retry } => {
+            return s
+                .preview_sources(&id, retry)
+                .await
+                .and_then(|v| serde_json::to_value(v).map_err(err))
+                .map_err(Into::into)
+        }
+        Action::ChoosePreview { id, source } => {
+            return s
+                .choose_preview(&id, &source)
+                .await
+                .and_then(|v| serde_json::to_value(v).map_err(err))
+                .map_err(Into::into)
+        }
+        Action::StoreLinks { id, retry } => {
+            return s
+                .store_links(&id, retry)
+                .await
+                .and_then(|v| serde_json::to_value(v).map_err(err))
+                .map_err(Into::into)
+        }
+        Action::OpenStore { id, store } | Action::CopyStore { id, store } => {
+            let open = kind_is_open;
+            let link = s.store_link(&id, &store).await.map_err(Fault::from)?;
+            return tauri::async_runtime::spawn_blocking(move || -> Result<Value> {
+                if open {
+                    catalog::open_browser(&link.url)?;
+                } else {
+                    catalog::clipboard(&link.url)?;
+                }
+                serde_json::to_value(link).map_err(err)
+            })
+            .await
+            .map_err(|e| Fault::from(e.to_string()))?
+            .map_err(Into::into);
+        }
+        _ => (),
+    }
     if let Some(id) = music_action {
         let link = s
             .resolve_music(&id, &AtomicBool::new(false))
@@ -345,6 +414,12 @@ pub async fn discovery_action(
                 destination,
             } => json!(s.send_record(&transfers, &id, program_id, root_id, &destination)?),
             Action::Preview { .. }
+            | Action::PreviewSources { .. }
+            | Action::ChoosePreview { .. }
+            | Action::StoreLinks { .. }
+            | Action::OpenStore { .. }
+            | Action::CopyStore { .. }
+            | Action::YtDlpUpdateAvailable {}
             | Action::ReleaseTracks { .. }
             | Action::SearchCatalog { .. }
             | Action::ArtistAlbums { .. } => unreachable!(),

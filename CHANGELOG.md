@@ -8,9 +8,14 @@ Test commands, verification notes and the reasoning behind a change belong in th
 ## [Unreleased]
 
 - Importing a program's output can delete that output from the program's working folder once the import is verified; only files the run created and that are unchanged are deleted. Import review options are remembered between imports.
+- Discover's release panel lets you switch the preview source (Deezer, Apple Music, Bandcamp, YouTube) and pick a store link beyond Amazon Music, showing which ones have a clip or an exact release page.
+- Discover's release panel is redesigned: Play, Save and Open sit in a fixed header, tracks scroll beside the grid, and Send to program folds away. Fixes misplaced clicks and stuck scrolling; Esc closes it.
+- yt-dlp auto-install detects the installed package without restarting Selecta, and failures show the installer's error and an exact manual command.
+- Settings only shows yt-dlp's Update button when a newer version is available.
 - Activity › Runs has a calm Overview beside the Terminal that ticks off each new music file in the run's working folder as it finishes. Programs are set up in Settings › External programs now.
 - An open album shows each track's artist dimmed beside its title on compilations, and on any track whose artist differs from the album's ("feat. X" for guests).
 - Albums copied into a music folder outside Selecta now appear in the library within seconds, without a rescan.
+- While a Discover preview plays, the player bar is tinted and shows a "Discovery preview" tag; its × returns you to your music.
 - A Discover card's ⋯ menu stays inside the window instead of running off its edge, and opens upward when there's no room below.
 
 ## [0.1.9] - 2026-12-04
