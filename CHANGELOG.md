@@ -14,6 +14,7 @@ Test commands, verification notes and the reasoning behind a change belong in th
 - Theater settings can keep the controls always shown, or turn off the spectrum that appears when they hide; without the spectrum the cover grows into its space.
 - Theater settings have Cover size, Text size and Spectrum height sliders; text size also scales the lyrics.
 - Theater's spectrum has three styles: Mirrored, From bottom and Wave. While you adjust it in Theater settings, it shows live in place of the controls.
+- Theater settings fold into sections that show the current choice; open the ones you use and they stay open.
 - Settings > Updates is clearer: one card says where Selecta stands with the one button to press next, and a normal progress bar shows the download in megabytes and percent.
 - The empty library screen just asks for your music folder; the generated test fixtures and the Diagnostics screen are gone.
 
