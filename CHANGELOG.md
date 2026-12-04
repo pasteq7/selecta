@@ -13,6 +13,7 @@ Test commands, verification notes and the reasoning behind a change belong in th
 - An album opened on the Recent page now stays current: likes and track edits show straight away, and it closes cleanly if the album is renamed.
 - Theater settings can keep the controls always shown, or turn off the spectrum that appears when they hide; without the spectrum the cover grows into its space.
 - Theater settings have Cover size, Text size and Spectrum height sliders; text size also scales the lyrics.
+- Theater's spectrum has three styles: Mirrored, From bottom and Wave.
 - The empty library screen just asks for your music folder; the generated test fixtures and the Diagnostics screen are gone.
 
 ## [0.1.8] - 2026-12-04

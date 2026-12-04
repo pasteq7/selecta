@@ -3,7 +3,8 @@
   import { invoke } from '@tauri-apps/api/core';
   // Frequency-band visualizer for Theater's idle state. Rust analyses the current track once (bands per frame);
   // frames are looked up by playback position, so bars move with what is heard. Bass sits in the middle,
-  // highs fan out to both sides, mirrored above and below a centre line.
+  // highs fan out to both sides; drawn as bars mirrored above and below a centre line, bars rising from the bottom,
+  // or one smooth wave (look).
   // Because the whole track is known up front, each track is scaled to itself (a quiet soundtrack still reaches
   // full height in its loud parts), hits are found ahead of time, and every frame gets a section intensity
   // (how loud this part is compared with the rest of the song).
@@ -27,6 +28,7 @@
   };
   let {
     active,
+    look = 'mirror',
     playing,
     position,
     length = 0,
@@ -36,6 +38,8 @@
     onlevels,
   }: {
     active: boolean;
+    /** mirror: bars mirrored around a centre line; rise: bars from the bottom; wave: one smooth mirrored shape. */
+    look?: 'mirror' | 'rise' | 'wave';
     playing: boolean;
     position: number;
     length?: number;
@@ -508,28 +512,52 @@
       const C1 = toward(vivid(c1, 1.6), 255, lift * 0.08),
         C2 = vivid(c2, 1.4);
       ctx.clearRect(0, 0, w, h);
-      // Calm parts use about half the strip; the loudest sections fill it.
-      const mid = h / 2,
-        max = (h / 2 - 3) * (0.5 + 0.5 * lift),
+      // Calm parts use about half the strip; the loudest sections fill it. Mirrored and wave shapes grow both ways
+      // from the centre line; bars from the bottom grow up from the strip's lower edge, so they get its full height.
+      const style = look,
+        up = style === 'rise',
+        mid = up ? h - 3 : h / 2,
+        max = (up ? h - 6 : h / 2 - 3) * (0.5 + 0.5 * lift),
         slot = w / (n * 2),
         bar = Math.max(1.5, slot * 0.55),
         r = bar / 2;
-      const grad = ctx.createLinearGradient(0, mid - max, 0, mid + max);
+      // A bar of length v covers mid - v .. mid + v, or mid - v .. mid when it rises from the bottom.
+      const span = (v: number) => (up ? v : v * 2);
+      const grad = ctx.createLinearGradient(0, mid - max, 0, up ? mid : mid + max);
       const tip = rgba(toward(C2, 255, 0.35), 0.95);
       grad.addColorStop(0, tip);
-      grad.addColorStop(0.5, rgba(C1, 1));
-      grad.addColorStop(1, tip);
+      grad.addColorStop(up ? 1 : 0.5, rgba(C1, 1));
+      if (!up) grad.addColorStop(1, tip);
       ctx.fillStyle = grad;
       ctx.shadowColor = rgba(C1, 0.75);
       ctx.shadowBlur = 5 + lift * 4;
       ctx.beginPath();
-      for (let b = 0; b < n; b++) {
-        const half = Math.max(r, level[b] * max);
-        for (const side of [-1, 1]) {
-          const x = w / 2 + side * (b + 0.5) * slot - bar / 2;
-          ctx.roundRect(x, mid - half, bar, half * 2, r);
+      if (style === 'wave') {
+        // One smooth outline through the bar heights (highs on the outside, bass in the middle), mirrored below
+        // the centre line. Never thinner than a hairline, so silence still reads as a line.
+        const pts: number[][] = [[0, 0]];
+        for (let b = n - 1; b >= 0; b--) pts.push([w / 2 - (b + 0.5) * slot, Math.max(1, level[b] * max)]);
+        for (let b = 0; b < n; b++) pts.push([w / 2 + (b + 0.5) * slot, Math.max(1, level[b] * max)]);
+        pts.push([w, 0]);
+        for (const s of [-1, 1]) {
+          const path = s < 0 ? pts : [...pts].reverse();
+          if (s < 0) ctx.moveTo(path[0][0], mid);
+          for (let i = 1; i < path.length; i++) {
+            const [x0, a0] = path[i - 1],
+              [x1, a1] = path[i];
+            ctx.quadraticCurveTo(x0, mid + s * a0, (x0 + x1) / 2, mid + (s * (a0 + a1)) / 2);
+          }
+          ctx.lineTo(path[path.length - 1][0], mid);
         }
-      }
+        ctx.closePath();
+      } else
+        for (let b = 0; b < n; b++) {
+          const half = Math.max(r, level[b] * max);
+          for (const side of [-1, 1]) {
+            const x = w / 2 + side * (b + 0.5) * slot - bar / 2;
+            ctx.roundRect(x, mid - half, bar, span(half), r);
+          }
+        }
       ctx.fill();
       ctx.shadowBlur = 0;
       // Melody: the bars at the band that stands out most in the mid/high range glow, on the same frequency
@@ -551,7 +579,7 @@
         }
       }
       // Drawn as a hot halo behind the bars (never over them), so the bar colours keep meaning played/unplayed:
-      // a more saturated mix of the two album colours, glowing out around the melody bars.
+      // a more saturated mix of the two album colours, glowing out around the melody bars (or that part of the wave).
       const hot = vivid(
           C1.map((v, i) => v + (C2[i] - v) * 0.3),
           1.8
@@ -567,23 +595,30 @@
         ctx.globalAlpha = Math.min(1, glow[b]) * 0.9;
         ctx.beginPath();
         for (const side of [-1, 1])
-          ctx.roundRect(w / 2 + side * (b + 0.5) * slot - bar / 2 - pad, mid - half, bar + pad * 2, half * 2, r + pad);
+          ctx.roundRect(
+            w / 2 + side * (b + 0.5) * slot - bar / 2 - pad,
+            mid - half,
+            bar + pad * 2,
+            span(half) + (up ? pad : 0),
+            r + pad
+          );
         ctx.fill();
       }
       ctx.globalCompositeOperation = 'source-over';
       ctx.globalAlpha = 1;
       ctx.shadowBlur = 0;
-      // Peak caps hover above the bars and fall slowly.
+      // Peak caps hover above the bars (and below them when mirrored) and fall slowly. The wave has none.
       ctx.fillStyle = tip;
       ctx.globalAlpha = 0.55;
       ctx.beginPath();
-      for (let b = 0; b < n; b++) {
+      for (let b = 0; b < n && style !== 'wave'; b++) {
         if (peak[b] < level[b] + 0.04) continue;
         const y = peak[b] * max,
           x0 = (b + 0.5) * slot - bar / 2;
         for (const side of [-1, 1]) {
           const x = side < 0 ? w / 2 - x0 - bar : w / 2 + x0;
-          for (const s2 of [-1, 1]) ctx.roundRect(x, mid + s2 * (y + 2) - (s2 < 0 ? bar * 0.8 : 0), bar, bar * 0.8, r);
+          for (const s2 of up ? [-1] : [-1, 1])
+            ctx.roundRect(x, mid + s2 * (y + 2) - (s2 < 0 ? bar * 0.8 : 0), bar, bar * 0.8, r);
         }
       }
       ctx.fill();

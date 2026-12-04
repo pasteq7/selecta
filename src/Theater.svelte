@@ -480,6 +480,7 @@
   <!-- Stays mounted when turned off: its analysis also drives the backdrop effects and the cover's glow. -->
   <TheaterSpectrum
     active={hidden && spectrumOn}
+    look={view.spectrumStyle}
     {playing}
     position={session?.player.position ?? 0}
     length={session?.player.duration ?? 0}

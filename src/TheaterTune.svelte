@@ -5,6 +5,8 @@
     QUEUES,
     CONTROLS,
     SIZES,
+    SPECTRUM_HEIGHT,
+    SPECTRUM_STYLES,
     BLUR_MAX,
     defaultTune,
     type EffectId,
@@ -31,7 +33,24 @@
     onqueuemode: () => void;
   } = $props();
   const tune = $derived(tunes[fx]);
+  // Spectrum options only matter while it can show.
+  const spectrumOn = $derived(view.spectrum && view.controls === 'auto');
 </script>
+
+{#snippet size(s: (typeof SIZES)[number] | typeof SPECTRUM_HEIGHT, disabled: boolean)}<label>
+    <span>{s.label}</span><input
+      type="range"
+      min={s.min}
+      max={s.max}
+      step="0.05"
+      value={view[s.key]}
+      {disabled}
+      aria-label={s.key === 'spectrumHeight' ? 'Spectrum height' : s.label}
+      oninput={(e) => (view[s.key] = Number(e.currentTarget.value))}
+      ondblclick={() => (view[s.key] = 1)}
+      title="Double-click to reset"
+    />
+  </label>{/snippet}
 
 <div class="tune chrome" role="group" aria-label="Theater settings">
   <h2>Controls</h2>
@@ -44,29 +63,28 @@
         {c.label}
       </button>{/each}
   </div>
+  <h2>Spectrum</h2>
   <label class="check">
     <input
       type="checkbox"
       checked={view.spectrum}
       disabled={view.controls === 'always'}
       onchange={(e) => (view.spectrum = e.currentTarget.checked)}
-    /><span>Show spectrum while controls are hidden</span>
+    /><span>Show while controls are hidden</span>
   </label>
+  <div class="effects">
+    {#each SPECTRUM_STYLES as s (s.id)}<button
+        class:on={s.id === view.spectrumStyle}
+        aria-pressed={s.id === view.spectrumStyle}
+        disabled={!spectrumOn}
+        onclick={() => (view.spectrumStyle = s.id)}
+      >
+        {s.label}
+      </button>{/each}
+  </div>
+  {@render size(SPECTRUM_HEIGHT, !spectrumOn)}
   <h2>Size</h2>
-  {#each SIZES as s (s.key)}<label>
-      <span>{s.label}</span><input
-        type="range"
-        min={s.min}
-        max={s.max}
-        step="0.05"
-        value={view[s.key]}
-        disabled={s.key === 'spectrumHeight' && (!view.spectrum || view.controls === 'always')}
-        aria-label={s.label}
-        oninput={(e) => (view[s.key] = Number(e.currentTarget.value))}
-        ondblclick={() => (view[s.key] = 1)}
-        title="Double-click to reset"
-      />
-    </label>{/each}
+  {#each SIZES as s (s.key)}{@render size(s, false)}{/each}
   <h2>Queue</h2>
   <div class="effects">
     {#each QUEUES as q (q.id)}<button
@@ -153,6 +171,9 @@
     background: transparent;
     border: 1px solid var(--line);
     color: var(--ink);
+  }
+  .tune .effects button:disabled {
+    opacity: 0.5;
   }
   .tune .effects .on {
     background: color-mix(in srgb, var(--accent) 22%, transparent);

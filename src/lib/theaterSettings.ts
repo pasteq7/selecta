@@ -58,20 +58,35 @@ export const CONTROLS = [
   { id: 'always', label: 'Always shown' },
 ] as const;
 export type ControlsMode = (typeof CONTROLS)[number]['id'];
+// How the spectrum is drawn: bars mirrored around a centre line, bars rising from the bottom, or one smooth wave.
+export const SPECTRUM_STYLES = [
+  { id: 'mirror', label: 'Mirrored' },
+  { id: 'rise', label: 'From bottom' },
+  { id: 'wave', label: 'Wave' },
+] as const;
+export type SpectrumStyle = (typeof SPECTRUM_STYLES)[number]['id'];
 // Sizes are factors: the cover of the largest size that fits, the text and spectrum of their usual size.
 export const SIZES = [
   { key: 'cover', label: 'Cover size', min: 0.4, max: 1 },
   { key: 'text', label: 'Text size', min: 0.8, max: 1.8 },
-  { key: 'spectrumHeight', label: 'Spectrum height', min: 0.5, max: 2 },
 ] as const;
+export const SPECTRUM_HEIGHT = { key: 'spectrumHeight', label: 'Height', min: 0.5, max: 2 } as const;
 export type View = {
   spectrum: boolean;
+  spectrumStyle: SpectrumStyle;
   controls: ControlsMode;
   cover: number;
   text: number;
   spectrumHeight: number;
 };
-const DEFAULT_VIEW: View = { spectrum: true, controls: 'auto', cover: 1, text: 1, spectrumHeight: 1 };
+const DEFAULT_VIEW: View = {
+  spectrum: true,
+  spectrumStyle: 'mirror',
+  controls: 'auto',
+  cover: 1,
+  text: 1,
+  spectrumHeight: 1,
+};
 export function loadView(): View {
   try {
     const saved = JSON.parse(localStorage.getItem('selecta.theaterView') ?? '{}');
@@ -79,8 +94,9 @@ export function loadView(): View {
       ...DEFAULT_VIEW,
       spectrum: saved.spectrum !== false,
       controls: CONTROLS.some((c) => c.id === saved.controls) ? saved.controls : 'auto',
+      spectrumStyle: SPECTRUM_STYLES.some((s) => s.id === saved.spectrumStyle) ? saved.spectrumStyle : 'mirror',
     };
-    for (const s of SIZES) {
+    for (const s of [...SIZES, SPECTRUM_HEIGHT]) {
       const v = Number(saved[s.key]);
       if (Number.isFinite(v)) view[s.key] = Math.min(s.max, Math.max(s.min, v));
     }
