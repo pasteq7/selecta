@@ -5,7 +5,7 @@
   import { dateBucket } from './lib/dateBuckets';
   import { libraryChanged, libraryWindow } from './lib/libraryPages';
   import { lib } from './lib/library/store.svelte';
-  import { emptyFilter, message, type Group, type Page, type Request } from './lib/types';
+  import { emptyFilter, message, type Group, type Page, type Request, type Track } from './lib/types';
   import { periodLabel, type RecapPeriod } from './Recap.svelte';
   let {
     size = 150,
@@ -202,6 +202,10 @@
       inline,
       expand: (g: Group) => {
         if (expanded !== g.key) void expand(g);
+      },
+      patch: (track: Track) => {
+        if (inline?.tracks.some((t) => t.id === track.id))
+          inline = { ...inline, tracks: inline.tracks.map((t) => (t.id === track.id ? track : t)) };
       },
     };
     lib.recent = entry;

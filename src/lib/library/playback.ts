@@ -27,6 +27,7 @@ export async function like(id: number, liked: boolean) {
         revision: result.revision === lib.inline.revision + 1 ? result.revision : lib.inline.revision,
         tracks: lib.inline.tracks.map((track) => (track.id === id ? result.track : track)),
       };
+    lib.recent?.patch(result.track);
   } catch (e) {
     lib.error = message(e);
   } finally {

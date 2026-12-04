@@ -21,6 +21,7 @@ import {
   type Request,
   type Page,
   type Group,
+  type Track,
   type DiscoveryReference,
   type Job,
   type Session,
@@ -159,8 +160,14 @@ class LibraryStore {
   profile = $state('');
   expanded = $state<string | null>(null);
   inline = $state<Page | null>(null);
-  // The Recent tab keeps its own albums and expanded tracks; it registers them here for the context menu.
-  recent: { groups: Group[]; inline: Page | null; expand: (g: Group) => void } | null = null;
+  // The Recent tab keeps its own albums and expanded tracks; it registers them here for the context menu
+  // and so a like made anywhere can patch its expanded tracks.
+  recent: {
+    groups: Group[];
+    inline: Page | null;
+    expand: (g: Group) => void;
+    patch: (track: Track) => void;
+  } | null = null;
   inlineOffset = $state(0);
   inlineLoading = $state(false);
   inlineError = $state('');
