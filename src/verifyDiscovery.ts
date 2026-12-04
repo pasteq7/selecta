@@ -216,11 +216,11 @@ export async function verifyDiscovery() {
   await delay(200);
   button('.titlebar nav button', 'Discover').click();
   await until(() => !!document.querySelector('.discover-start'), 'Discover visible');
-  // Discover opens on the Catalog search lane; taste suggestions live under "For you".
-  document.querySelector<HTMLButtonElement>('.for-you[aria-pressed="false"]')?.click();
+  // Discover opens on the Search lane; taste suggestions live under "From my library".
+  document.querySelector<HTMLButtonElement>('.for-you[aria-checked="false"]')?.click();
   await until(
-    () => !!document.querySelector('.for-you[aria-pressed="true"]') && !!document.querySelector('.find-records'),
-    'For you lane'
+    () => !!document.querySelector('.for-you[aria-checked="true"]') && !!document.querySelector('.find-records'),
+    'From my library lane'
   );
   require(document.querySelector<HTMLButtonElement>('.find-records')!.disabled, 'No generation before choosing genre');
   document.querySelector<HTMLDetailsElement>('.scope-picker')!.open = true;

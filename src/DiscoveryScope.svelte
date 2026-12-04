@@ -16,7 +16,9 @@
     playlists = $state<Playlist[]>([]),
     offset = $state(0),
     busy = $state(false),
-    error = $state('');
+    error = $state(''),
+    room = $state(420),
+    above = $state(false);
   let epoch = 0,
     timer: ReturnType<typeof setTimeout> | undefined;
   let picker: HTMLDetailsElement;
@@ -50,6 +52,30 @@
       if (token === epoch) busy = false;
     }
   }
+  /**
+   * Fits the list to the space the scroll area actually shows, so its end is never hidden behind the
+   * player bar: below the picker when that leaves enough room, otherwise above it if that has more.
+   */
+  function fit() {
+    const box = picker.getBoundingClientRect();
+    const scale = box.height / Math.max(1, picker.offsetHeight) || 1;
+    let top = 0,
+      bottom = innerHeight;
+    for (let node = picker.parentElement; node; node = node.parentElement) {
+      if (getComputedStyle(node).overflowY === 'visible') continue;
+      const clip = node.getBoundingClientRect();
+      top = Math.max(top, clip.top);
+      bottom = Math.min(bottom, clip.bottom);
+    }
+    // The player bar is fixed over the bottom of the page rather than beside it.
+    const bar = document.querySelector('.player-bar')?.getBoundingClientRect();
+    if (bar?.height) bottom = Math.min(bottom, bar.top);
+    const gap = 12 * scale;
+    const below = (bottom - box.bottom - gap) / scale,
+      over = (box.top - top - gap) / scale;
+    above = below < 260 && over > below;
+    room = Math.max(160, Math.min(440, above ? over : below));
+  }
   function searchChanged() {
     offset = 0;
     epoch++;
@@ -67,6 +93,7 @@
   }
 </script>
 
+<svelte:window onresize={() => opened && fit()} />
 <details
   class="scope-picker"
   use:dismissible
@@ -74,6 +101,7 @@
   bind:open={opened}
   ontoggle={(event) => {
     if (event.currentTarget.open) {
+      fit();
       void load();
       picker.querySelector('input')?.focus();
     }
@@ -82,7 +110,7 @@
   <summary aria-label="Discovery scope">
     <strong>{label || 'Choose a genre, playlist or folder'}</strong><span aria-hidden="true">⌄</span>
   </summary>
-  <div class="scope-popover">
+  <div class="scope-popover" class:above style:max-height="{room}px">
     <input
       aria-label="Search discovery scopes"
       placeholder="Search genres, playlists and folders…"
@@ -194,17 +222,22 @@
   }
   .scope-popover {
     position: absolute;
-    top: 100%;
+    top: calc(100% + 6px);
     left: 0;
     z-index: 12;
     width: min(390px, calc(100vw / var(--font-scale, 1) - 70px));
-    max-height: min(420px, calc(100vh / var(--font-scale, 1) - 180px));
     overflow: auto;
+    overscroll-behavior: contain;
+    animation: dsc-pop 0.16s ease-out;
     padding: 14px;
     background: var(--panel);
     border: 1px solid var(--line);
-    border-radius: 8px;
-    box-shadow: 0 14px 35px #0003;
+    border-radius: 12px;
+    box-shadow: 0 18px 40px #0004;
+  }
+  .scope-popover.above {
+    top: auto;
+    bottom: calc(100% + 6px);
   }
   .scope-popover input {
     width: 100%;

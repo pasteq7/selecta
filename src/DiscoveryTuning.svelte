@@ -7,7 +7,18 @@
   import type { DiscoveryReference, Root } from './lib/types';
   import './discovery-shared.css';
 
-  // "For you" controls: scope, distance, direction, the Find records button and the options popover.
+  // "From my library" controls: what the AI starts from (scope, Liked only), then how far to wander,
+  // what to find, an optional direction, the Find records button and the options popover.
+  const DISTANCES = [
+    ['safe', 'Familiar', 'Close to what you already own'],
+    ['adjacent', 'Further', 'One step beyond your collection'],
+    ['wildcard', 'Wild', 'Surprising picks further afield'],
+  ];
+  const WANTS = [
+    ['', 'Any', 'Albums and tracks'],
+    ['albums', 'Albums', 'Only whole albums'],
+    ['tracks', 'Tracks', 'Only single tracks'],
+  ];
   let {
     reference,
     scopeChoice,
@@ -76,22 +87,28 @@
 </script>
 
 <div class="discover-bar dsc">
-  {#if reference}<span class="reference-label" transition:fade={{ duration: 150 * motion }}>
-      {reference.label}<button class="icon-button" aria-label="Clear discovery reference" onclick={onclearreference}>
-        <Icon name="close" size={12} />
-      </button>
-    </span>{/if}<DiscoveryScope choice={scopeChoice} label={scopeLabel} {roots} {onchoose} /><button
-    class="liked-only"
-    class:on={likedOnly}
-    aria-pressed={likedOnly}
-    title="Base suggestions only on the tracks you liked here"
-    onclick={() => onliked(!likedOnly)}
-  >
-    <Icon name="heart" size={13} filled={likedOnly} />Liked only
-  </button>
+  <div class="basis">
+    <span class="basis-label">Based on</span>{#if reference}<span
+        class="reference-label"
+        transition:fade={{ duration: 150 * motion }}
+      >
+        {reference.label}<button class="icon-button" aria-label="Clear discovery reference" onclick={onclearreference}>
+          <Icon name="close" size={12} />
+        </button>
+      </span>{/if}<DiscoveryScope choice={scopeChoice} label={scopeLabel} {roots} {onchoose} /><button
+      class="liked-only"
+      class:on={likedOnly}
+      aria-pressed={likedOnly}
+      title="Base suggestions only on the tracks you liked here"
+      onclick={() => onliked(!likedOnly)}
+    >
+      <Icon name="heart" size={13} filled={likedOnly} />Liked only
+    </button>
+  </div>
   <div class="distance" role="radiogroup" aria-label="Discovery distance">
-    {#each [['safe', 'Familiar'], ['adjacent', 'Further'], ['wildcard', 'Wild']] as [value, label]}<button
+    {#each DISTANCES as [value, label, hint]}<button
         role="radio"
+        title={hint}
         aria-checked={distance === value}
         class:on={distance === value}
         onclick={() => ondistance(value)}
@@ -100,8 +117,9 @@
       </button>{/each}
   </div>
   <div class="distance want" role="radiogroup" aria-label="Find">
-    {#each [['', 'Any'], ['albums', 'Albums'], ['tracks', 'Tracks']] as [value, label]}<button
+    {#each WANTS as [value, label, hint]}<button
         role="radio"
+        title={hint}
         aria-checked={want === value}
         class:on={want === value}
         onclick={() => onwant(value)}
@@ -115,7 +133,7 @@
       bind:value={direction}
       oninput={ontune}
       maxlength="1000"
-      placeholder="Optional: mood, texture, era…"
+      placeholder="Steer it (optional): mood, texture, era…"
     />
   </label>
   <div class="generate-row">
@@ -164,7 +182,19 @@
     align-items: center;
     flex-wrap: wrap;
     gap: 10px;
-    margin-top: 14px;
+  }
+  /* The first line reads as a sentence: "Based on [Electronic] [Liked only]". */
+  .basis {
+    flex: 1 0 100%;
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 10px;
+    margin-bottom: 2px;
+  }
+  .basis-label {
+    font-size: 13px;
+    color: var(--muted);
   }
   .reference-label {
     display: inline-flex;

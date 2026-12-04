@@ -1095,6 +1095,7 @@
         onsource={setSource}
         onartist={(id, type) => openArtist(id, undefined, type)}
         onalbums={openAlbums}
+        {motion}
       />
       {#if mode === 'taste'}
         <DiscoveryTuning
@@ -1163,6 +1164,7 @@
         kind={emptyKind}
         {genres}
         {motion}
+        onlibrary={() => setSource('taste')}
         onscope={chooseScope}
         onexample={(text) => {
           memory = text;

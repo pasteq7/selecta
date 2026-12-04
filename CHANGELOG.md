@@ -7,6 +7,7 @@ Test commands, verification notes and the reasoning behind a change belong in th
 
 ## [Unreleased]
 
+- Discover picks how to discover from one switch: Search, Describe (AI) or From my library (AI), with a line saying what each does. Its genre, playlist and folder list now always fits above the player bar.
 - The library reopens where you left it after restarting the app: same filters, view, sort, scroll position and open album. Leaving a playlist fades straight back to that spot, with the album still open.
 - The Playlists tab comes back to the playlist you had open, at the same scroll position, after visiting other tabs or restarting the app; each playlist and the playlist grid keep their scroll position.
 - Discover's default AI prompts are shorter and no longer steer away from well-known records: famous classics and deep cuts are judged on fit alone.

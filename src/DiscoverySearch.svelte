@@ -1,10 +1,36 @@
 <script lang="ts">
+  import { fade } from 'svelte/transition';
   import Icon from './Icon.svelte';
   import { dismissible } from './lib/dismissible';
   import { compact, type DiscoverMode, type Found, type ReleaseType } from './lib/discoveryView';
   import './discovery-shared.css';
 
-  // The search box (catalog search or "describe it" AI request), the source switch and the artist picker.
+  // The way-to-discover switch, the search box (catalog search or "describe it" AI request) and the artist picker.
+  // The library lane has its own controls (DiscoveryTuning), so it shows no search box.
+  const LANES: { mode: DiscoverMode; icon: 'search' | 'sparkle' | 'box'; label: string; ai: boolean; hint: string }[] =
+    [
+      {
+        mode: 'catalog',
+        icon: 'search',
+        label: 'Search',
+        ai: false,
+        hint: 'Look up any artist or album in the online catalog.',
+      },
+      {
+        mode: 'ask',
+        icon: 'sparkle',
+        label: 'Describe',
+        ai: true,
+        hint: 'Describe a scene, mood or memory, and AI finds tracks that fit.',
+      },
+      {
+        mode: 'taste',
+        icon: 'box',
+        label: 'From my library',
+        ai: true,
+        hint: 'Pick a genre, playlist or folder you own, and AI suggests new records in that spirit.',
+      },
+    ];
   let {
     mode,
     memory = $bindable(''),
@@ -32,6 +58,7 @@
     onsource,
     onartist,
     onalbums,
+    motion = 1,
   }: {
     mode: DiscoverMode;
     memory: string;
@@ -59,97 +86,86 @@
     onsource: (next: DiscoverMode) => void;
     onartist: (id: number, type?: string) => void;
     onalbums: () => void;
+    motion?: number;
   } = $props();
+  const current = $derived(LANES.find((l) => l.mode === mode) ?? LANES[0]);
 </script>
 
-<form
-  class="search-row dsc"
-  role="search"
-  class:ask={mode === 'ask'}
-  onsubmit={(e) => {
-    e.preventDefault();
-    onsubmit();
-  }}
->
-  <Icon name={mode === 'ask' ? 'sparkle' : 'search'} size={14} />{#if mode === 'ask'}<input
-      aria-label="Describe what you are looking for"
-      bind:value={memory}
-      maxlength="1000"
-      placeholder="Describe a scene, mood or memory…"
-    />{:else}<input
-      aria-label="Search artists and albums"
-      bind:value={query}
-      maxlength="120"
-      placeholder="Search any artist or album…"
-      onkeydown={(e) => {
-        if (e.key === 'Escape' && (searchMode || query)) {
-          e.preventDefault();
-          onclear();
-        }
-      }}
-    />{/if}
-  {#if searchBusy || (mode === 'ask' && generationBusy)}<span class="spinner" aria-hidden="true"
-    ></span>{/if}{#if mode !== 'ask' && (searchMode || query)}<button
-      type="button"
-      class="icon-button"
-      aria-label="Clear search"
-      onclick={onclear}
-    >
-      <Icon name="close" size={14} />
-    </button>{/if}{#if mode === 'ask' && generationBusy}<button
-      type="button"
-      class="icon-button"
-      aria-label="Cancel discovery"
-      title="Cancel"
-      onclick={oncancel}
-    >
-      <Icon name="close" size={14} />
-    </button>{/if}{#if mode === 'ask' && memoryRun && recordCount && !generationBusy}<button
-      type="button"
-      disabled={!hasReview || preparing || starting}
-      onclick={onmore}
-    >
-      More
-    </button>{/if}
-  <button
-    class="primary"
-    disabled={mode === 'ask'
-      ? !memory.trim() || !providerReady || preparing || generationBusy || starting
-      : !query.trim() || searchBusy}
-  >
-    {mode === 'ask' ? 'Find tracks' : 'Search'}
-  </button>
-</form>
 <div class="source-row dsc">
-  <div class="lane-switch" role="radiogroup" aria-label="Search type">
-    <button
-      role="radio"
-      aria-checked={mode === 'catalog'}
-      class:on={mode === 'catalog'}
-      onclick={() => onsource('catalog')}
-    >
-      <Icon name="search" size={13} />Catalog
-    </button>
-    <button role="radio" aria-checked={mode === 'ask'} class:on={mode === 'ask'} onclick={() => onsource('ask')}>
-      <Icon name="sparkle" size={13} />Ask AI
-    </button>
+  <div class="lane-switch" role="radiogroup" aria-label="How to discover">
+    {#each LANES as lane (lane.mode)}<button
+        role="radio"
+        aria-checked={mode === lane.mode}
+        class:on={mode === lane.mode}
+        class={lane.mode === 'taste' ? 'for-you' : undefined}
+        title={lane.hint}
+        onclick={() => onsource(lane.mode)}
+      >
+        <Icon name={lane.icon} size={13} />{lane.label}{#if lane.ai}<span class="ai-tag" aria-label="uses AI">
+            AI
+          </span>{/if}
+      </button>{/each}
   </div>
-  <button
-    class="for-you"
-    aria-pressed={mode === 'taste'}
-    class:on={mode === 'taste'}
-    onclick={() => onsource(mode === 'taste' ? 'catalog' : 'taste')}
-  >
-    <Icon name="heart" size={13} />For you
-  </button>
-  <span class="lane-hint">
-    {mode === 'ask'
-      ? 'AI finds tracks that fit a scene, mood or memory.'
-      : mode === 'taste'
-        ? 'Suggestions from your taste and collection.'
-        : 'Look up any artist or album in the online catalog.'}
-  </span>
+  {#key mode}<p class="lane-hint" in:fade={{ duration: 180 * motion }}>{current.hint}</p>{/key}
 </div>
+{#if mode !== 'taste'}<form
+    class="search-row dsc"
+    role="search"
+    class:ask={mode === 'ask'}
+    onsubmit={(e) => {
+      e.preventDefault();
+      onsubmit();
+    }}
+  >
+    <Icon name={mode === 'ask' ? 'sparkle' : 'search'} size={14} />{#if mode === 'ask'}<input
+        aria-label="Describe what you are looking for"
+        bind:value={memory}
+        maxlength="1000"
+        placeholder="Describe a scene, mood or memory…"
+      />{:else}<input
+        aria-label="Search artists and albums"
+        bind:value={query}
+        maxlength="120"
+        placeholder="Search any artist or album…"
+        onkeydown={(e) => {
+          if (e.key === 'Escape' && (searchMode || query)) {
+            e.preventDefault();
+            onclear();
+          }
+        }}
+      />{/if}
+    {#if searchBusy || (mode === 'ask' && generationBusy)}<span class="spinner" aria-hidden="true"
+      ></span>{/if}{#if mode !== 'ask' && (searchMode || query)}<button
+        type="button"
+        class="icon-button"
+        aria-label="Clear search"
+        onclick={onclear}
+      >
+        <Icon name="close" size={14} />
+      </button>{/if}{#if mode === 'ask' && generationBusy}<button
+        type="button"
+        class="icon-button"
+        aria-label="Cancel discovery"
+        title="Cancel"
+        onclick={oncancel}
+      >
+        <Icon name="close" size={14} />
+      </button>{/if}{#if mode === 'ask' && memoryRun && recordCount && !generationBusy}<button
+        type="button"
+        disabled={!hasReview || preparing || starting}
+        onclick={onmore}
+      >
+        More
+      </button>{/if}
+    <button
+      class="primary"
+      disabled={mode === 'ask'
+        ? !memory.trim() || !providerReady || preparing || generationBusy || starting
+        : !query.trim() || searchBusy}
+    >
+      {mode === 'ask' ? 'Find tracks' : 'Search'}
+    </button>
+  </form>{/if}
 {#if searchMode}<div class="search-line dsc">
     <details class="pick-menu" use:dismissible>
       <summary>{pickLabel}<span aria-hidden="true">▾</span></summary>
@@ -223,7 +239,6 @@
     box-shadow: 0 1px 3px #0002;
   }
   .lane-hint {
-    display: inline-block;
     margin: 0 0 0 4px;
     font-size: 12px;
     color: var(--muted);
@@ -232,7 +247,7 @@
     display: flex;
     align-items: center;
     gap: 8px;
-    margin: 14px 0 12px;
+    margin: 0 0 12px;
     padding: 4px 4px 4px 14px;
     border-radius: 999px;
     background: var(--panel);
@@ -265,24 +280,22 @@
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: 10px;
-    margin: 0 0 14px;
+    gap: 6px 14px;
+    margin: 6px 0 14px;
   }
-  .for-you {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    border: 0;
-    border-radius: 999px;
-    padding: 7px 14px;
-    font-size: 13px;
-    background: var(--panel);
-    color: var(--muted);
+  /* Marks the lanes that send a request to the AI provider. */
+  .ai-tag {
+    margin-left: 2px;
+    padding: 1px 5px;
+    border-radius: 4px;
+    font-size: 9px;
+    font-weight: 600;
+    letter-spacing: 0.6px;
+    color: var(--accent);
+    background: color-mix(in srgb, var(--accent) 14%, transparent);
   }
-  .for-you.on {
-    background: var(--field);
-    color: var(--ink);
-    box-shadow: 0 0 0 1.5px var(--accent);
+  .lane-switch button:not(.on) .ai-tag {
+    opacity: 0.7;
   }
   .search-line {
     display: flex;
