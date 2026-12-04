@@ -108,6 +108,7 @@
       pageRevision = page.revision;
       total = page.total;
       albums = reset ? page.groups : [...albums, ...page.groups];
+      if (reset) void refreshOpen();
     } catch (e) {
       if (id !== epoch) return;
       if (!reset && libraryChanged(e)) {
@@ -194,6 +195,40 @@
       if (id === inlineRequest) inlineError = message(e);
     } finally {
       if (id === inlineRequest) inlineLoading = false;
+    }
+  }
+  // After the album list reloads (an edit, a like, a scan), reload the open album's tracks in place so they are not stale.
+  // If the album left the reloaded list (renamed, removed or beyond the first page), close it.
+  async function refreshOpen() {
+    if (expanded === null || inlineLoading) return;
+    const g = albums.find((a) => a.key === expanded);
+    if (!g) {
+      collapse();
+      return;
+    }
+    const id = ++inlineRequest,
+      start = g.count <= 150 ? 0 : Math.min(inlineOffset, Math.floor(Math.max(0, g.count - 1) / 50) * 50);
+    try {
+      const result = await libraryWindow(
+        {
+          requestId: id,
+          filter: { ...emptyFilter(), group: { kind: 'album', key: g.key } },
+          view: 'tracks',
+          sort: 'album',
+          descending: false,
+          offset: start,
+          limit: 50,
+          revision: null,
+        },
+        150,
+        () => id !== inlineRequest
+      );
+      if (id !== inlineRequest || expanded !== g.key) return;
+      inlineOffset = start;
+      inline = result;
+      inlineError = '';
+    } catch {
+      // Keep showing the tracks already loaded; the next change or reopening the album tries again.
     }
   }
   $effect(() => {
