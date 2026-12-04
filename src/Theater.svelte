@@ -96,6 +96,8 @@
   });
   // With the controls pinned they (and the cursor) never hide, so the spectrum, which takes their place, never shows.
   const hidden = $derived(idle && view.controls === 'auto');
+  // When the spectrum can never show, its row goes and the cover takes the room.
+  const spectrumOn = $derived(view.spectrum && view.controls === 'auto');
   let queueMode = $state<QueueMode>(loadQueueMode());
   $effect(() => {
     const saved = JSON.stringify({ queueMode });
@@ -314,6 +316,7 @@
   class:side
   class:still={fx === 'none'}
   class:idle={hidden}
+  class:no-spectrum={!spectrumOn}
   style={tint}
   style:--cover-scale={view.cover}
   style:--text-scale={view.text}
@@ -476,7 +479,7 @@
     </ol>{/if}
   <!-- Stays mounted when turned off: its analysis also drives the backdrop effects and the cover's glow. -->
   <TheaterSpectrum
-    active={hidden && view.spectrum}
+    active={hidden && spectrumOn}
     {playing}
     position={session?.player.position ?? 0}
     length={session?.player.duration ?? 0}
@@ -537,6 +540,9 @@
   }
   .theater.idle {
     cursor: none;
+  }
+  .theater.no-spectrum {
+    --spectrum-h: 0px;
   }
   /* Every command briefly disables all controls while it runs; delay the dimming so clicks don't make
      the whole UI blink. Controls that stay disabled still dim after the delay. */
