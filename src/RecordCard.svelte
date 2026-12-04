@@ -163,7 +163,7 @@
           {owned ? 'In library' : r.state === 'wish' ? '✓ Saved' : '+ Save'}
         </span>
       </button>
-      <details class="record-options" use:dismissible>
+      <details class="record-options" use:dismissible={{ flip: true }}>
         <summary class="icon-button" aria-label={`More for ${r.candidate.title}`}>
           <Icon name="more" size={16} />
         </summary>

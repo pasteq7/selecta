@@ -9,6 +9,7 @@ Test commands, verification notes and the reasoning behind a change belong in th
 
 - An open album shows each track's artist dimmed beside its title on compilations, and on any track whose artist differs from the album's ("feat. X" for guests).
 - Albums copied into a music folder outside Selecta now appear in the library within seconds, without a rescan.
+- A Discover card's ⋯ menu stays inside the window instead of running off its edge, and opens upward when there's no room below.
 
 ## [0.1.9] - 2026-12-04
 
