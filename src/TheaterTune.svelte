@@ -3,24 +3,28 @@
     EFFECTS,
     KNOBS,
     QUEUES,
+    CONTROLS,
     BLUR_MAX,
     defaultTune,
     type EffectId,
     type QueueMode,
     type Tune,
+    type View,
   } from './lib/theaterSettings';
 
-  // Theater's settings popover: queue style, background effect, artwork blur and the effect's knobs.
+  // Theater's settings popover: controls and spectrum, queue style, background effect, artwork blur and the effect's knobs.
   let {
     fx = $bindable(),
     tunes = $bindable(),
     blur = $bindable(),
+    view = $bindable(),
     queueMode = $bindable(),
     onqueuemode,
   }: {
     fx: EffectId;
     tunes: Record<string, Tune>;
     blur: number;
+    view: View;
     queueMode: QueueMode;
     /** The queue style was changed (the drawer should close). */
     onqueuemode: () => void;
@@ -29,6 +33,24 @@
 </script>
 
 <div class="tune chrome" role="group" aria-label="Theater settings">
+  <h2>Controls</h2>
+  <div class="effects">
+    {#each CONTROLS as c (c.id)}<button
+        class:on={c.id === view.controls}
+        aria-pressed={c.id === view.controls}
+        onclick={() => (view.controls = c.id)}
+      >
+        {c.label}
+      </button>{/each}
+  </div>
+  <label class="check">
+    <input
+      type="checkbox"
+      checked={view.spectrum}
+      disabled={view.controls === 'always'}
+      onchange={(e) => (view.spectrum = e.currentTarget.checked)}
+    /><span>Show spectrum while controls are hidden</span>
+  </label>
   <h2>Queue</h2>
   <div class="effects">
     {#each QUEUES as q (q.id)}<button
@@ -128,6 +150,20 @@
   }
   .tune input {
     width: 100%;
+  }
+  .tune .check {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    color: var(--ink);
+  }
+  .tune .check input {
+    width: auto;
+    margin: 0;
+    accent-color: var(--accent);
+  }
+  .tune .check:has(input:disabled) {
+    opacity: 0.5;
   }
   .note {
     margin: 0;

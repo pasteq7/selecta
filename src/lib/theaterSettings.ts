@@ -1,4 +1,5 @@
-// Theater's remembered choices (background effect and its knobs, artwork blur, queue style), kept in localStorage.
+// Theater's remembered choices (background effect and its knobs, artwork blur, spectrum and controls, queue style),
+// kept in localStorage.
 
 // Background effect and its tweaks, remembered between sessions; each effect keeps its own settings.
 export const EFFECTS = [
@@ -48,6 +49,25 @@ export function loadBlur(): number {
     return Number.isFinite(v) ? Math.min(BLUR_MAX, Math.max(0, v)) : 1.2;
   } catch {
     return 1.2;
+  }
+}
+
+// Whether the spectrum shows while the controls are hidden, and whether the controls hide at all.
+export const CONTROLS = [
+  { id: 'auto', label: 'Hide when idle' },
+  { id: 'always', label: 'Always shown' },
+] as const;
+export type ControlsMode = (typeof CONTROLS)[number]['id'];
+export type View = { spectrum: boolean; controls: ControlsMode };
+export function loadView(): View {
+  try {
+    const saved = JSON.parse(localStorage.getItem('selecta.theaterView') ?? '{}');
+    return {
+      spectrum: saved.spectrum !== false,
+      controls: CONTROLS.some((c) => c.id === saved.controls) ? saved.controls : 'auto',
+    };
+  } catch {
+    return { spectrum: true, controls: 'auto' };
   }
 }
 

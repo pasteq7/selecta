@@ -19,7 +19,16 @@
     setOnlineLyrics,
     type Lyrics as LyricsData,
   } from './lib/lyrics.svelte';
-  import { loadFx, loadBlur, loadQueueMode, type EffectId, type QueueMode, type Tune } from './lib/theaterSettings';
+  import {
+    loadFx,
+    loadBlur,
+    loadQueueMode,
+    loadView,
+    type EffectId,
+    type QueueMode,
+    type Tune,
+    type View,
+  } from './lib/theaterSettings';
   import { type Session, type QueuePage } from './lib/types';
   let {
     session,
@@ -76,6 +85,17 @@
       /* private mode: settings just last for this session */
     }
   });
+  let view = $state<View>(loadView());
+  $effect(() => {
+    const saved = JSON.stringify(view);
+    try {
+      localStorage.setItem('selecta.theaterView', saved);
+    } catch {
+      /* private mode: settings just last for this session */
+    }
+  });
+  // With the controls pinned they (and the cursor) never hide, so the spectrum, which takes their place, never shows.
+  const hidden = $derived(idle && view.controls === 'auto');
   let queueMode = $state<QueueMode>(loadQueueMode());
   $effect(() => {
     const saved = JSON.stringify({ queueMode });
@@ -293,7 +313,7 @@
   class:docked
   class:side
   class:still={fx === 'none'}
-  class:idle
+  class:idle={hidden}
   style={tint}
   role="dialog"
   aria-label="Theater view"
@@ -335,7 +355,14 @@
       <Icon name="sliders" size={19} />
     </button>
   </div>
-  {#if showTune}<TheaterTune bind:fx bind:tunes bind:blur bind:queueMode onqueuemode={() => (showQueue = false)} />{/if}
+  {#if showTune}<TheaterTune
+      bind:fx
+      bind:tunes
+      bind:blur
+      bind:view
+      bind:queueMode
+      onqueuemode={() => (showQueue = false)}
+    />{/if}
   {#if askOnline}<div
       class="online-card"
       role="dialog"
@@ -444,8 +471,9 @@
             </button>
           </li>{/each}{:else}<li class="empty">Nothing queued.</li>{/if}
     </ol>{/if}
+  <!-- Stays mounted when turned off: its analysis also drives the backdrop effects and the cover's glow. -->
   <TheaterSpectrum
-    active={idle}
+    active={hidden && view.spectrum}
     {playing}
     position={session?.player.position ?? 0}
     length={session?.player.duration ?? 0}
