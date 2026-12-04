@@ -2,7 +2,7 @@
   import { invoke } from '@tauri-apps/api/core';
   import { onDestroy, tick } from 'svelte';
   import { dismissible } from './lib/dismissible';
-  import type { Root } from './lib/types';
+  import type { Playlist, Root } from './lib/types';
   let {
     choice,
     label,
@@ -13,6 +13,7 @@
     search = $state(''),
     genres = $state<string[]>([]),
     folders = $state<{ id: number; label: string }[]>([]),
+    playlists = $state<Playlist[]>([]),
     offset = $state(0),
     busy = $state(false),
     error = $state('');
@@ -28,7 +29,7 @@
     busy = true;
     error = '';
     try {
-      const [g, f] = await Promise.all([
+      const [g, f, p] = await Promise.all([
         invoke<string[]>('library_facets', { request: { kind: 'genre', prefix: search, offset: 0 } }),
         // Single folders only while searching: a big library has thousands, and they buried genres and playlists.
         search.trim()
@@ -36,10 +37,12 @@
               action: { kind: 'folders', rootId: null, offset, prefix: search },
             })
           : Promise.resolve([]),
+        invoke<Playlist[]>('collection_action', { action: { kind: 'playlists' } }),
       ]);
       if (token === epoch) {
         genres = g;
         folders = f;
+        playlists = p.filter((x) => x.count > 0);
       }
     } catch (e) {
       if (token === epoch) error = String(e);
@@ -53,6 +56,9 @@
     clearTimeout(timer);
     timer = setTimeout(() => void load(), 180);
   }
+  const shownPlaylists = $derived(
+    playlists.filter((p) => p.name.toLocaleLowerCase().includes(search.trim().toLocaleLowerCase()))
+  );
   function choose(value: string, text: string) {
     onchoose(value, text);
     opened = false;
@@ -74,12 +80,12 @@
   }}
 >
   <summary aria-label="Discovery scope">
-    <strong>{label || 'Choose a genre or folder'}</strong><span aria-hidden="true">⌄</span>
+    <strong>{label || 'Choose a genre, playlist or folder'}</strong><span aria-hidden="true">⌄</span>
   </summary>
   <div class="scope-popover">
     <input
       aria-label="Search discovery scopes"
-      placeholder="Search genres and folders…"
+      placeholder="Search genres, playlists and folders…"
       bind:value={search}
       oninput={searchChanged}
     />
@@ -95,6 +101,20 @@
           {genre || 'Unknown genre'}
         </button>{/each}
     </section>
+    {#if shownPlaylists.length}<section aria-label="Playlists">
+        <h2>Playlists</h2>
+        {#each shownPlaylists as playlist (playlist.id)}<button
+            data-scope={`playlist:${playlist.id}`}
+            aria-pressed={choice === `playlist:${playlist.id}`}
+            onclick={() => choose(`playlist:${playlist.id}`, playlist.name)}
+          >
+            {playlist.name}
+            <small>
+              {playlist.count.toLocaleString()}
+              {playlist.count === 1 ? 'track' : 'tracks'}{playlist.smart ? ' · smart' : playlist.mix ? ' · mix' : ''}
+            </small>
+          </button>{/each}
+      </section>{/if}
     <section aria-label="Music folders">
       <h2>Music folders</h2>
       {#each roots.filter((r) => r.label.toLocaleLowerCase().includes(search.toLocaleLowerCase())) as root}<button
@@ -131,7 +151,7 @@
           More folders
         </button>
       </div>{/if}
-    {#if !busy && !genres.length && !folders.length && !roots.length}<p>
+    {#if !busy && !genres.length && !folders.length && !playlists.length && !roots.length}<p>
         No indexed music yet. Add and scan a music folder in Settings.
       </p>{/if}
   </div>

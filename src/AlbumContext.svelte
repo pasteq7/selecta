@@ -4,11 +4,14 @@
 
   type ContextPage = {
     albums: { key: string; artist: string; title: string; year: number | null; edition: string }[];
+    tracks?: { key: number; artist: string; title: string; album: string; liked?: boolean }[];
     feedback: { state: string; artist: string; title: string }[];
   };
   type Review = {
     albums: number;
     trimmed: number;
+    tracks?: number;
+    tracksTrimmed?: number;
     feedback: number;
     owned: number;
     bytes: number;
@@ -24,6 +27,7 @@
     busy,
     label,
     providerLabel,
+    likedOnly = false,
     count,
     distance,
     motion = 1,
@@ -41,48 +45,67 @@
     /** Where the albums came from: a genre, folder or reference album. */
     label: string;
     providerLabel: string;
+    /** Only liked tracks are sent as seeds. */
+    likedOnly?: boolean;
     count: number;
     distance: string;
     motion?: number;
     onpage: (offset: number) => void;
     onrefresh: () => void;
   } = $props();
+  // A playlist scope is reviewed by its tracks; the albums they are on are sent alongside.
+  const tracks = $derived(review.tracks ?? 0);
+  const rows = $derived(tracks || review.albums);
 </script>
 
 <details class="review album-review" aria-label="Album context" in:fade|global={{ duration: 160 * motion }}>
   <summary>
     <span class="context-summary">
       <Icon name="info" size={12} /><strong>
-        {review.albums.toLocaleString()}
-        {review.albums === 1 ? 'album' : 'albums'} from {label}
+        {#if tracks}{tracks.toLocaleString()}
+          {tracks === 1 ? 'track' : 'tracks'} from {label}{:else}{review.albums.toLocaleString()}
+          {review.albums === 1 ? 'album' : 'albums'} from {label}{/if}
       </strong><span>· {providerLabel}</span>
     </span>
   </summary>
   <p class="scope-hint">
-    {review.trimmed
-      ? `${review.albums.toLocaleString()} of ${(review.albums + review.trimmed).toLocaleString()} albums (all with liked tracks first, then an even spread)`
-      : 'The deduplicated album list'}{review.owned
+    {#if tracks}{review.tracksTrimmed
+        ? `${tracks.toLocaleString()} of ${(tracks + review.tracksTrimmed).toLocaleString()} tracks (an even spread, in playlist order)`
+        : likedOnly
+          ? 'Only the tracks you liked here'
+          : 'The playlist’s tracks, in order'}, the {review.albums.toLocaleString()}
+      {review.albums === 1 ? 'album' : 'albums'} they are on{:else}{review.trimmed
+        ? `${review.albums.toLocaleString()} of ${(review.albums + review.trimmed).toLocaleString()} albums (all with liked tracks first, then an even spread)`
+        : 'The deduplicated album list'}{/if}{review.owned
       ? `, ${review.owned.toLocaleString()} other owned ${review.owned === 1 ? 'album' : 'albums'} to avoid`
       : ''} and your shelf feedback go to {providerLabel}. Audio, paths and keys never leave this device.
   </p>
   <div class="context-table">
     <table>
-      <thead><tr><th>Artist</th><th>Album</th><th>Year</th></tr></thead><tbody>
-        {#each page.albums as album (album.key)}<tr>
-            <td>{album.artist}</td><td>
-              {album.title}{#if album.edition}<small> · {album.edition}</small>{/if}
-            </td><td>{album.year ?? '—'}</td>
-          </tr>{/each}
-      </tbody>
+      {#if tracks}<thead class="tracks"><tr><th>Track</th><th>Artist</th><th>Album</th></tr></thead><tbody>
+          {#each page.tracks ?? [] as track (track.key)}<tr>
+              <td>
+                {track.title}{#if track.liked}<small> · liked</small>{/if}
+              </td><td>{track.artist}</td><td>
+                {track.album}
+              </td>
+            </tr>{/each}
+        </tbody>{:else}<thead><tr><th>Artist</th><th>Album</th><th>Year</th></tr></thead><tbody>
+          {#each page.albums as album (album.key)}<tr>
+              <td>{album.artist}</td><td>
+                {album.title}{#if album.edition}<small> · {album.edition}</small>{/if}
+              </td><td>{album.year ?? '—'}</td>
+            </tr>{/each}
+        </tbody>{/if}
     </table>
   </div>
   <div class="context-pagination">
     <span>
-      {Math.min(offset + 1, review.albums)}–{Math.min(offset + 50, review.albums)} of {review.albums.toLocaleString()}
+      {Math.min(offset + 1, rows)}–{Math.min(offset + 50, rows)} of {rows.toLocaleString()}
     </span><button disabled={loading || !offset} onclick={() => onpage(Math.max(0, offset - 50))}>
       Previous 50
     </button><button
-      disabled={loading || offset + 50 >= Math.max(review.albums, review.feedback)}
+      disabled={loading || offset + 50 >= Math.max(rows, review.feedback)}
       onclick={() => onpage(offset + 50)}
     >
       Next 50
@@ -166,6 +189,9 @@
   }
   .context-table th:first-child {
     width: 35%;
+  }
+  .context-table .tracks th:last-child {
+    width: 30%;
   }
   .context-table th:last-child {
     width: 75px;

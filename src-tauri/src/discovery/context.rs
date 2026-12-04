@@ -19,6 +19,9 @@ pub struct Review {
     pub albums: usize,
     /// Scope albums left out of the seed list (still sent as owned, never as taste seeds).
     pub trimmed: usize,
+    /// Playlist tracks sent as seeds, and those left out of an even spread.
+    pub tracks: usize,
+    pub tracks_trimmed: usize,
     pub feedback: usize,
     /// Owned albums outside the scope, sent only as an exclusion list.
     pub owned: usize,
@@ -247,6 +250,7 @@ impl Service {
             revision,
             feedback_revision,
             albums: vec![],
+            tracks: vec![],
             feedback,
             prompt,
         };
@@ -256,6 +260,8 @@ impl Service {
             label,
             albums: 0,
             trimmed: 0,
+            tracks: 0,
+            tracks_trimmed: 0,
             feedback: context.feedback.len(),
             owned: 0,
             bytes: context.prompt.len(),
@@ -273,6 +279,7 @@ impl Service {
     }
     pub fn prepare(&self, p: Provider, scope: Scope) -> Result<Review> {
         if !["safe", "adjacent", "wildcard"].contains(&scope.distance.as_str())
+            || !seeds::WANTS.contains(&scope.want.as_str())
             || scope.direction.len() > 1000
             || scope.direction.chars().any(|c| c.is_control() && c != '\n')
             || !(1..=24).contains(&scope.count)
@@ -311,8 +318,14 @@ impl Service {
                     id,
                     recursive: true,
                 }),
+            playlist_id: scope.playlist_id,
             ..Default::default()
         };
+        let playlist = scope
+            .playlist_id
+            .filter(|_| scope.reference.is_none())
+            .map(|id| seeds::playlist(&db, id))
+            .transpose()?;
         let mut reference_metadata = Value::Null;
         if let Some(reference) = &scope.reference {
             filter = library::query::Filter::default();
@@ -337,9 +350,18 @@ impl Service {
                 }
             }
         }
+        // Liked only: seed albums are the ones holding liked tracks, and the liked tracks are sent too.
+        filter.favorites_only = scope.liked_only;
         let albums = load_albums(&db, &filter)?;
         if albums.is_empty() {
-            return Err("The chosen genre/folder contains no indexed albums".into());
+            return Err(if scope.liked_only {
+                "No liked tracks in this scope yet. Like some tracks, or turn off Liked only."
+                    .into()
+            } else if playlist.is_some() {
+                "The chosen playlist contains no indexed tracks".into()
+            } else {
+                "The chosen genre/folder contains no indexed albums".into()
+            });
         }
         if albums.len() > 50000 {
             return Err("This scope exceeds 50,000 deduplicated albums; choose a smaller scope. No sampling was performed.".into());
@@ -433,7 +455,12 @@ impl Service {
                 .map_err(err)
             })
             .transpose()?;
-        let label = if scope.reference.is_some() {
+        let label = if let Some((name, ..)) = &playlist {
+            format!(
+                "Playlist · {name}{}",
+                if scope.liked_only { " · liked" } else { "" }
+            )
+        } else if scope.reference.is_some() {
             format!(
                 "Discovery reference · {}",
                 albums
@@ -450,13 +477,27 @@ impl Service {
                     .genre
                     .as_ref()
                     .map_or(String::new(), |g| format!(" · {g}"))
-            )
+            ) + if scope.liked_only { " · liked" } else { "" }
         };
         let feedback = shelf_feedback(&db, scope.genre.as_deref())?;
         let taste = taste_profile(&db)?;
         let mut input = json!({"scope":label,"distance":scope.distance,"direction":scope.direction,"requested":scope.count,"reference":reference_metadata,"tasteProfile":taste,"seedAlbums":seeds,"shelfFeedback":feedback});
         input[owned_context.0] = owned_context.1;
-        let instructions = self.effective_instructions()?.0;
+        let (source, (tracks, tracks_trimmed)) = if scope.liked_only {
+            (seeds::Source::Liked, seeds::liked(&db, &filter)?)
+        } else if let Some((_, t, n)) = playlist {
+            (seeds::Source::Playlist, (t, n))
+        } else {
+            (seeds::Source::None, (vec![], 0))
+        };
+        if !tracks.is_empty() {
+            input["seedTracks"] = seeds::payload(&tracks);
+        }
+        let instructions = format!(
+            "{}{}",
+            self.effective_instructions()?.0,
+            seeds::rules(&scope.want, source)
+        );
         let prompt = format!(
             "{instructions}\n{}",
             serde_json::to_string(&input).map_err(err)?
@@ -475,6 +516,7 @@ impl Service {
             revision,
             feedback_revision,
             albums,
+            tracks,
             feedback,
             prompt,
         };
@@ -484,6 +526,8 @@ impl Service {
             label,
             albums: context.albums.len(),
             trimmed,
+            tracks: context.tracks.len(),
+            tracks_trimmed,
             feedback: context.feedback.len(),
             owned: owned_count,
             bytes: context.prompt.len(),
@@ -506,7 +550,7 @@ impl Service {
             return Err("Context offset out of range".into());
         }
         Ok(
-            json!({"albums":c.albums.iter().skip(offset).take(50).collect::<Vec<_>>(),"feedback":c.feedback.iter().skip(offset).take(50).collect::<Vec<_>>(),"albumCount":c.albums.len(),"feedbackCount":c.feedback.len(),"scope":c.label,"distance":c.scope.distance,"direction":c.scope.direction,"count":c.scope.count}),
+            json!({"albums":c.albums.iter().skip(offset).take(50).collect::<Vec<_>>(),"tracks":c.tracks.iter().skip(offset).take(50).collect::<Vec<_>>(),"trackCount":c.tracks.len(),"feedback":c.feedback.iter().skip(offset).take(50).collect::<Vec<_>>(),"albumCount":c.albums.len(),"feedbackCount":c.feedback.len(),"scope":c.label,"distance":c.scope.distance,"direction":c.scope.direction,"count":c.scope.count}),
         )
     }
     pub(super) fn current_context(&self, id: u64) -> Result<Context> {
@@ -594,16 +638,17 @@ impl Service {
                     })
                 || candidate.year.is_some_and(|n| n > 9999)
                 || !["album", "ep", "track"].contains(&candidate.kind.as_str())
+                || (!memory && !seeds::wanted(&c.scope.want, &candidate.kind))
                 || (!memory && candidate.connections.is_empty())
+                || candidate
+                    .album
+                    .as_ref()
+                    .is_some_and(|s| s.len() > 512 || s.chars().any(char::is_control))
                 || (memory
                     && (candidate.kind != "track"
                         || candidate.reason.as_deref().is_none_or(|s| {
                             s.trim().is_empty() || s.len() > 1000 || s.chars().any(char::is_control)
-                        })
-                        || candidate
-                            .album
-                            .as_ref()
-                            .is_some_and(|s| s.len() > 512 || s.chars().any(char::is_control))))
+                        })))
                 || candidate.connections.len() > 5
                 || candidate.connections.iter().any(|n| {
                     !ids.contains_key(n.owned_key.as_str())

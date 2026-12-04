@@ -13,6 +13,7 @@ mod release;
 #[cfg(any(test, feature = "harness"))]
 pub(crate) mod scenario;
 mod search;
+mod seeds;
 pub(crate) mod shelf;
 #[cfg(test)]
 mod tests;
@@ -73,7 +74,7 @@ pub struct ProviderStatus {
     pub config: Config,
     pub credential_present: bool,
 }
-#[derive(Clone, Serialize, Deserialize)]
+#[derive(Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Scope {
     #[serde(default)]
@@ -81,12 +82,21 @@ pub struct Scope {
     pub root_id: Option<i64>,
     pub folder_id: Option<i64>,
     pub genre: Option<String>,
+    /// A playlist (plain, smart or mood mix): its tracks, in order, are the seeds.
+    #[serde(default)]
+    pub playlist_id: Option<i64>,
     pub distance: String,
     pub direction: String,
     pub count: u8,
     /// A remembered scene, film or mood to find tracks for; replaces album seeds.
     #[serde(default)]
     pub memory: Option<String>,
+    /// What to suggest: "" for anything, "albums" (albums and EPs) or "tracks".
+    #[serde(default)]
+    pub want: String,
+    /// Base suggestions only on the liked tracks in the scope, sent as a track list.
+    #[serde(default)]
+    pub liked_only: bool,
 }
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "camelCase", deny_unknown_fields)]
@@ -232,6 +242,8 @@ pub struct Context {
     pub revision: i64,
     pub feedback_revision: i64,
     pub albums: Vec<context::Album>,
+    /// Playlist tracks sent as seeds, in order (playlist scopes only).
+    pub tracks: Vec<seeds::SeedTrack>,
     pub feedback: Vec<Value>,
     pub prompt: String,
 }

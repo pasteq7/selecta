@@ -151,8 +151,11 @@ fn respond(
             owned_candidate["year"] = owned["year"].clone();
             let mut invalid = candidate("Unowned connection");
             invalid["connections"][0]["ownedKey"] = json!("invented");
+            let track = |title: &str| json!({"artist":"Stub Ensemble","title":title,"album":"Northern Lights","kind":"track","year":2026,"edition":null,"genre":"Ambient","connections":connection});
             let result = if prompt.contains("Return JSON {\"explanation\"") {
                 json!({"explanation":"A grounded test explanation using the reviewed owned album."})
+            } else if prompt.contains("Return only individual tracks") {
+                json!({"records":[track("First Light"),track("Quiet Hours"),track("Slow Tide"),track("Glass Harbour"),track("Low Orbit"),candidate("Northern Lights")]})
             } else {
                 json!({"records":[new,new,owned_candidate,invalid,candidate("No Clip")]})
             };
@@ -175,7 +178,9 @@ fn respond(
         {
             status = 503;
         }
-        if path.contains("Northern+Lights") || path.contains("Northern%20Lights") {
+        if path.contains("First+Light") || path.contains("First%20Light") {
+            response = json!({"results":[{"artistName":"Stub Ensemble","collectionName":"Northern Lights","trackName":"First Light","releaseDate":"2026-01-01","trackId":1231,"collectionId":123,"trackViewUrl":"https://music.apple.com/us/album/northern-lights/123?i=1231","previewUrl":format!("{base}/preview/123"),"artworkUrl100":format!("{base}/artwork/123")}]});
+        } else if path.contains("Northern+Lights") || path.contains("Northern%20Lights") {
             response = json!({"results":[{"artistName":"Stub Ensemble","collectionName":"Northern Lights","releaseDate":"2026-01-01","collectionId":123,"collectionViewUrl":"https://music.apple.com/us/album/northern-lights/123","artworkUrl100":format!("{base}/artwork/123")}]});
         }
     } else if path.starts_with("/lookup?") {
@@ -249,6 +254,7 @@ fn scope() -> Scope {
         direction: "Spacious textures".into(),
         count: 8,
         memory: None,
+        ..Default::default()
     }
 }
 fn wave(path: &Path, artist: &str, album: &str) -> Result<()> {

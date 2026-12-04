@@ -393,6 +393,50 @@ export async function verifyDiscovery() {
   await delay(400);
   const prefs = await invoke<{ discoveryPreferences: { scopeChoice: string } }>('discovery_status');
   require(prefs.discoveryPreferences.scopeChoice === 'genre:Ambient', 'Last scope saved natively');
+  // A playlist scope sends its tracks; Tracks asks for tracks only and lists them instead of a cover grid.
+  const ambient = await invoke<Page>('browse_library', {
+    request: {
+      requestId: 995,
+      filter: { genre: 'Ambient' },
+      view: 'tracks',
+      sort: 'album',
+      descending: false,
+      offset: 0,
+      limit: 3,
+      revision: null,
+    },
+  });
+  await invoke('collection_action', {
+    action: { kind: 'playlistAdd', playlist: null, name: 'Late night', ids: ambient.tracks.map((t) => t.id) },
+  });
+  await chooseScope(
+    `playlist:${(await invoke<{ id: number; name: string }[]>('collection_action', { action: { kind: 'playlists' } })).find((p) => p.name === 'Late night')!.id}`
+  );
+  button('.want button', 'Tracks').click();
+  await until(
+    () =>
+      document
+        .querySelector('.context-summary strong')
+        ?.textContent?.replace(/\s+/g, ' ')
+        .trim()
+        .startsWith('3 tracks from Late night') === true,
+    'Playlist context lists its tracks'
+  );
+  button('.generate-row button', 'Find tracks').click();
+  await until(() => document.querySelectorAll('.track-find').length === 5, 'Tracks-only finds listed');
+  require(!document.querySelector('.records-grid') &&
+    !document.querySelector('.record'), 'Track list replaces the grid');
+  await until(
+    () => !!document.querySelector<HTMLButtonElement>('.track-find .play:not(:disabled)'),
+    'Track clip found in catalog'
+  );
+  await until(async () => {
+    const p = await invoke<{ discoveryPreferences: { want: string } }>('discovery_status');
+    return p.discoveryPreferences.want === 'tracks';
+  }, 'Result kind saved natively');
+  button('.want button', 'Any').click();
+  await genre('Ambient', 65);
+  checks.push('Playlist scope sends its tracks; Tracks returns only tracks, as a list, with catalog clips');
   document.querySelector<HTMLDetailsElement>('.discovery-options')!.open = false;
   document.querySelector<HTMLDetailsElement>('.album-review')!.open = false;
   checks.push(

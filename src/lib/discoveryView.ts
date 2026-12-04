@@ -8,6 +8,9 @@ export type Preferences = {
   count: number;
   country: string;
   youtube: boolean;
+  /** '' for anything, 'albums' or 'tracks'. */
+  want: string;
+  likedOnly?: boolean;
 };
 
 export type Review = {
@@ -15,6 +18,9 @@ export type Review = {
   label: string;
   albums: number;
   trimmed: number;
+  /** Playlist tracks sent as seeds, and those left out of an even spread. */
+  tracks: number;
+  tracksTrimmed: number;
   feedback: number;
   owned: number;
   bytes: number;
@@ -32,6 +38,8 @@ export type ContextPage = {
     year: number | null;
     edition: string | null;
   }[];
+  tracks: { key: number; artist: string; title: string; album: string; year: number | null; liked?: boolean }[];
+  trackCount: number;
   albumCount: number;
   feedbackCount: number;
   scope: string;
@@ -92,9 +100,11 @@ export function errorHelp(error: string) {
         ? 'Check your connection. For Ollama, make sure the local server is running.'
         : /changed|expired|review again/i.test(error)
           ? 'Refresh the album list before finding records again.'
-          : /no indexed albums|contains no/i.test(error)
-            ? 'Choose another scope, or add and scan music in Library settings.'
-            : /limit|exceeds|exceeded/i.test(error)
-              ? 'Choose a smaller music folder. The album list is never silently shortened.'
-              : 'You can retry. Your music and Wishlist are preserved.';
+          : /no liked tracks/i.test(error)
+            ? 'Like a few tracks in this genre, or turn off Liked only.'
+            : /no indexed albums|contains no/i.test(error)
+              ? 'Choose another scope, or add and scan music in Library settings.'
+              : /limit|exceeds|exceeded/i.test(error)
+                ? 'Choose a smaller music folder. The album list is never silently shortened.'
+                : 'You can retry. Your music and Wishlist are preserved.';
 }

@@ -9,6 +9,9 @@ Test commands, verification notes and the reasoning behind a change belong in th
 
 - Settings > Appearance is laid out like Playback: grouped into Theme, Text and Player bar, with each control lined up on the right and a larger font preview.
 - Imports tag genre from the folder name and remove comment tags from copies by default.
+- Discover's Liked only switch bases suggestions only on the tracks you liked in the chosen genre, folder or playlist.
+- Discover can start from a playlist (plain, smart or mood mix): the AI sees its tracks in order.
+- Discover's Any / Albums / Tracks switch asks only for albums or only for tracks; track finds show as a quiet list.
 - During shuffled playback the library scrolls to the playing album again, also with "Jump to the playing track" off.
 - Discover's genre picker lists each music folder once; single folders show up when you search.
 

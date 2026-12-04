@@ -78,6 +78,7 @@ fn workflow_destinations_are_real_scoped_remembered_and_revalidated() {
             direction: String::new(),
             count: 8,
             memory: None,
+            ..Default::default()
         }),
         candidate: Candidate {
             artist: "New Artist".into(),
@@ -270,6 +271,7 @@ fn m4_private_context_and_native_authority() {
                 direction: String::new(),
                 count: 4,
                 memory: None,
+                ..Default::default()
             },
         )
         .unwrap();
@@ -301,6 +303,7 @@ fn m4_private_context_and_native_authority() {
                     direction: String::new(),
                     count: 4,
                     memory: None,
+                    ..Default::default()
                 },
             )
             .unwrap();
@@ -327,6 +330,7 @@ fn m4_private_context_and_native_authority() {
                 direction: String::new(),
                 count: 3,
                 memory: Some("night drive, neon, rain".into()),
+                ..Default::default()
             },
         )
         .unwrap();
@@ -341,6 +345,70 @@ fn m4_private_context_and_native_authority() {
         .unwrap();
     assert_eq!((found.len(), counts.invalid), (1, 1));
     assert_eq!(found[0].candidate.album.as_deref(), Some("OutRun"));
+    // A playlist scope sends its tracks in order (no ids or paths) and can ask for tracks only.
+    let playlist = library::playlists::create(&lib, "Late night").unwrap();
+    library::playlists::add(&lib, playlist, &[owned.id]).unwrap();
+    let playlist_review = s
+        .prepare(
+            Provider::Openai,
+            Scope {
+                playlist_id: Some(playlist),
+                distance: "adjacent".into(),
+                count: 4,
+                want: "tracks".into(),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+    assert_eq!((playlist_review.tracks, playlist_review.albums), (1, 1));
+    assert_eq!(playlist_review.label, "Playlist · Late night");
+    let tracks_context = s.current_context(playlist_review.id).unwrap();
+    assert!(tracks_context.prompt.contains("\"seedTracks\":[{"));
+    assert!(tracks_context
+        .prompt
+        .contains("Return only individual tracks"));
+    assert!(!tracks_context.prompt.contains("private-name"));
+    assert!(!tracks_context.prompt.contains("C:\\"));
+    let (found, counts) = s
+        .filter(&tracks_context, &json!({"records":[{"artist":"Kavinsky","title":"Nightcall","album":"OutRun","kind":"track","year":2010,"genre":"Synthwave","connections":[{"ownedKey":"a1","reason":"Same pulse."}]},{"artist":"Kavinsky","title":"OutRun","kind":"album","year":2013,"genre":"Synthwave","connections":[{"ownedKey":"a1","reason":"Same pulse."}]}]}), false)
+        .unwrap();
+    assert_eq!((found.len(), counts.invalid), (1, 1));
+    assert_eq!(found[0].candidate.kind, "track");
+    // Liked only: no liked tracks is a clear error; once one is liked, only it is sent as a seed track.
+    let liked_scope = || Scope {
+        genre: Some(owned.genre.clone()),
+        distance: "adjacent".into(),
+        count: 4,
+        liked_only: true,
+        ..Default::default()
+    };
+    assert!(s
+        .prepare(Provider::Openai, liked_scope())
+        .is_err_and(|e| e.to_string().contains("No liked tracks")));
+    library::collection::like(&lib, owned.id, true).unwrap();
+    let liked_review = s.prepare(Provider::Openai, liked_scope()).unwrap();
+    assert_eq!((liked_review.tracks, liked_review.albums), (1, 1));
+    assert!(liked_review.label.ends_with(" · liked"));
+    let liked_context = s.current_context(liked_review.id).unwrap();
+    assert!(liked_context.prompt.contains("\"seedTracks\":[{"));
+    assert!(liked_context
+        .prompt
+        .contains(&format!("\"title\":\"{}\"", owned.title)));
+    assert!(liked_context
+        .prompt
+        .contains("only the tracks the listener liked"));
+    assert!(s
+        .prepare(
+            Provider::Openai,
+            Scope {
+                genre: Some("Ambient".into()),
+                distance: "adjacent".into(),
+                count: 4,
+                want: "singles".into(),
+                ..Default::default()
+            },
+        )
+        .is_err());
     let c = Candidate {
         artist: "été".into(),
         title: "Owned".into(),

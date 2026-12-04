@@ -17,6 +17,7 @@
   import ResultToolbar from './ResultToolbar.svelte';
   import SettingsDialog from './SettingsDialog.svelte';
   import ShelfNotice from './ShelfNotice.svelte';
+  import TrackFinds from './TrackFinds.svelte';
   import WishlistFilters from './WishlistFilters.svelte';
   import WishlistPager from './WishlistPager.svelte';
   import { fly, fade } from 'svelte/transition';
@@ -79,7 +80,10 @@
     direction = $state(''),
     distance = $state('adjacent'),
     count = $state(8),
-    scopeMode = $state<'genre' | 'folder'>('genre'),
+    want = $state(''),
+    likedOnly = $state(false),
+    scopeMode = $state<'genre' | 'folder' | 'playlist'>('genre'),
+    playlistId = $state<number | null>(null),
     folderChoice = $state('');
   let review = $state<Review | null>(null),
     context = $state<ContextPage | null>(null),
@@ -297,7 +301,10 @@
         (c) => c.config.provider === provider && !!c.config.model && (provider === 'ollama' || c.credentialPresent)
       )
   );
-  const scopeChosen = $derived(!!reference || (scopeMode === 'genre' ? !!genre.trim() : !!folderChoice));
+  const scopeChosen = $derived(
+    !!reference ||
+      (scopeMode === 'genre' ? !!genre.trim() : scopeMode === 'playlist' ? playlistId !== null : !!folderChoice)
+  );
   let generationSnapshot = $state<Job | null>(null);
   const generationJob = $derived(
     jobs.find((j) => j.id === generation) ?? (generationSnapshot?.id === generation ? generationSnapshot : undefined)
@@ -352,7 +359,16 @@
     clearTimeout(preferenceTimer);
     if (!Number.isInteger(count) || count < 1 || count > 24) return;
     preferenceTimer = setTimeout(() => {
-      const preferences: Preferences = { scopeChoice, distance, direction, count, country, youtube };
+      const preferences: Preferences = {
+        scopeChoice,
+        distance,
+        direction,
+        count,
+        country,
+        youtube,
+        want,
+        likedOnly,
+      };
       preferenceWork = preferenceWork.then(() => act('discoveryPreferences', { preferences })).catch((e) => failure(e));
     }, 250);
   }
@@ -365,14 +381,25 @@
     distance = value;
     tuningChanged();
   }
+  function setWant(value: string) {
+    if (want === value) return;
+    want = value;
+    tuningChanged();
+  }
   function chooseScope(value: string, label: string, save = true) {
     if (save) reference = null;
     scopeChoice = value;
     scopeLabel = label;
+    playlistId = null;
     if (value.startsWith('genre:')) {
       scopeMode = 'genre';
       genre = value.slice(6) || 'Unknown genre';
       folderChoice = '';
+    } else if (value.startsWith('playlist:')) {
+      scopeMode = 'playlist';
+      playlistId = Number(value.slice(9));
+      folderChoice = '';
+      genre = '';
     } else {
       scopeMode = 'folder';
       folderChoice = value;
@@ -435,10 +462,16 @@
         count = p.count;
         country = p.country;
         youtube = !!p.youtube;
+        want = p.want ?? '';
+        likedOnly = !!p.likedOnly;
         if (p.scopeChoice && !scopeChoice && !reference)
           chooseScope(
             p.scopeChoice,
-            p.scopeChoice.startsWith('genre:') ? p.scopeChoice.slice(6) || 'Unknown genre' : 'Music folder',
+            p.scopeChoice.startsWith('genre:')
+              ? p.scopeChoice.slice(6) || 'Unknown genre'
+              : p.scopeChoice.startsWith('playlist:')
+                ? 'Playlist'
+                : 'Music folder',
             false
           );
         else if (scopeChosen) scopeChanged();
@@ -533,8 +566,8 @@
     notice = '';
     const isGenre = scopeMode === 'genre',
       id = Number(folderChoice.split(':')[1]);
-    const scopeRoot = !isGenre && folderChoice.startsWith('root:') ? id : null;
-    folderId = !isGenre && folderChoice.startsWith('folder:') ? id : null;
+    const scopeRoot = scopeMode === 'folder' && folderChoice.startsWith('root:') ? id : null;
+    folderId = scopeMode === 'folder' && folderChoice.startsWith('folder:') ? id : null;
     const { label: referenceLabel, ...nativeReference } = reference ?? { label: '' };
     void referenceLabel;
     const request = {
@@ -544,9 +577,12 @@
         rootId: reference ? null : scopeRoot,
         folderId: reference ? null : folderId,
         genre: reference ? null : isGenre ? (genre === 'Unknown genre' ? '' : genre.trim()) : null,
+        playlistId: reference ? null : playlistId,
         distance,
         direction,
         count,
+        want,
+        likedOnly,
       },
     };
     const work = prepareWork.then(async () => {
@@ -658,6 +694,8 @@
     }
   }
   const mode = $derived<DiscoverMode>(lane === 'search' ? 'catalog' : aiMode === 'memory' ? 'ask' : 'taste');
+  /** Tracks-only finds read as a list rather than a cover grid. */
+  const trackList = $derived(tab === 'discover' && !searchMode && mode === 'taste' && want === 'tracks');
   const canGenerate = $derived(
     !!review && providerReady && !preparing && !generationBusy && Number.isInteger(count) && count >= 1 && count <= 24
   );
@@ -792,7 +830,16 @@
           .filter((j) => j.kind === 'catalog' && ['running', 'retrying'].includes(j.state))
           .map((j) => act('cancel', { id: j.id }))
       );
-      const preferences: Preferences = { scopeChoice, distance, direction, count, country, youtube };
+      const preferences: Preferences = {
+        scopeChoice,
+        distance,
+        direction,
+        count,
+        country,
+        youtube,
+        want,
+        likedOnly,
+      };
       preferenceWork = preferenceWork.then(() => act('discoveryPreferences', { preferences }));
       await preferenceWork;
       if (records.length) await act('hydrate', { ids: records.map((r) => r.id), retry: true });
@@ -816,6 +863,10 @@
     } catch (e) {
       failure(e);
     }
+  }
+  /** The picker's label for a folder or playlist scope: the prepared label, without its "Playlist · " prefix. */
+  function scopeLabelFor(prepared?: string) {
+    return prepared?.replace(/^Playlist · /, '') || scopeLabel;
   }
   function connection(r: RecordRow) {
     const a = contextPage?.albums.find((a) => a.key === r.candidate.connections[0]?.ownedKey);
@@ -1049,9 +1100,11 @@
         <DiscoveryTuning
           {reference}
           {scopeChoice}
-          scopeLabel={scopeMode === 'genre' ? genre : review?.label || scopeLabel}
+          scopeLabel={scopeMode === 'genre' ? genre : scopeLabelFor(review?.label)}
           {roots}
           {distance}
+          {want}
+          {likedOnly}
           bind:direction
           bind:count
           bind:country
@@ -1068,6 +1121,11 @@
           }}
           onchoose={chooseScope}
           ondistance={setDistance}
+          onwant={setWant}
+          onliked={(on) => {
+            likedOnly = on;
+            tuningChanged();
+          }}
           ontune={tuningChanged}
           ongenerate={() => generate(aiRecords.length > 0)}
           oncancel={cancelGeneration}
@@ -1089,8 +1147,9 @@
           offset={contextOffset}
           loading={contextLoading}
           busy={generationBusy || preparing}
-          label={reference ? reference.label : scopeMode === 'genre' ? genre : review.label}
+          label={reference ? reference.label : scopeMode === 'genre' ? genre : scopeLabelFor(review.label)}
           {providerLabel}
+          {likedOnly}
           {count}
           {distance}
           {motion}
@@ -1135,49 +1194,66 @@
     />
     {#if records.length && (catalogBusy || catalogDone)}<CatalogProgress {records} busy={catalogBusy} />{/if}
     <div class="discovery-workspace" class:with-inspector={!!inspectorRecord}>
-      <div class="records-grid">
-        {#if tab === 'discover' && ((generationBusy && !searchMode) || searchBusy) && !records.length}{#each Array.from({ length: Math.min(count, 12) }, (_, i) => i) as i (i)}<div
-              class="ghost"
-              style={`animation-delay:${i * 60}ms`}
-              aria-hidden="true"
+      {#if trackList}<TrackFinds
+          records={visible}
+          loading={generationBusy ? Math.min(count, 12) : 0}
+          {previewId}
+          {pendingId}
+          {inspectId}
+          {previewBusy}
+          {motion}
+          {playable}
+          checking={checkingNow}
+          retrying={retryMode}
+          owned={isOwned}
+          album={albumOf}
+          onpreview={(r) => preview(r, undefined, false)}
+          oninspect={(r, e) => inspectRelease(r.id, e)}
+          onretry={(r) => retryCatalog(r.id)}
+          onshelve={(r, state) => shelve([r.id], state)}
+        />{:else}<div class="records-grid">
+          {#if tab === 'discover' && ((generationBusy && !searchMode) || searchBusy) && !records.length}{#each Array.from({ length: Math.min(count, 12) }, (_, i) => i) as i (i)}<div
+                class="ghost"
+                style={`animation-delay:${i * 60}ms`}
+                aria-hidden="true"
+              >
+                <div></div>
+                <span></span><span></span>
+              </div>{/each}{/if}
+          {#each visible as r, i (r.id)}
+            <div
+              class="record-slot"
+              in:fly={{ y: 14, duration: 320 * motion, delay: Math.min(i, 12) * 40 * motion }}
+              animate:flip={{ duration: 240 * motion }}
             >
-              <div></div>
-              <span></span><span></span>
-            </div>{/each}{/if}
-        {#each visible as r, i (r.id)}
-          <div
-            class="record-slot"
-            in:fly={{ y: 14, duration: 320 * motion, delay: Math.min(i, 12) * 40 * motion }}
-            animate:flip={{ duration: 240 * motion }}
-          >
-            <RecordCard
-              record={r}
-              shelf={tab === 'wishlist'}
-              shelfLabel={group === 'genre' ? r.candidate.genre : r.scopeLabel}
-              selected={selected.includes(r.id)}
-              inspected={inspectId === r.id}
-              playing={previewId === r.id}
-              pending={pendingId === r.id}
-              owned={isOwned(r)}
-              playable={playable(r)}
-              checking={checkingNow(r)}
-              retrying={retryMode(r)}
-              {previewBusy}
-              source={source(r)}
-              connection={connection(r)}
-              album={albumOf(r)}
-              canExplain={!!review && !generationBusy}
-              {motion}
-              onselect={(on) => (selected = on ? [...selected, r.id] : selected.filter((id) => id !== r.id))}
-              oninspect={(e) => inspectRelease(r.id, e)}
-              onpreview={() => preview(r, undefined, false)}
-              onretry={() => retryCatalog(r.id)}
-              onshelve={(state) => shelve([r.id], state)}
-              onexplain={() => explain(r)}
-            />
-          </div>
-        {/each}
-      </div>
+              <RecordCard
+                record={r}
+                shelf={tab === 'wishlist'}
+                shelfLabel={group === 'genre' ? r.candidate.genre : r.scopeLabel}
+                selected={selected.includes(r.id)}
+                inspected={inspectId === r.id}
+                playing={previewId === r.id}
+                pending={pendingId === r.id}
+                owned={isOwned(r)}
+                playable={playable(r)}
+                checking={checkingNow(r)}
+                retrying={retryMode(r)}
+                {previewBusy}
+                source={source(r)}
+                connection={connection(r)}
+                album={albumOf(r)}
+                canExplain={!!review && !generationBusy}
+                {motion}
+                onselect={(on) => (selected = on ? [...selected, r.id] : selected.filter((id) => id !== r.id))}
+                oninspect={(e) => inspectRelease(r.id, e)}
+                onpreview={() => preview(r, undefined, false)}
+                onretry={() => retryCatalog(r.id)}
+                onshelve={(state) => shelve([r.id], state)}
+                onexplain={() => explain(r)}
+              />
+            </div>
+          {/each}
+        </div>{/if}
       {#if inspectorRecord}{#key inspectorRecord.id}<div class:listen-view={listening}>
             <ReleaseInspector
               record={inspectorRecord}

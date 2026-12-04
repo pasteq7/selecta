@@ -11,6 +11,12 @@ pub struct DiscoveryPreferences {
     /// Opt-in: play YouTube audio through the user's own yt-dlp when no clip exists.
     #[serde(default)]
     pub youtube: bool,
+    /// Result kind: "" for anything, "albums" or "tracks".
+    #[serde(default)]
+    pub want: String,
+    /// Base suggestions only on liked tracks in the scope.
+    #[serde(default)]
+    pub liked_only: bool,
 }
 impl Default for DiscoveryPreferences {
     fn default() -> Self {
@@ -21,6 +27,8 @@ impl Default for DiscoveryPreferences {
             count: 8,
             country: "US".into(),
             youtube: false,
+            want: String::new(),
+            liked_only: false,
         }
     }
 }
@@ -98,6 +106,7 @@ impl Service {
             || p.direction.chars().any(char::is_control)
             || !(1..=24).contains(&p.count)
             || !["safe", "adjacent", "wildcard"].contains(&p.distance.as_str())
+            || !super::seeds::WANTS.contains(&p.want.as_str())
             || ![
                 "US", "FR", "GB", "DE", "IT", "ES", "JP", "KR", "CA", "AU", "BR", "MX", "IN",
             ]

@@ -86,6 +86,14 @@ await evaluate(`document.querySelector('[aria-label="Collapse activity"]').click
  await command('Emulation.clearDeviceMetricsOverride');await evaluate(`document.documentElement.style.setProperty('--font-scale','1');document.querySelector('.scope-picker').open=true`);await delay(250);await screenshot('discover-scope-picker');
  await evaluate(`document.querySelector('.scope-picker').open=false;document.querySelector('.discovery-options').open=true`);await screenshot('discover-options');
  await evaluate(`document.querySelector('.discovery-options').open=false`);
+ // Tracks-only finds from a playlist: the list view, light and dark, then back to the album grid.
+ const tracksFlow=(scope,want,find)=>`(async()=>{const wait=async f=>{for(let i=0;i<150;i++){if(f())return;await new Promise(r=>setTimeout(r,80));}throw new Error('Tracks screenshot setup')};const picker=document.querySelector('.scope-picker');picker.open=true;await wait(()=>Array.from(picker.querySelectorAll('button')).some(b=>(b.dataset.scope??'').startsWith('${scope}')));Array.from(picker.querySelectorAll('button')).find(b=>(b.dataset.scope??'').startsWith('${scope}')).click();Array.from(document.querySelectorAll('.want button')).find(b=>b.textContent.trim()==='${want}').click();${find?`await wait(()=>!document.querySelector('.find-records').disabled);document.querySelector('.find-records').click();await wait(()=>document.querySelectorAll('.track-find').length>0&&!!document.querySelector('.track-find .play:not(:disabled)'));`:''}document.querySelector('.discovery').scrollTop=0;})()`;
+ await evaluate(tracksFlow('playlist:','Tracks',true));await delay(500);await screenshot('discover-tracks-light');
+ const hover=await evaluate(`(()=>{const b=document.querySelector('.track-find').getBoundingClientRect();return{x:b.left+b.width/2,y:b.top+b.height/2};})()`);await command('Input.dispatchMouseEvent',{type:'mouseMoved',x:hover.x,y:hover.y});await delay(300);await screenshot('discover-tracks-hover');
+ await evaluate(`document.documentElement.dataset.theme='dark'`);await delay(300);await screenshot('discover-tracks-dark');
+ await evaluate(`document.querySelector('.album-review').open=true`);await delay(200);await screenshot('discover-tracks-review');
+ await evaluate(`document.querySelector('.album-review').open=false;document.documentElement.dataset.theme='light'`);await command('Input.dispatchMouseEvent',{type:'mouseMoved',x:1,y:1});
+ await evaluate(tracksFlow('genre:Ambient','Any',false));await delay(400);
  for(const [name,m] of Object.entries({dark:observations.dark,scale160:observations.scale160,narrow:observations.narrow})){if(m.overflow)throw new Error('Layout '+name+': '+JSON.stringify(m));}
 
  await command('Emulation.clearDeviceMetricsOverride');await evaluate(`document.documentElement.style.setProperty('--font-scale','1');document.querySelector('[aria-label="Open activity"]').click()`);await delay(150);
