@@ -77,7 +77,7 @@ impl Service {
     }
     pub(super) fn redact(&self, _provider: Provider, text: &str) -> String {
         let mut safe = text.chars().take(131072).collect::<String>();
-        for provider in [Provider::Openai, Provider::Gemini, Provider::Ollama] {
+        for provider in Provider::ALL {
             if let Ok(Some(key)) = self.credential(provider) {
                 if !key.is_empty() {
                     safe = safe.replace(&key, "[redacted]");

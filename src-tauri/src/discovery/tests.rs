@@ -478,6 +478,60 @@ fn m4_usage_counts_subsets_without_invented_totals() {
     assert!(providers::local_url("http://example.com:11434").is_err());
     assert!(providers::local_url("http://127.0.0.1:11434").is_ok());
 }
+#[test]
+fn added_providers_speak_their_own_wire_formats() {
+    let schema = json!({"type":"object","properties":{"year":{"type":["integer","null"]}}});
+    let a = providers::body(Provider::Anthropic, "claude-opus-5-5", "hi", &schema);
+    assert_eq!(a["max_tokens"], 16000);
+    assert_eq!(
+        a["output_config"]["format"]["schema"]["properties"]["year"],
+        json!({"anyOf":[{"type":"integer"},{"type":"null"}]})
+    );
+    let strict = providers::body(Provider::Mistral, "m", "hi", &schema);
+    assert_eq!(strict["response_format"]["type"], "json_schema");
+    assert_eq!(strict["messages"].as_array().unwrap().len(), 1);
+    let loose = providers::body(Provider::Deepseek, "m", "hi", &schema);
+    assert_eq!(loose["response_format"]["type"], "json_object");
+    assert!(loose["messages"][0]["content"]
+        .as_str()
+        .unwrap()
+        .contains("JSON schema"));
+    assert_eq!(
+        providers::body(Provider::Openrouter, "x/y", "hi", &schema)["provider"]
+            ["require_parameters"],
+        true
+    );
+    let claude = json!({"content":[{"type":"thinking","thinking":""},{"type":"text","text":"{\"a\":1}"}],"stop_reason":"end_turn","usage":{"input_tokens":10,"output_tokens":4,"cache_read_input_tokens":6}});
+    assert_eq!(
+        providers::content(Provider::Anthropic, &claude).unwrap(),
+        "{\"a\":1}"
+    );
+    let u = providers::usage(Provider::Anthropic, &claude);
+    assert_eq!((u.cached, u.total), (Some(6), Some(20)));
+    assert!(providers::content(
+        Provider::Anthropic,
+        &json!({"content":[{"type":"text","text":"no"}],"stop_reason":"refusal"})
+    )
+    .is_err());
+    let chat = json!({"choices":[{"message":{"content":"```json\n{\"a\":1}\n```"},"finish_reason":"stop"}],"usage":{"prompt_tokens":10,"completion_tokens":4,"total_tokens":14,"prompt_cache_hit_tokens":3}});
+    assert_eq!(
+        providers::content(Provider::Groq, &chat).unwrap(),
+        "{\"a\":1}"
+    );
+    assert_eq!(providers::usage(Provider::Deepseek, &chat).cached, Some(3));
+    assert!(providers::content(
+        Provider::Xai,
+        &json!({"choices":[{"message":{"content":"{\"a\":"},"finish_reason":"length"}]})
+    )
+    .is_err());
+    for p in Provider::ALL {
+        assert_eq!(Provider::from_index(Some(p.index())), p);
+    }
+    assert_eq!(Provider::from_index(Some(99)), Provider::Gemini);
+    assert!(serde_json::from_value::<Provider>(json!("lmstudio"))
+        .unwrap()
+        .local());
+}
 
 #[test]
 #[ignore = "Explicit public-catalog network and native mpv check; no account or paid provider"]

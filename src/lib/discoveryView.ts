@@ -97,7 +97,7 @@ export function errorHelp(error: string) {
     : /429|rate|quota/i.test(error)
       ? 'The provider is limiting requests. Wait before retrying.'
       : /timeout|timed out|transport|TLS|connect/i.test(error)
-        ? 'Check your connection. For Ollama, make sure the local server is running.'
+        ? 'Check your connection. For Ollama or LM Studio, make sure the local server is running.'
         : /changed|expired|review again/i.test(error)
           ? 'Refresh the album list before finding records again.'
           : /no liked tracks/i.test(error)

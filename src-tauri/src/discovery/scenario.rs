@@ -131,6 +131,12 @@ fn respond(
                 .as_str()
                 .or_else(|| body["prompt"].as_str())
                 .or_else(|| body["contents"][0]["parts"][0]["text"].as_str())
+                .or_else(|| {
+                    body["messages"]
+                        .as_array()
+                        .and_then(|m| m.last())
+                        .and_then(|m| m["content"].as_str())
+                })
                 .unwrap_or("");
             let context: Value = prompt
                 .split_once('\n')
@@ -164,6 +170,16 @@ fn respond(
                 json!({"output":[{"content":[{"type":"output_text","text":text}]}],"usage":{"input_tokens":100,"output_tokens":30,"total_tokens":130,"input_tokens_details":{"cached_tokens":20},"output_tokens_details":{"reasoning_tokens":5}}})
             } else if path.starts_with("/gemini/") {
                 json!({"candidates":[{"content":{"parts":[{"text":text}]}}],"usageMetadata":{"promptTokenCount":100,"candidatesTokenCount":30,"totalTokenCount":135,"thoughtsTokenCount":5}})
+            } else if path.starts_with("/anthropic/") {
+                json!({"content":[{"type":"thinking","thinking":""},{"type":"text","text":text}],"stop_reason":"end_turn","usage":{"input_tokens":100,"output_tokens":30,"cache_read_input_tokens":20}})
+            } else if !path.starts_with("/ollama/") {
+                // OpenAI-compatible chat completions; one provider fences its JSON.
+                let content = if path.starts_with("/deepseek/") {
+                    format!("```json\n{text}\n```")
+                } else {
+                    text
+                };
+                json!({"choices":[{"message":{"role":"assistant","content":content},"finish_reason":"stop"}],"usage":{"prompt_tokens":100,"completion_tokens":30,"total_tokens":130}})
             } else {
                 json!({"response":text,"prompt_eval_count":100,"eval_count":30})
             };
@@ -296,14 +312,14 @@ pub async fn run(lib: Arc<library::Library>, binary: PathBuf) -> Result<Value> {
     library_writer
         .execute_batch("BEGIN IMMEDIATE")
         .map_err(err)?;
-    for provider in [Provider::Gemini, Provider::Openai, Provider::Ollama] {
+    for provider in Provider::ALL {
         service.save_config(
             Config {
                 provider,
                 model: "stub-model".into(),
-                ollama_url: "http://127.0.0.1:11434".into(),
+                ollama_url: provider.default_url().into(),
             },
-            if provider == Provider::Ollama {
+            if provider.local() {
                 None
             } else {
                 Some(format!("dummy-{}-isolated-secret", provider.key()))
@@ -584,7 +600,7 @@ pub async fn run(lib: Arc<library::Library>, binary: PathBuf) -> Result<Value> {
         !encrypted.windows(6).any(|s| s == b"dummy-"),
         "DPAPI credential blob not plaintext",
     )?;
-    for provider in [Provider::Gemini, Provider::Ollama] {
+    for provider in Provider::ALL.into_iter().filter(|p| *p != Provider::Openai) {
         let r = service.prepare(provider, scope())?;
         for iteration in 0..8 {
             let j = wait(&service, service.generate(r.id, true, None)?).await?;
@@ -649,6 +665,6 @@ pub async fn run(lib: Arc<library::Library>, binary: PathBuf) -> Result<Value> {
     service.shutdown();
     restored.shutdown();
     Ok(
-        json!({"passed":true,"physicalOwnedAlbums":70,"boundedPage":50,"providerChecks":["openai","gemini","ollama"],"privacyCompleteContext":true,"encryptedSeparatedCredentials":true,"retryAttempts":generated.attempts,"filterCounts":generated.counts,"usage":generated.usage,"cacheNoRequest":true,"progressiveCatalogShelfPreserved":true,"noClipRetained":true,"previewOutput":during.player.output,"previewReturnPreserved":true,"bulkUndo":true,"editionMappingAndFallback":true,"copyRunUrlParity":true,"newOutputExplicitImport":true,"newlyOwnedWishlistReconciled":true,"rejectedUnrelatedRetained":true,"pausedRestartQueue":snap.selection_count,"credentialAndAppearanceRestart":restored.appearance()?.scale==120,"malformedAndAuthErrors":true,"cancelElapsedMs":cancelled.elapsed_ms,"networkRequests":stub.requests.lock().map_err(|e| e.to_string())?.len(),"profile":lib.profile.display().to_string()}),
+        json!({"passed":true,"physicalOwnedAlbums":70,"boundedPage":50,"providerChecks":Provider::ALL.map(Provider::key),"privacyCompleteContext":true,"encryptedSeparatedCredentials":true,"retryAttempts":generated.attempts,"filterCounts":generated.counts,"usage":generated.usage,"cacheNoRequest":true,"progressiveCatalogShelfPreserved":true,"noClipRetained":true,"previewOutput":during.player.output,"previewReturnPreserved":true,"bulkUndo":true,"editionMappingAndFallback":true,"copyRunUrlParity":true,"newOutputExplicitImport":true,"newlyOwnedWishlistReconciled":true,"rejectedUnrelatedRetained":true,"pausedRestartQueue":snap.selection_count,"credentialAndAppearanceRestart":restored.appearance()?.scale==120,"malformedAndAuthErrors":true,"cancelElapsedMs":cancelled.elapsed_ms,"networkRequests":stub.requests.lock().map_err(|e| e.to_string())?.len(),"profile":lib.profile.display().to_string()}),
     )
 }

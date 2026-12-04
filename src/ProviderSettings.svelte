@@ -1,5 +1,12 @@
 <script lang="ts">
-  import { discoveryAction as act, type DiscoveryJob, type Provider, type ProviderConfig } from './lib/discovery';
+  import {
+    discoveryAction as act,
+    isLocal,
+    PROVIDERS,
+    type DiscoveryJob,
+    type Provider,
+    type ProviderConfig,
+  } from './lib/discovery';
   import './settings-form.css';
 
   let {
@@ -56,6 +63,7 @@
     if (j.state === 'cancelled') return 'Check cancelled';
     return 'Checking…';
   });
+  const local = $derived(isLocal(provider));
   const saved = $derived(configs.find((c) => c.config.provider === provider)?.credentialPresent);
 
   async function save() {
@@ -98,9 +106,7 @@
   <div class="controls">
     <label>
       Provider<select bind:value={provider} onchange={onprovider}>
-        <option value="gemini">Gemini</option><option value="openai">OpenAI</option><option value="ollama">
-          Ollama · local
-        </option>
+        {#each PROVIDERS as p (p.id)}<option value={p.id}>{p.label}{'local' in p ? ' · local' : ''}</option>{/each}
       </select>
     </label><label>
       Model ID<input
@@ -109,7 +115,7 @@
         oninput={() => (dirty = true)}
         placeholder="Your available model ID"
       />
-    </label>{#if provider === 'ollama'}<label>
+    </label>{#if local}<label>
         Loopback origin<input bind:value={ollamaUrl} oninput={() => (dirty = true)} />
       </label>{:else}<label>
         API key · {saved ? 'saved securely' : 'not configured'}<input
@@ -125,7 +131,7 @@
   <div class="controls">
     <button onclick={save}>Save provider</button><button disabled={dirty || checking} onclick={check}>
       {checking ? 'Checking…' : 'Check connection'}
-    </button>{#if provider !== 'ollama'}<button onclick={removeKey}>
+    </button>{#if !local}<button onclick={removeKey}>
         Remove key
       </button>{/if}{#if checkJob && checkJob.provider === provider}<span
         class="check-result"

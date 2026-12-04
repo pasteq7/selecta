@@ -1,7 +1,7 @@
 <script lang="ts">
   import Icon from './Icon.svelte';
   import { dismissible } from './lib/dismissible';
-  import type { Provider } from './lib/discovery';
+  import { PROVIDERS, type Provider } from './lib/discovery';
   import { REGIONS } from './lib/discoveryView';
   import { message } from './lib/types';
   import './discovery-shared.css';
@@ -113,9 +113,7 @@
         value={provider}
         onchange={(e) => onprovider(e.currentTarget.value as Provider)}
       >
-        <option value="gemini">Gemini</option><option value="openai">OpenAI</option><option value="ollama">
-          Ollama · local
-        </option>
+        {#each PROVIDERS as p (p.id)}<option value={p.id}>{p.label}{'local' in p ? ' · local' : ''}</option>{/each}
       </select>
     </div>
     <label class="switch-row">

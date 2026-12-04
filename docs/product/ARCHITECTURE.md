@@ -53,7 +53,7 @@ The profile (`library.sqlite3`, `preferences.sqlite3`, caches) lives in `%LOCALA
 
 ## Discover and privacy (`discovery/`)
 
-- Network use is explicit and limited to fixed, allowlisted endpoints (catalog and lyrics lookups, updates, ListenBrainz, the user's chosen AI provider, loopback-only Ollama). Redirects and proxies are not followed.
+- Network use is explicit and limited to fixed, allowlisted endpoints (catalog and lyrics lookups, updates, ListenBrainz, the user's chosen AI provider, loopback-only Ollama and LM Studio). Redirects and proxies are not followed.
 - AI providers receive reviewed, metadata-only context, never audio, file names or paths.
 - API keys are encrypted with Windows DPAPI for the current user, bound to the app, profile and provider, kept in `preferences.sqlite3` and never returned to the UI.
 - Previews and catalog results are validated and cached with bounds and expiry. Remote content is never executed.

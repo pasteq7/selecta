@@ -52,13 +52,80 @@ pub enum Provider {
     Gemini,
     Openai,
     Ollama,
+    Anthropic,
+    Openrouter,
+    Mistral,
+    Groq,
+    Deepseek,
+    Xai,
+    Lmstudio,
+}
+/// The wire format a provider speaks.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Dialect {
+    /// OpenAI Responses API.
+    Responses,
+    Gemini,
+    Ollama,
+    /// Anthropic Messages API.
+    Anthropic,
+    /// OpenAI-compatible Chat Completions.
+    Chat,
 }
 impl Provider {
+    /// Every provider, in settings order. The position is the stored active-provider index.
+    pub const ALL: [Provider; 10] = [
+        Self::Gemini,
+        Self::Openai,
+        Self::Ollama,
+        Self::Anthropic,
+        Self::Openrouter,
+        Self::Mistral,
+        Self::Groq,
+        Self::Deepseek,
+        Self::Xai,
+        Self::Lmstudio,
+    ];
     pub fn key(self) -> &'static str {
         match self {
             Self::Gemini => "gemini",
             Self::Openai => "openai",
             Self::Ollama => "ollama",
+            Self::Anthropic => "anthropic",
+            Self::Openrouter => "openrouter",
+            Self::Mistral => "mistral",
+            Self::Groq => "groq",
+            Self::Deepseek => "deepseek",
+            Self::Xai => "xai",
+            Self::Lmstudio => "lmstudio",
+        }
+    }
+    pub fn index(self) -> i64 {
+        Self::ALL.iter().position(|p| *p == self).unwrap_or(0) as i64
+    }
+    pub fn from_index(i: Option<i64>) -> Self {
+        i.and_then(|i| usize::try_from(i).ok())
+            .and_then(|i| Self::ALL.get(i).copied())
+            .unwrap_or(Self::Gemini)
+    }
+    /// Runs on this computer at a loopback origin, without an API key.
+    pub fn local(self) -> bool {
+        matches!(self, Self::Ollama | Self::Lmstudio)
+    }
+    pub fn dialect(self) -> Dialect {
+        match self {
+            Self::Openai => Dialect::Responses,
+            Self::Gemini => Dialect::Gemini,
+            Self::Ollama => Dialect::Ollama,
+            Self::Anthropic => Dialect::Anthropic,
+            _ => Dialect::Chat,
+        }
+    }
+    /// The loopback origin a local provider listens on by default.
+    pub fn default_url(self) -> &'static str {
+        match self {
+            Self::Lmstudio => "http://127.0.0.1:1234",
+            _ => "http://127.0.0.1:11434",
         }
     }
 }
@@ -336,7 +403,7 @@ impl Service {
         self.sequence.fetch_add(1, Ordering::Relaxed)
     }
     pub fn configurations(&self) -> Result<Vec<ProviderStatus>> {
-        [Provider::Gemini, Provider::Openai, Provider::Ollama]
+        Provider::ALL
             .into_iter()
             .map(|p| {
                 Ok(ProviderStatus {
@@ -368,7 +435,7 @@ impl Service {
                 Ok(Config {
                     provider: p,
                     model: String::new(),
-                    ollama_url: "http://127.0.0.1:11434".into(),
+                    ollama_url: p.default_url().into(),
                 })
             })
     }
@@ -376,7 +443,7 @@ impl Service {
         if c.model.len() > 128
             || c.model
                 .chars()
-                .any(|ch| !ch.is_ascii_alphanumeric() && !"-_.:/".contains(ch))
+                .any(|ch| !ch.is_ascii_alphanumeric() && !"-_.:/@".contains(ch))
         {
             return Err("Invalid model identifier".into());
         }
@@ -412,11 +479,7 @@ impl Service {
         tx.execute("INSERT INTO provider_configs VALUES(?1,?2) ON CONFLICT(provider) DO UPDATE SET json=excluded.json",params![c.provider.key(),serde_json::to_string(&c).map_err(err)?]).map_err(err)?;
         tx.execute(
             "INSERT OR REPLACE INTO settings_meta VALUES('active_provider',?)",
-            [match c.provider {
-                Provider::Gemini => 0,
-                Provider::Openai => 1,
-                Provider::Ollama => 2,
-            }],
+            [c.provider.index()],
         )
         .map_err(err)?;
         tx.commit().map_err(err)?;
@@ -433,21 +496,13 @@ impl Service {
             )
             .optional()
             .map_err(err)?;
-        Ok(match value {
-            Some(1) => Provider::Openai,
-            Some(2) => Provider::Ollama,
-            _ => Provider::Gemini,
-        })
+        Ok(Provider::from_index(value))
     }
     pub fn select_provider(&self, p: Provider) -> Result<()> {
         self.preferences()?
             .execute(
                 "INSERT OR REPLACE INTO settings_meta VALUES('active_provider',?)",
-                [match p {
-                    Provider::Gemini => 0,
-                    Provider::Openai => 1,
-                    Provider::Ollama => 2,
-                }],
+                [p.index()],
             )
             .map_err(err)?;
         self.cancel_generation();

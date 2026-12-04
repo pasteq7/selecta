@@ -47,7 +47,7 @@ For a small generated Windows scenario, build the helper above and choose **Prep
 
 ## Discovery and Wishlist
 
-In **Settings**, save a provider/model and its separate API key, or choose a local Ollama origin. Model IDs start empty; **Check connection** lists available models without generating recommendations. Keys are protected by Windows DPAPI and never returned to the UI. Basic light/dark appearance and readable scaling are saved here.
+In **Settings**, save a provider/model and its separate API key (Gemini, OpenAI, Anthropic, OpenRouter, Mistral, Groq, DeepSeek or xAI), or choose a local Ollama or LM Studio origin. Model IDs start empty; **Check connection** lists available models without generating recommendations. Keys are protected by Windows DPAPI and never returned to the UI. Basic light/dark appearance and readable scaling are saved here.
 
 In **Discover**, choose root/folder/genre, distance and direction, then **Review what is sent**. The review includes the complete deduplicated album corpus; no audio, filenames, absolute paths or keys. **Generate from this context** is explicit. **AI activity** exposes attempts, errors, reported token usage and paged prompt/raw inspection. **Verify catalog / previews** is a separate Apple lookup. Unknown and clip-less records remain in All records. Previews use the one native player; **Return to your music** restores the local session.
 

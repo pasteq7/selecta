@@ -9,6 +9,7 @@ Test commands, verification notes and the reasoning behind a change belong in th
 
 - Discover's YouTube fallback can install yt-dlp for you: switch it on, confirm, and the app installs it with winget, with no admin prompt. If it can't, the option shows why and the manual command.
 - Settings > External programs has a yt-dlp section: see the installed version, update it, or install or uninstall it with winget (each asks first).
+- More AI providers for Discover: Anthropic, OpenRouter, Mistral, Groq, DeepSeek and xAI with your own key, and LM Studio running locally.
 
 ## [0.1.8] - 2026-12-04
 

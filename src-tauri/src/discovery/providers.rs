@@ -13,7 +13,8 @@ pub fn local_url(raw: &str) -> Result<tauri::Url> {
         || u.path() != "/"
     {
         return Err(
-            "Ollama must use a loopback HTTP/HTTPS origin without credentials or paths".into(),
+            "Local providers must use a loopback HTTP/HTTPS origin without credentials or paths"
+                .into(),
         );
     }
     Ok(u)
@@ -27,31 +28,82 @@ fn memory_schema() -> Value {
     json!({"type":"object","additionalProperties":false,"required":["records"],"properties":{"records":{"type":"array","items":{"type":"object","additionalProperties":false,"required":["artist","title","album","kind","year","genre","reason","altArtist"],"properties":{"altArtist":nullable("string"),"artist":{"type":"string"},"title":{"type":"string"},"album":{"type":"string"},"kind":{"type":"string","enum":["track"]},"year":nullable("integer"),"genre":{"type":"string"},"reason":{"type":"string"}}}}}})
 }
 pub fn usage(p: Provider, v: &Value) -> Usage {
-    match p {
-        Provider::Openai => Usage {
+    match p.dialect() {
+        Dialect::Responses => Usage {
             input: v["usage"]["input_tokens"].as_u64(),
             output: v["usage"]["output_tokens"].as_u64(),
             total: v["usage"]["total_tokens"].as_u64(),
             cached: v["usage"]["input_tokens_details"]["cached_tokens"].as_u64(),
             reasoning: v["usage"]["output_tokens_details"]["reasoning_tokens"].as_u64(),
         },
-        Provider::Gemini => Usage {
+        Dialect::Gemini => Usage {
             input: v["usageMetadata"]["promptTokenCount"].as_u64(),
             output: v["usageMetadata"]["candidatesTokenCount"].as_u64(),
             total: v["usageMetadata"]["totalTokenCount"].as_u64(),
             cached: v["usageMetadata"]["cachedContentTokenCount"].as_u64(),
             reasoning: v["usageMetadata"]["thoughtsTokenCount"].as_u64(),
         },
-        Provider::Ollama => Usage {
+        Dialect::Ollama => Usage {
             input: v["prompt_eval_count"].as_u64(),
             output: v["eval_count"].as_u64(),
             ..Default::default()
         },
+        Dialect::Anthropic => {
+            let u = &v["usage"];
+            let input = u["input_tokens"].as_u64();
+            let output = u["output_tokens"].as_u64();
+            Usage {
+                input,
+                output,
+                total: input.zip(output).map(|(i, o)| {
+                    i + o
+                        + u["cache_read_input_tokens"].as_u64().unwrap_or(0)
+                        + u["cache_creation_input_tokens"].as_u64().unwrap_or(0)
+                }),
+                cached: u["cache_read_input_tokens"].as_u64(),
+                reasoning: None,
+            }
+        }
+        Dialect::Chat => {
+            let u = &v["usage"];
+            Usage {
+                input: u["prompt_tokens"].as_u64(),
+                output: u["completion_tokens"].as_u64(),
+                total: u["total_tokens"].as_u64(),
+                cached: u["prompt_tokens_details"]["cached_tokens"]
+                    .as_u64()
+                    .or_else(|| u["prompt_cache_hit_tokens"].as_u64()),
+                reasoning: u["completion_tokens_details"]["reasoning_tokens"].as_u64(),
+            }
+        }
     }
 }
+/// Drops a Markdown code fence some models wrap around JSON despite JSON mode.
+fn unfence(text: &str) -> String {
+    let t = text.trim();
+    t.strip_prefix("```")
+        .and_then(|rest| rest.strip_suffix("```"))
+        .map(|inner| inner.trim_start_matches("json").trim().to_owned())
+        .unwrap_or_else(|| t.to_owned())
+}
 pub fn content(p: Provider, v: &Value) -> Result<String> {
-    let result = match p {
-        Provider::Openai => v["output"].as_array().map(|a| {
+    match p.dialect() {
+        Dialect::Anthropic if v["stop_reason"] == "refusal" => {
+            return Err("Provider declined this request".into())
+        }
+        Dialect::Anthropic if v["stop_reason"] == "max_tokens" => {
+            return Err("Provider response was cut off at its output limit".into())
+        }
+        Dialect::Chat if v["choices"][0]["message"]["refusal"].is_string() => {
+            return Err("Provider declined this request".into())
+        }
+        Dialect::Chat if v["choices"][0]["finish_reason"] == "length" => {
+            return Err("Provider response was cut off at its output limit".into())
+        }
+        _ => (),
+    }
+    let result = match p.dialect() {
+        Dialect::Responses => v["output"].as_array().map(|a| {
             a.iter()
                 .filter_map(|m| m["content"].as_array())
                 .flatten()
@@ -60,18 +112,97 @@ pub fn content(p: Provider, v: &Value) -> Result<String> {
                 .collect::<Vec<_>>()
                 .join("")
         }),
-        Provider::Gemini => v["candidates"][0]["content"]["parts"].as_array().map(|a| {
+        Dialect::Gemini => v["candidates"][0]["content"]["parts"].as_array().map(|a| {
             a.iter()
                 .filter(|p| p["thought"] != true)
                 .filter_map(|p| p["text"].as_str())
                 .collect::<Vec<_>>()
                 .join("")
         }),
-        Provider::Ollama => v["response"].as_str().map(str::to_owned),
+        Dialect::Ollama => v["response"].as_str().map(str::to_owned),
+        Dialect::Anthropic => v["content"].as_array().map(|a| {
+            a.iter()
+                .filter(|c| c["type"] == "text")
+                .filter_map(|c| c["text"].as_str())
+                .collect::<Vec<_>>()
+                .join("")
+        }),
+        Dialect::Chat => {
+            let content = &v["choices"][0]["message"]["content"];
+            content.as_str().map(unfence).or_else(|| {
+                content.as_array().map(|a| {
+                    unfence(
+                        &a.iter()
+                            .filter(|c| c["type"] == "text")
+                            .filter_map(|c| c["text"].as_str())
+                            .collect::<Vec<_>>()
+                            .join(""),
+                    )
+                })
+            })
+        }
     };
     result.filter(|s| !s.trim().is_empty()).ok_or(
         "Provider returned no usable output (possibly refusal or incomplete response)".into(),
     )
+}
+/// Rewrites `"type": [kind, "null"]` as `anyOf`, the form Anthropic structured outputs document.
+fn any_of(schema: &Value) -> Value {
+    match schema {
+        Value::Object(map) => {
+            let mut out = serde_json::Map::new();
+            for (k, v) in map {
+                if k == "type" && v.is_array() {
+                    let kinds = v.as_array().into_iter().flatten();
+                    out.insert(
+                        "anyOf".into(),
+                        Value::Array(kinds.map(|t| json!({"type": t})).collect()),
+                    );
+                } else {
+                    out.insert(k.clone(), any_of(v));
+                }
+            }
+            Value::Object(out)
+        }
+        Value::Array(a) => Value::Array(a.iter().map(any_of).collect()),
+        other => other.clone(),
+    }
+}
+/// Chat-completions providers that enforce a JSON schema; the rest get JSON mode plus the schema in the prompt.
+fn strict_schema(p: Provider) -> bool {
+    !matches!(p, Provider::Groq | Provider::Deepseek)
+}
+/// The generation request body in the provider's own wire format.
+pub fn body(p: Provider, model: &str, prompt: &str, schema: &Value) -> Value {
+    match p.dialect() {
+        Dialect::Responses => {
+            json!({"model":model,"input":prompt,"store":false,"max_output_tokens":8192,"text":{"format":{"type":"json_schema","name":"selecta_music","strict":true,"schema":schema}}})
+        }
+        Dialect::Gemini => {
+            json!({"contents":[{"role":"user","parts":[{"text":prompt}]}],"generationConfig":{"responseMimeType":"application/json","responseJsonSchema":schema}})
+        }
+        Dialect::Ollama => {
+            json!({"model":model,"prompt":prompt,"format":schema,"stream":false})
+        }
+        Dialect::Anthropic => {
+            json!({"model":model,"max_tokens":16000,"messages":[{"role":"user","content":prompt}],"output_config":{"format":{"type":"json_schema","schema":any_of(schema)}}})
+        }
+        Dialect::Chat => {
+            let mut body = if strict_schema(p) {
+                json!({"model":model,"messages":[{"role":"user","content":prompt}],"response_format":{"type":"json_schema","json_schema":{"name":"selecta_music","strict":true,"schema":schema}}})
+            } else {
+                let system = format!(
+                    "Reply with a single JSON object, no prose, matching this JSON schema: {schema}"
+                );
+                json!({"model":model,"messages":[{"role":"system","content":system},{"role":"user","content":prompt}],"response_format":{"type":"json_object"}})
+            };
+            if p == Provider::Openrouter {
+                // Route only to upstreams that honour response_format.
+                body["provider"] = json!({"require_parameters": true});
+            }
+            body
+        }
+    }
 }
 impl Service {
     pub(super) async fn interrupted(&self, cancel: &AtomicBool) {
@@ -116,6 +247,40 @@ impl Service {
                 "https://api.openai.com/v1/{}",
                 if generate { "responses" } else { "models" }
             ),
+            Provider::Anthropic => if generate {
+                "https://api.anthropic.com/v1/messages"
+            } else {
+                "https://api.anthropic.com/v1/models?limit=100"
+            }
+            .into(),
+            Provider::Openrouter
+            | Provider::Mistral
+            | Provider::Groq
+            | Provider::Deepseek
+            | Provider::Xai
+            | Provider::Lmstudio => {
+                let base = match p {
+                    Provider::Openrouter => "https://openrouter.ai/api/v1".to_owned(),
+                    Provider::Mistral => "https://api.mistral.ai/v1".to_owned(),
+                    Provider::Groq => "https://api.groq.com/openai/v1".to_owned(),
+                    Provider::Deepseek => "https://api.deepseek.com".to_owned(),
+                    Provider::Xai => "https://api.x.ai/v1".to_owned(),
+                    _ => format!(
+                        "{}/v1",
+                        local_url(&config.ollama_url)?
+                            .as_str()
+                            .trim_end_matches('/')
+                    ),
+                };
+                format!(
+                    "{base}/{}",
+                    if generate {
+                        "chat/completions"
+                    } else {
+                        "models"
+                    }
+                )
+            }
             Provider::Gemini => {
                 if generate {
                     let model = config.model.trim_start_matches("models/");
@@ -141,16 +306,18 @@ impl Service {
         p: Provider,
         request: reqwest::RequestBuilder,
     ) -> Result<reqwest::RequestBuilder> {
-        if p == Provider::Ollama {
+        if p.local() {
             return Ok(request);
         }
         let key = self
             .credential(p)?
             .ok_or("Configure this provider's API key in Settings")?;
-        Ok(if p == Provider::Openai {
-            request.bearer_auth(key)
-        } else {
-            request.header("x-goog-api-key", key)
+        Ok(match p.dialect() {
+            Dialect::Gemini => request.header("x-goog-api-key", key),
+            Dialect::Anthropic => request
+                .header("x-api-key", key)
+                .header("anthropic-version", "2026-10-21"),
+            _ => request.bearer_auth(key),
         })
     }
     pub fn check(self: &Arc<Self>, p: Provider) -> Result<u64> {
@@ -159,7 +326,7 @@ impl Service {
         let s = self.clone();
         tauri::async_runtime::spawn(async move {
             let began = Instant::now();
-            let result=async{let url=s.endpoint(p,&config,false)?;let req=s.authenticate(p,s.client.get(url))?;let (code,bytes)=s.request(req,&cancel,2*1024*1024).await?;if !(200..300).contains(&code){return Err(format!("Connection check failed: HTTP {code}. Check provider credentials, model access and service availability."));}let value:Value=serde_json::from_slice(&bytes).map_err(|_|"Invalid provider model-list response")?;let list=match p{Provider::Openai=>value["data"].as_array().map(|a|a.iter().filter_map(|m|m["id"].as_str()).map(str::to_owned).collect::<Vec<_>>()),Provider::Gemini|Provider::Ollama=>value["models"].as_array().map(|a|a.iter().filter_map(|m|m["name"].as_str()).map(str::to_owned).collect::<Vec<_>>())}.ok_or("Provider did not return a model list")?;Ok::<_,String>(list)}.await;
+            let result=async{let url=s.endpoint(p,&config,false)?;let req=s.authenticate(p,s.client.get(url))?;let (code,bytes)=s.request(req,&cancel,2*1024*1024).await?;if !(200..300).contains(&code){return Err(format!("Connection check failed: HTTP {code}. Check provider credentials, model access and service availability."));}let value:Value=serde_json::from_slice(&bytes).map_err(|_|"Invalid provider model-list response")?;let list=match p.dialect(){Dialect::Responses|Dialect::Anthropic|Dialect::Chat=>value["data"].as_array().map(|a|a.iter().filter_map(|m|m["id"].as_str()).map(str::to_owned).collect::<Vec<_>>()),Dialect::Gemini|Dialect::Ollama=>value["models"].as_array().map(|a|a.iter().filter_map(|m|m["name"].as_str()).map(str::to_owned).collect::<Vec<_>>())}.ok_or("Provider did not return a model list")?;Ok::<_,String>(list)}.await;
             s.update(id, |j| {
                 j.elapsed_ms = began.elapsed().as_secs_f64() * 1000.;
                 j.attempts = 1;
@@ -193,7 +360,7 @@ impl Service {
     ) -> Result<u64> {
         let context = self.current_context(context_id)?;
         let config = self.config(context.provider)?;
-        if context.provider != Provider::Ollama && self.credential(context.provider)?.is_none() {
+        if !context.provider.local() && self.credential(context.provider)?.is_none() {
             return Err("Configure the provider key first".into());
         }
         self.cancel_generation();
@@ -302,17 +469,7 @@ impl Service {
         } else {
             schema()
         };
-        let body = match c.provider {
-            Provider::Openai => {
-                json!({"model":c.model,"input":prompt,"store":false,"max_output_tokens":8192,"text":{"format":{"type":"json_schema","name":"selecta_music","strict":true,"schema":output_schema}}})
-            }
-            Provider::Gemini => {
-                json!({"contents":[{"role":"user","parts":[{"text":prompt}]}],"generationConfig":{"responseMimeType":"application/json","responseJsonSchema":output_schema}})
-            }
-            Provider::Ollama => {
-                json!({"model":c.model,"prompt":prompt,"format":output_schema,"stream":false})
-            }
-        };
+        let body = body(c.provider, &c.model, &prompt, &output_schema);
         let mut response = None;
         for attempt in 1..=3 {
             self.cancelled(cancel)?;

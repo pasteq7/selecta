@@ -5,7 +5,27 @@ export function discoveryAction<T = unknown>(kind: string, data: object = {}): P
   return invoke<T>('discovery_action', { action: { kind, ...data } });
 }
 
-export type Provider = 'gemini' | 'openai' | 'ollama';
+/** Every AI provider, in the order settings lists them. Local ones run at a loopback origin with no key. */
+export const PROVIDERS = [
+  { id: 'gemini', label: 'Gemini' },
+  { id: 'openai', label: 'OpenAI' },
+  { id: 'anthropic', label: 'Anthropic' },
+  { id: 'openrouter', label: 'OpenRouter' },
+  { id: 'mistral', label: 'Mistral' },
+  { id: 'groq', label: 'Groq' },
+  { id: 'deepseek', label: 'DeepSeek' },
+  { id: 'xai', label: 'xAI' },
+  { id: 'ollama', label: 'Ollama', local: 'http://127.0.0.1:11434' },
+  { id: 'lmstudio', label: 'LM Studio', local: 'http://127.0.0.1:1234' },
+] as const satisfies readonly { id: string; label: string; local?: string }[];
+export type Provider = (typeof PROVIDERS)[number]['id'];
+const info = (p: string): { label: string; local?: string } | undefined => PROVIDERS.find((x) => x.id === p);
+/** The provider's display name. */
+export const providerName = (p: string) => info(p)?.label ?? p;
+/** True when the provider runs on this computer and needs no API key. */
+export const isLocal = (p: string) => !!info(p)?.local;
+/** The loopback origin a local provider listens on by default. */
+export const defaultUrl = (p: string) => info(p)?.local ?? 'http://127.0.0.1:11434';
 export type ProviderConfig = {
   config: { provider: Provider; model: string; ollamaUrl: string };
   credentialPresent: boolean;
@@ -66,7 +86,7 @@ export type DiscoveryJob = {
   id: number;
   kind: string;
   state: string;
-  provider: 'gemini' | 'openai' | 'ollama';
+  provider: Provider;
   model: string;
   attempts: number;
   elapsedMs: number;

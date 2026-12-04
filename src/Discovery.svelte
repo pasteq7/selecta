@@ -22,7 +22,14 @@
   import WishlistPager from './WishlistPager.svelte';
   import { fly, fade } from 'svelte/transition';
   import { flip } from 'svelte/animate';
-  import { discoveryAction as act, type Provider, type ProviderConfig } from './lib/discovery';
+  import {
+    defaultUrl,
+    discoveryAction as act,
+    isLocal,
+    providerName,
+    type Provider,
+    type ProviderConfig,
+  } from './lib/discovery';
   import {
     errorHelp as helpFor,
     type ContextPage,
@@ -294,11 +301,11 @@
       if (token === searchEpoch) searchBusy = false;
     }
   }
-  const providerLabel = $derived(provider === 'openai' ? 'OpenAI' : provider === 'gemini' ? 'Gemini' : 'Ollama');
+  const providerLabel = $derived(providerName(provider));
   const providerReady = $derived(
     configReady &&
       configs.some(
-        (c) => c.config.provider === provider && !!c.config.model && (provider === 'ollama' || c.credentialPresent)
+        (c) => c.config.provider === provider && !!c.config.model && (isLocal(provider) || c.credentialPresent)
       )
   );
   const scopeChosen = $derived(
@@ -349,7 +356,7 @@
   function setConfig() {
     const c = configs.find((c) => c.config.provider === provider)?.config;
     model = c?.model ?? '';
-    ollamaUrl = c?.ollamaUrl ?? 'http://127.0.0.1:11434';
+    ollamaUrl = c?.ollamaUrl ?? defaultUrl(provider);
     key = '';
     configDirty = false;
     scopeChanged();

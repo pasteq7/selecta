@@ -1,7 +1,7 @@
 <script lang="ts">
   import { invoke } from '@tauri-apps/api/core';
   import { message } from './lib/types';
-  import type { DiscoveryJob } from './lib/discovery';
+  import { providerName, type DiscoveryJob } from './lib/discovery';
   let { jobs, onclear }: { jobs: DiscoveryJob[]; onclear: () => void } = $props();
   let error = $state(''),
     pending = $state(false),
@@ -18,7 +18,7 @@
     prepare: 'Library summary',
   };
   const label = (j: DiscoveryJob) => names[j.kind] ?? j.kind.charAt(0).toUpperCase() + j.kind.slice(1);
-  const provider = (p: string) => (p === 'openai' ? 'OpenAI' : p === 'ollama' ? 'Ollama' : 'Gemini');
+  const provider = providerName;
   const seconds = (ms: number) => (ms < 1000 ? `${Math.round(ms)} ms` : `${(ms / 1000).toFixed(1)} s`);
   const tokens = (j: DiscoveryJob) => j.usage.total ?? ((j.usage.input ?? 0) + (j.usage.output ?? 0) || null);
   async function action(kind: string, data: object = {}) {
