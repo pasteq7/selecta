@@ -1133,3 +1133,36 @@ fn prune_missing_flags_only_files_that_are_gone() {
     assert_eq!(count(&lib), 3);
     assert_eq!(lib.prune_missing(&stop).unwrap(), 0);
 }
+#[test]
+fn watched_additions_are_indexed_without_a_rescan() {
+    let profile = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .parent()
+        .unwrap()
+        .join(".local/tests")
+        .join(format!(
+            "additions-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+    let lib = Library::new(&profile).unwrap();
+    let root = lib.profile.join("generated/Music");
+    fixtures::create_wav(&root.join("Album A/one.wav"), 0.2).unwrap();
+    let added = lib.add_root(&root).unwrap();
+    lib.scan(None).unwrap();
+    let count = |lib: &Library| query::browse(lib, Request::default()).unwrap().tracks.len();
+    assert_eq!(count(&lib), 1);
+    // A folder copied in, reported by relative path as a watch (or timed check) does.
+    fixtures::create_wav(&root.join("Artist/Album B/two.wav"), 0.2).unwrap();
+    fixtures::create_wav(&root.join("Artist/Album B/three.wav"), 0.2).unwrap();
+    lib.index_changes(added.id, vec![PathBuf::from("Artist")], false)
+        .unwrap();
+    assert_eq!(count(&lib), 3, "new album indexed from its relative path");
+    // Whole-root refresh (a watch overflow) picks up the rest and keeps what is there.
+    fixtures::create_wav(&root.join("Album C/four.wav"), 0.2).unwrap();
+    lib.index_changes(added.id, Vec::new(), true).unwrap();
+    assert_eq!(count(&lib), 4, "whole-root refresh indexes new folders");
+    assert!(!lib.busy.load(Ordering::SeqCst));
+}

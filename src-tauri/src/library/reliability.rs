@@ -192,7 +192,7 @@ impl Library {
     /// way a published import is: relink first, then index only those paths, never prune.
     /// Runs silently: the visible library job is left as it was. Gives the paths back when a
     /// scan or import holds the library.
-    fn index_changes(
+    pub(super) fn index_changes(
         &self,
         root: i64,
         paths: Vec<PathBuf>,
@@ -212,7 +212,13 @@ impl Library {
             let Some(root_path) = self.roots()?.into_iter().find(|r| r.id == root) else {
                 return Ok(());
             };
-            let targets = watch::indexable(Path::new(&root_path.path), paths, whole);
+            // `roots()` gives display paths (no `\\?\`); `scan_root` only accepts paths under
+            // the canonical root, so build the targets from that same form.
+            let Ok(root_path) = safe_fs::validate_root(Path::new(&root_path.path), &self.profile)
+            else {
+                return Ok(());
+            };
+            let targets = watch::indexable(&root_path, paths, whole);
             if targets.is_empty() {
                 return Ok(());
             }

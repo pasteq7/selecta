@@ -8,6 +8,7 @@ Test commands, verification notes and the reasoning behind a change belong in th
 ## [Unreleased]
 
 - An open album shows each track's artist dimmed beside its title on compilations, and on any track whose artist differs from the album's ("feat. X" for guests).
+- Albums copied into a music folder outside Selecta now appear in the library within seconds, without a rescan.
 
 ## [0.1.9] - 2026-12-04
 
