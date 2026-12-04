@@ -64,7 +64,7 @@ Installed copies update from signed GitHub releases (Tauri updater minisign sign
 
 ## Verification
 
-An opt-in harness (`--features harness`, enabled by an environment mode) opens a hidden window against generated profiles and music, uses stubbed loopback networks and dummy credentials, and writes bounded reports. Tests never touch a real profile, real music or real credentials.
+An opt-in harness build (`--features harness`) adds the Diagnostics fixture and playback-check commands. Tests use generated profiles and music, stubbed loopback networks and dummy credentials, and never touch a real profile, real music or real credentials.
 
 ## Further reading
 

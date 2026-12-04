@@ -30,7 +30,6 @@
     "allow-equalizer-action",
     "allow-library-player",
     "allow-library-spectrum",
-    "allow-record-library-trace",
     "allow-collection-action",
     "allow-track-details",
     "allow-track-lyrics",

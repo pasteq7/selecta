@@ -2,8 +2,6 @@
 pub mod api;
 mod command_line;
 #[cfg(feature = "harness")]
-pub use command_line::CommandDraft;
-#[cfg(feature = "harness")]
 mod fixtures;
 mod fs;
 mod imports;

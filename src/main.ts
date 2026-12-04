@@ -11,6 +11,3 @@ trackInputModality();
 requestAnimationFrame(() => void invoke('app_ready').catch(() => {}));
 mount(App, { target: document.getElementById('app')! });
 tooltips(document.body);
-// Scenario harness ships only in `npm run harness:build` (and dev); release builds drop it.
-if (import.meta.env.DEV || import.meta.env.VITE_SELECTA_HARNESS === '1')
-  void import('./verify').then((m) => m.verify());

@@ -11,6 +11,7 @@ Test commands, verification notes and the reasoning behind a change belong in th
 - Settings > External programs has a yt-dlp section: see the installed version, update it, or install or uninstall it with winget (each asks first).
 - More AI providers for Discover: Anthropic, OpenRouter, Mistral, Groq, DeepSeek and xAI with your own key, and LM Studio running locally.
 - An album opened on the Recent page now stays current: likes and track edits show straight away, and it closes cleanly if the album is renamed.
+- The empty library screen just asks for your music folder; the generated test fixtures and the Diagnostics screen are gone.
 
 ## [0.1.8] - 2026-12-04
 

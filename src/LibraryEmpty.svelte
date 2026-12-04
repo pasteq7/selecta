@@ -10,7 +10,6 @@
     busy,
     onretry,
     onaddroot,
-    ondiagnostics,
     onclear,
     onscan,
   }: {
@@ -23,7 +22,6 @@
     busy: boolean;
     onretry: () => void;
     onaddroot: () => void;
-    ondiagnostics: () => void;
     onclear: () => void;
     onscan: () => void;
   } = $props();
@@ -42,12 +40,7 @@
     <span>▤</span>
     <h2>Give your music a place.</h2>
     <p>Choose one or more music folders. Selecta reads their metadata<br />and leaves every audio file unchanged.</p>
-    <button class="primary" disabled={busy || running} onclick={onaddroot}>Choose music folder</button><button
-      class="quiet"
-      onclick={ondiagnostics}
-    >
-      Use generated fixtures in an isolated profile
-    </button>
+    <button class="primary" disabled={busy || running} onclick={onaddroot}>Choose music folder</button>
   </div>
 {:else if emptyPlaylist}<div class="empty">
     <span>♪</span>
@@ -97,8 +90,5 @@
     color: var(--muted);
     line-height: 1.9;
     margin-bottom: 18px;
-  }
-  .empty .quiet {
-    margin-top: 10px;
   }
 </style>

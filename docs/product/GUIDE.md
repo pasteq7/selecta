@@ -1,6 +1,6 @@
 # Using Selecta and verifying it
 
-Build, run and native verification recipes. For a quick start see the [root README](../../README.md); for what each feature does and how to use it see [FEATURES](FEATURES.md). The `m1`–`m5` names in some scripts, profiles and Diagnostics buttons are historical identifiers and are kept as-is.
+Build, run and native verification recipes. For a quick start see the [root README](../../README.md); for what each feature does and how to use it see [FEATURES](FEATURES.md). The `m1`–`m5` names in some scripts and profiles are historical identifiers and are kept as-is.
 
 ## Build and run on Windows
 
@@ -27,11 +27,7 @@ After changing watcher settings, stop the dev terminal with Ctrl+C and run `npm 
 
 ## Verify without personal music
 
-Use a separate named profile, then open **Diagnostics**. **Generate small fixture library** creates two roots containing tagged, Unicode, multi-disc and untagged WAVs. **Run complete library verification** creates 50,000 tagged WAV files / 5,000 albums / 500 artists with PNG artwork, tests edge cases in a separate generated validation database, scans and hashes the files, records query plans/timings and exercises complete native Play/Shuffle selections. It can take several minutes, uses disk space and briefly plays quiet test tones. Generated media is retained.
-
-Fixture jobs refuse profiles containing personal roots; adding personal roots to a generated profile is also refused. Use another explicit profile for your actual music. No test requires a real collection, credentials or network providers.
-
-The native report is `m1-report.json` inside the selected profile. **Measure 24 UI interactions** records bounded browsing/search traces, including debounce and DOM update, to `m1-ui-trace.json`. **Run playback regression check** (harness builds) verifies the original native WAV transport and synthetic query foundation.
+Run the app against a separate named profile (`npm run desktop:run`) and keep another explicit profile for your actual music. The Rust tests generate their own tagged, Unicode, multi-disc and untagged WAVs; no test requires a real collection, credentials or network providers.
 
 All profiles, generated music, dependencies, caches, binaries and build outputs are Git-ignored. mpv provenance/checksums/licenses are in `third-party/mpv/`. One low build-only deepmerge advisory remains documented; npm currently offers no fix. Public distribution and complete component/source compliance remain future release work.
 
@@ -43,7 +39,7 @@ Playback behaviour and output limits: [FEATURES](FEATURES.md#playback). Gapless 
 
 **Programs** stores an explicitly chosen executable, literal arguments (one per line), custom/selected-root working directory and optional auto-open review. Use `{url}` or `{amazonUrl}`; otherwise the HTTP/HTTPS URL is inserted first. Runs execute directly without a shell, FIFO. **Stop process tree** terminates descendants. Only new output enters review; existing/modified/renamed existing files are excluded. Auto-open never imports: click **Import program output** explicitly. Failed/stopped runs retain output and skip handoff.
 
-For a small generated Windows scenario, build the helper above and choose **Prepare import / program fixtures** in Diagnostics (harness builds only). Use a separate generated-only profile. The helper makes no network request. Import safety rules: [FEATURES](FEATURES.md#imports).
+Import safety rules: [FEATURES](FEATURES.md#imports).
 
 ## Discovery and Wishlist
 
@@ -53,16 +49,13 @@ In **Discover**, choose root/folder/genre, distance and direction, then **Review
 
 Save records to **Wishlist** or use **Less like this**. Wishlist supports grouping, selection, bulk removal, Undo and text/CSV export. Hidden feedback can be reviewed/restored. Explicit imports reconcile only newly owned matching releases. **Links / Run** shares one Amazon resolver for Copy/Open/Run: a user-confirmed exact edition URL or a labeled search fallback. YouTube browser search and verified provider links are separate actions. See [FEATURES](FEATURES.md#discovery-wishlist-and-programs).
 
-The opt-in native harness runs a hidden Tauri window without desktop input:
+The full native Rust tests, including the ignored long-running ones:
 
 ```powershell
-powershell -NoProfile -File scripts/verify-native.ps1 -Mode journey -Profile fresh-generated-journey
-powershell -NoProfile -File scripts/verify-native.ps1 -Mode restore -Profile fresh-generated-journey
-powershell -NoProfile -File scripts/verify-native.ps1 -Mode scale -Profile m1-verification
 cargo test --release --locked --manifest-path src-tauri/Cargo.toml -- --include-ignored --nocapture
 ```
 
-Generate the format fixtures (`scripts/generate-m2-fixtures.ps1`) and the import helper using their documented scripts before full native tests. Journey requires a fresh profile and uses only generated music, loopback stubs and dummy secrets. Scale reuses or creates the 50,000 physical WAV corpus; an additional 100k SQLite scenario is explicitly metadata-only. These checks do not establish foreground paint latency, bit-perfect playback or hardware gaplessness.
+Generate the format fixtures (`scripts/generate-m2-fixtures.ps1`) and the import helper using their documented scripts before full native tests. These checks do not establish foreground paint latency, bit-perfect playback or hardware gaplessness.
 
 ## Workspace cleanup
 

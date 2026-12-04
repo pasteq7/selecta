@@ -1,4 +1,5 @@
-pub mod acceptance;
+#[cfg(test)]
+mod acceptance;
 pub(crate) mod artwork;
 pub mod artwork_search;
 #[cfg(test)]
@@ -9,6 +10,7 @@ pub mod dsd;
 pub mod duplicates;
 mod error;
 pub mod features;
+#[cfg(test)]
 pub mod fixtures;
 mod groups;
 pub mod listens;
@@ -106,7 +108,6 @@ pub struct Job {
     pub skipped: u64,
     pub elapsed_ms: f64,
     pub errors: Vec<String>,
-    pub report: Option<serde_json::Value>,
 }
 #[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -289,19 +290,8 @@ impl Library {
         }
     }
     pub fn start(self: &Arc<Self>, kind: &str, root: Option<i64>) -> Result<u64> {
-        if !["scan", "demo", "verify"].contains(&kind) {
+        if kind != "scan" {
             return Err("Unknown library job".into());
-        }
-        if kind != "scan"
-            && self.roots()?.iter().any(|r| {
-                !Path::new(&r.path)
-                    .starts_with(PathBuf::from(display_path(&self.profile)).join("generated"))
-            })
-        {
-            return Err(
-                "Generate fixtures only in a separate test profile without personal music roots"
-                    .into(),
-            );
         }
         if self
             .busy
@@ -322,14 +312,9 @@ impl Library {
             }
         });
         let lib = self.clone();
-        let kind = kind.to_owned();
         std::thread::spawn(move || {
             let start = std::time::Instant::now();
-            let result = match kind.as_str() {
-                "demo" => fixtures::demo(&lib).and_then(|_| lib.scan(None)),
-                "verify" => acceptance::run(&lib).map(|v| lib.update(|j| j.report = Some(v))),
-                _ => lib.scan(root),
-            };
+            let result = lib.scan(root);
             lib.update(|j| {
                 j.elapsed_ms = start.elapsed().as_secs_f64() * 1000.;
                 j.state = match result {

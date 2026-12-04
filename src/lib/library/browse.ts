@@ -432,17 +432,6 @@ export async function load(reset = false, action = 'browse', began = performance
     await tick();
     await new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
     lib.pumpWindow?.();
-    if (id === lib.browseEpoch)
-      lib.traces = [
-        ...lib.traces.slice(-99),
-        {
-          action,
-          elapsedMs: performance.now() - began,
-          rows: result.tracks.length + result.groups.length,
-          matches: result.matchingTracks,
-          backendMs: result.elapsedMs,
-        },
-      ];
   } catch (e) {
     if (lib.active && id === lib.browseEpoch) {
       lib.page = null;

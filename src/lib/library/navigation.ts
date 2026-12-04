@@ -100,7 +100,7 @@ export async function selectGenre(value: string, unknown = false) {
 }
 
 export async function playGenre(value: string | null) {
-  if (lib.busy || lib.verifying || lib.measuring) return;
+  if (lib.busy) return;
   lib.busy = 'Preparing genre playback';
   lib.startingGenre = value;
   lib.error = '';

@@ -345,7 +345,6 @@ pub async fn edit_queue(
     let foundation = foundation.inner().clone();
     blocking(move || {
         let _guard = gate.lock().map_err(|_| "Playback unavailable".to_owned())?;
-        check_playback_job(&lib)?;
         crate::stop_harness_player(&foundation)?;
         s.lock()
             .map_err(|_| "Player unavailable".to_owned())?
@@ -441,26 +440,10 @@ pub async fn choose_music_root(
 pub async fn start_library_job(
     window: tauri::WebviewWindow,
     state: tauri::State<'_, Runtime>,
-    foundation: tauri::State<'_, crate::Shared>,
     kind: String,
     root_id: Option<i64>,
 ) -> Result<u64, Fault> {
     caller(&window)?;
-    if kind == "verify" {
-        let s = state.session.clone();
-        let gate = state.gate.clone();
-        let lib = state.lib.clone();
-        let foundation = foundation.inner().clone();
-        return blocking(move || {
-            let _guard = gate.lock().map_err(|_| "Playback unavailable".to_owned())?;
-            crate::stop_harness_player(&foundation)?;
-            s.lock()
-                .map_err(|_| "Player unavailable".to_string())?
-                .stop()?;
-            lib.start("verify", root_id)
-        })
-        .await;
-    }
     state.lib.start(&kind, root_id).map_err(Into::into)
 }
 #[tauri::command]
@@ -550,7 +533,6 @@ pub async fn play_library(
     let session = state.session.clone();
     blocking(move || {
         let _guard = gate.lock().map_err(|_| "Playback unavailable".to_owned())?;
-        check_playback_job(&lib)?;
         crate::stop_harness_player(&foundation)?;
         let mut s = session
             .lock()
@@ -577,7 +559,6 @@ pub async fn library_transport(
     let foundation = foundation.inner().clone();
     let result = blocking(move || {
         let _guard = gate.lock().map_err(|_| "Playback unavailable".to_owned())?;
-        check_playback_job(&lib)?;
         crate::stop_harness_player(&foundation)?;
         s.lock()
             .map_err(|_| "Player unavailable".to_string())?
@@ -599,21 +580,12 @@ pub async fn equalizer_action(
     let gate = state.gate.clone();
     blocking(move || {
         let _guard = gate.lock().map_err(|_| "Playback unavailable".to_owned())?;
-        check_playback_job(&lib)?;
         session
             .lock()
             .map_err(|_| "Player unavailable".to_owned())?
             .equalizer_action(&lib, action)
     })
     .await
-}
-pub fn check_playback_job(lib: &library::Library) -> library::Result<()> {
-    let job = lib.status()?;
-    if job.kind == "verify" && job.state == "running" {
-        Err("Wait for native verification audio checks to finish".into())
-    } else {
-        Ok(())
-    }
 }
 #[cfg(feature = "harness")]
 pub async fn foundation_work<T: Send + 'static>(
@@ -623,10 +595,8 @@ pub async fn foundation_work<T: Send + 'static>(
 ) -> Result<T, Fault> {
     let gate = runtime.gate.clone();
     let session = runtime.session.clone();
-    let lib = runtime.lib.clone();
     blocking(move || {
         let _guard = gate.lock().map_err(|_| "Playback unavailable".to_owned())?;
-        check_playback_job(&lib)?;
         let mut b = shared.lock().map_err(|_| "Player unavailable".to_owned())?;
         session
             .lock()
@@ -671,47 +641,4 @@ pub async fn library_spectrum(
     })
     .await
     .map(tauri::ipc::Response::new)
-}
-
-#[derive(serde::Deserialize, serde::Serialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct TraceSample {
-    action: String,
-    elapsed_ms: f64,
-    backend_ms: f64,
-    rows: u32,
-    matches: u32,
-}
-#[tauri::command]
-pub async fn record_library_trace(
-    window: tauri::WebviewWindow,
-    state: tauri::State<'_, Runtime>,
-    samples: Vec<TraceSample>,
-) -> Result<(), Fault> {
-    caller(&window)?;
-    if samples.is_empty()
-        || samples.len() > 128
-        || samples.iter().any(|s| {
-            s.action.len() > 64
-                || !s.elapsed_ms.is_finite()
-                || !s.backend_ms.is_finite()
-                || s.elapsed_ms < 0.
-                || s.elapsed_ms > 1_000_000.
-                || s.backend_ms < 0.
-                || s.rows > 100
-        })
-    {
-        return Err(Fault::from("Invalid bounded interaction trace".to_owned()));
-    }
-    let lib = state.lib.clone();
-    blocking(move || {
-        let path = lib.profile.join("m1-ui-trace.json");
-        crate::profile::reject_reparse(&path)?;
-        std::fs::write(
-            path,
-            serde_json::to_vec_pretty(&samples).map_err(library::err)?,
-        )
-        .map_err(library::err)
-    })
-    .await
 }

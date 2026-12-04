@@ -14,7 +14,6 @@ struct Saved {
     height: u32,
     maximized: bool,
 }
-pub static HIDDEN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 pub struct Store {
     path: PathBuf,
     state: Mutex<Option<Saved>>,
@@ -115,7 +114,7 @@ impl Store {
 /// Called by the UI once its splash is painted; reveals the window.
 #[tauri::command]
 pub fn app_ready(window: WebviewWindow) {
-    if window.label() == "main" && !HIDDEN.load(std::sync::atomic::Ordering::Relaxed) {
+    if window.label() == "main" {
         let _ = window.show();
         let _ = window.set_focus();
     }

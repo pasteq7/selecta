@@ -33,7 +33,6 @@
   import PlaylistsScreen from './PlaylistsScreen.svelte';
   import GroupList from './GroupList.svelte';
   import LibraryEmpty from './LibraryEmpty.svelte';
-  import Diagnostics from './Diagnostics.svelte';
   import SidebarResizer from './SidebarResizer.svelte';
   import NowPill from './NowPill.svelte';
   import { message, type Filter, type Playlist } from './lib/types';
@@ -105,10 +104,7 @@
   import {
     addRoot,
     cancelJob,
-    checkFoundation,
-    measure,
     poll,
-    prepareImportFixtures,
     refreshRoots,
     resumeInterrupted,
     startJob,
@@ -340,7 +336,6 @@
     sidebarVisible={lib.sidebarVisible}
     missingArtwork={lib.missingArtwork}
     quality={lib.quality}
-    measuring={lib.measuring}
     total={lib.playlistId === null && !lib.loading ? lib.page?.total : undefined}
     onview={setView}
     onsort={changeSort}
@@ -388,7 +383,7 @@
       albumKey={lib.albumKey}
       currentId={lib.currentId}
       revision={lib.page?.revision}
-      disabled={lib.locked || lib.measuring}
+      disabled={lib.locked}
       starting={lib.startingGenre}
       ongenrepage={genrePage}
       onfindgenre={findGenre}
@@ -520,7 +515,6 @@
                   bind:recursive={lib.recursive}
                   currentId={lib.currentId}
                   loading={lib.loading}
-                  measuring={lib.measuring}
                   blocked={lib.locked}
                   ontoggle={toggle}
                   onexpand={(group, at) => expand(group, at)}
@@ -539,7 +533,6 @@
                 busy={!!lib.busy}
                 onretry={() => void load(true, 'retry')}
                 onaddroot={addRoot}
-                ondiagnostics={() => (lib.screen = 'diagnostics')}
                 onclear={clearFilters}
                 onscan={() => startJob('scan')}
               />{/if}
@@ -565,7 +558,7 @@
             lib.playlistsScroll = top;
             playlistScrolled();
           }}
-          disabled={lib.locked || lib.measuring}
+          disabled={lib.locked}
           onopen={openPlaylist}
           onplay={(id) =>
             void playFilter({ playlistId: id }, lib.playlists.find((p) => p.id === id)?.name ?? 'Playlist')}
@@ -604,25 +597,6 @@
           onplaytrack={playTopTrack}
           onsave={saveTop}
           onrecap={(p) => (recap = p)}
-        />
-      </div>
-    {:else if lib.screen === 'diagnostics'}
-      <div class="screen">
-        <Diagnostics
-          running={lib.running}
-          busy={!!lib.busy}
-          measuring={lib.measuring}
-          totalTracks={lib.totalTracks}
-          traces={lib.traces}
-          plan={lib.page?.plan}
-          job={lib.job}
-          foundationReport={lib.foundationReport}
-          profile={lib.profile}
-          ondemo={() => startJob('demo')}
-          onfixtures={prepareImportFixtures}
-          onverify={() => startJob('verify')}
-          onmeasure={measure}
-          oncheck={checkFoundation}
         />
       </div>
     {/if}
@@ -698,7 +672,6 @@
     }}
   />{/snippet}
 {#snippet playbackSettings()}{#if lib.settingsOpen}<PlaybackSettings
-      blocked={!!lib.verifying}
       onerror={(value) => (lib.error = value)}
     />{/if}{/snippet}
 <PlayerBar
@@ -713,7 +686,6 @@
   bind:viewMode={lib.viewMode}
   onmodes={(value) => (lib.playerModes = value)}
   refreshToken={lib.playerToken}
-  blocked={lib.verifying || lib.checkingPlayback}
   ontrack={playing}
   onedit={(id) => (lib.editing = id)}
   onerror={(value) => (lib.error = value)}

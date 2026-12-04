@@ -320,7 +320,6 @@ impl Service {
                     let _guard = gate
                         .lock()
                         .map_err(|_| "Playback unavailable".to_string())?;
-                    library_api::check_playback_job(&lib)?;
                     crate::stop_harness_player(&foundation)?;
                     let mut s = session
                         .lock()

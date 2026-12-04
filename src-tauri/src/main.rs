@@ -1,12 +1,10 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 mod artwork_protocol;
-#[cfg(any(test, feature = "harness"))]
+#[cfg(test)]
 mod artwork_scenario;
 #[cfg(any(test, feature = "harness"))]
 mod catalog;
 mod collection_api;
-#[cfg(feature = "harness")]
-mod collection_scenario;
 #[cfg(all(windows, debug_assertions))]
 mod crash_trace;
 mod discovery;
@@ -18,8 +16,6 @@ mod fixture;
 #[cfg(feature = "harness")]
 mod foundation;
 mod hotkeys;
-#[cfg(feature = "harness")]
-mod hotkeys_scenario;
 mod instance;
 mod library;
 mod library_api;
@@ -37,8 +33,6 @@ mod thumbbar;
 mod transfer;
 mod tray;
 mod updates;
-#[cfg(feature = "harness")]
-mod verification;
 mod window_state;
 
 use serde::Serialize;
@@ -186,7 +180,6 @@ macro_rules! commands {
             library_api::equalizer_action,
             library_api::library_player,
             library_api::library_spectrum,
-            library_api::record_library_trace,
             collection_api::collection_action,
             library_api::track_details,
             library_api::track_lyrics,
@@ -211,7 +204,7 @@ macro_rules! commands {
 fn handler() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static {
     commands!()
 }
-/// The `harness` feature adds the scenario/verification commands used only by generated-profile runs.
+/// The `harness` feature adds the fixture and playback-check commands used by the Diagnostics screen.
 #[cfg(feature = "harness")]
 fn handler() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static {
     commands!(
@@ -219,12 +212,7 @@ fn handler() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static {
         foundation::query_catalog,
         foundation::transport,
         foundation::player_status,
-        foundation::verify_m0,
-        verification::verification_info,
-        verification::verification_run,
-        verification::verification_scale_extra,
-        verification::verification_phase,
-        verification::verification_finish
+        foundation::verify_m0
     )
 }
 fn run() -> Result<(), Box<dyn std::error::Error>> {
@@ -302,14 +290,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     let runtime = library_api::Runtime::new(&profile.root, &binary)?;
     player::prewarm(&binary);
     let transfers = transfer::Service::new(runtime.lib.clone())?;
-    #[cfg(feature = "harness")]
-    let (discoveries, discovery_stub) = verification::discovery_service(runtime.lib.clone())?;
-    #[cfg(feature = "harness")]
-    let hidden = verification::hidden(&runtime.lib)?;
-    #[cfg(not(feature = "harness"))]
     let discoveries = discovery::Service::new(runtime.lib.clone())?;
-    #[cfg(not(feature = "harness"))]
-    let hidden = false;
     let shared = Arc::new(Mutex::new(Backend {
         profile,
         #[cfg(feature = "harness")]
@@ -361,8 +342,6 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         .manage(transfers)
         .manage(discoveries)
         .manage(updates);
-    #[cfg(feature = "harness")]
-    let builder = builder.manage(discovery_stub);
     // The updater plugin exists only in release builds that check; its own commands stay
     // unreachable because no capability grants them.
     let builder = if update_check.is_ok() {
@@ -417,9 +396,6 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                 tray::install(app, hotkeys.inner().clone())?;
                 let handle = app.handle().clone();
                 instance::listen(&profile_root, move || {
-                    if window_state::HIDDEN.load(std::sync::atomic::Ordering::Relaxed) {
-                        return;
-                    }
                     let app = handle.clone();
                     let _ = handle.run_on_main_thread(move || tray::show_main(&app));
                 });
@@ -433,11 +409,8 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                 app.state::<Arc<updates::Service>>()
                     .start(app.handle().clone());
             }
-            window_state::HIDDEN.store(hidden, std::sync::atomic::Ordering::Relaxed);
             setup_store.restore(&window);
-            if !hidden {
-                window_state::reveal_fallback(app.handle().clone());
-            }
+            window_state::reveal_fallback(app.handle().clone());
             Ok(())
         })
         .build(context)?;

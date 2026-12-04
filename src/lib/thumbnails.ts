@@ -13,7 +13,7 @@ const memoryBudget = 64 * 1024 * 1024;
 let memory = 0,
   active = 0,
   scheduled = false;
-// Bounded diagnostics used by the isolated native verification journey.
+// Bounded cache and queue counts, read by scripts/verify-artwork-scheduler.mjs.
 export function artworkStats() {
   return {
     cached: cache.size,

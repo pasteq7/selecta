@@ -125,7 +125,6 @@ export type Job = {
   skipped: number;
   elapsedMs: number;
   errors: string[];
-  report: Record<string, unknown> | null;
 };
 export type Player = {
   running: boolean;
@@ -268,7 +267,6 @@ export type QueuePage = {
   offset: number;
   rows: { position: number; id: number; track: Track | null }[];
 };
-export type Trace = { action: string; elapsedMs: number; rows: number; matches: number; backendMs: number };
 /** "Work · 2/4 Movement" from a track's classical tags; '' when it has none. */
 export const workLine = (t: Pick<Track, 'work' | 'movement' | 'movementNumber' | 'movementTotal'>) => {
   const number = t.movementNumber ? `${t.movementNumber}${t.movementTotal ? `/${t.movementTotal}` : ''}` : '';
@@ -330,5 +328,5 @@ export type Playlist = {
 };
 
 export type ViewMode = 'full' | 'theater';
-export type Screen = 'library' | 'playlists' | 'recent' | 'stats' | 'diagnostics' | 'discovery';
+export type Screen = 'library' | 'playlists' | 'recent' | 'stats' | 'discovery';
 export type DiscoveryTab = 'discover' | 'wishlist';

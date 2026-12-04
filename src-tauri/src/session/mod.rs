@@ -370,11 +370,6 @@ impl Session {
         });
         self.snapshot()
     }
-    pub fn transient(binary: PathBuf) -> Self {
-        let mut s = Self::new(binary);
-        s.save_enabled = false;
-        s
-    }
     #[cfg(test)]
     pub fn kill_engine_for_test(&mut self) {
         self.engine.as_mut().unwrap().kill_for_test().unwrap();

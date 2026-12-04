@@ -41,7 +41,7 @@ export async function playFilter(
   label: string,
   options: { shuffle?: boolean; startId?: number | null } = {}
 ) {
-  if (lib.busy || lib.verifying) return;
+  if (lib.busy) return;
   lib.busy = 'Preparing playback';
   lib.error = '';
   try {

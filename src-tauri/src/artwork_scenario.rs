@@ -1,6 +1,4 @@
 //! Opt-in generated music/artwork only; never visits the user's profile.
-// Compiled for unit tests without the harness feature, where only part of it is exercised.
-#![cfg_attr(not(feature = "harness"), allow(dead_code))]
 use crate::library::{self, fixtures};
 use serde_json::{json, Value};
 use std::{io::Cursor, sync::Arc};
@@ -187,68 +185,4 @@ pub fn prepare_repair(lib: &Arc<library::Library>) -> library::Result<Value> {
     )
     .map_err(|e| e.to_string())?;
     Ok(report)
-}
-pub fn prepare(lib: &Arc<library::Library>) -> library::Result<Value> {
-    if !lib.roots()?.is_empty() {
-        return Err("Artwork verification requires a fresh generated profile".into());
-    }
-    let root = lib.profile.join("generated/Artwork performance");
-    let began = std::time::Instant::now();
-    let mut source_bytes = 0;
-    let mut largest_source_bytes = 0;
-    for i in 0..180u32 {
-        let folder = root.join(format!("Detail {i:03}"));
-        let audio = folder.join("tone.wav");
-        fixtures::create_wav(&audio, 0.1)?;
-        let edge = if i == 0 { 3000 } else { 1024 };
-        let image = image::RgbImage::from_fn(edge, edge, |x, y| {
-            if i > 0 && i % 3 == 0 {
-                // Photo-like entropy exercises multi-megabyte sources rather
-                // than only trivially compressed gradients/solid colors.
-                let mut noise = x.wrapping_mul(0x9e3779b9) ^ y.wrapping_mul(0x85ebca6b) ^ i;
-                noise = (noise ^ (noise >> 16)).wrapping_mul(0x7feb352d);
-                noise = (noise ^ (noise >> 15)).wrapping_mul(0x846ca68b);
-                noise ^= noise >> 16;
-                return image::Rgb([noise as u8, (noise >> 8) as u8, (noise >> 16) as u8]);
-            }
-            let stripe = if (x / 13 + y / 17 + i) % 7 == 0 {
-                210
-            } else {
-                20
-            };
-            image::Rgb([
-                ((x / 3 + i * 11) % 256) as u8,
-                ((y / 4 + i * 29) % 256) as u8,
-                stripe,
-            ])
-        });
-        let mut png = Cursor::new(Vec::new());
-        image::DynamicImage::ImageRgb8(image)
-            .write_to(&mut png, image::ImageFormat::Png)
-            .map_err(|e| e.to_string())?;
-        source_bytes += png.get_ref().len();
-        largest_source_bytes = largest_source_bytes.max(png.get_ref().len());
-        if i != 0 {
-            std::fs::write(folder.join("cover.png"), png.get_ref()).map_err(|e| e.to_string())?;
-        }
-        fixtures::tag(
-            &audio,
-            fixtures::Tags {
-                title: "Detail tone",
-                artist: "Generated Detail Ensemble",
-                album: &format!("Detail {i:03}"),
-                genre: if i % 2 == 0 { "Ambient" } else { "Jazz" },
-                year: 2026,
-                track: 1,
-                disc: 1,
-                edition: "",
-                picture: if i == 0 { Some(png.into_inner()) } else { None },
-            },
-        )?;
-    }
-    lib.add_root(&root)?;
-    lib.scan(None)?;
-    Ok(
-        json!({"passed":true,"albums":180,"uniqueCovers":180,"sourceEdges":[1024,3000],"sourceBytes":source_bytes,"largestSourceBytes":largest_source_bytes,"prepareMs":began.elapsed().as_secs_f64()*1000.,"network":"none"}),
-    )
 }

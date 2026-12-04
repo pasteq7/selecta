@@ -7,15 +7,10 @@
         "mini",
         {
           "identifier": "harness",
-          "description": "Scenario/verification commands for generated profiles. Only merged into builds made with the harness feature.",
+          "description": "Fixture and playback-check commands for the Diagnostics screen. Only merged into builds made with the harness feature.",
           "windows": ["main"],
           "local": true,
           "permissions": [
-            "allow-verification-info",
-            "allow-verification-run",
-            "allow-verification-scale-extra",
-            "allow-verification-phase",
-            "allow-verification-finish",
             "allow-seed-fixture",
             "allow-query-catalog",
             "allow-transport",

@@ -1,5 +1,5 @@
 import { invoke } from '@tauri-apps/api/core';
-import { message, type Root, type View, type Job, type Trace } from '../types';
+import { message, type Root, type Job } from '../types';
 import { lib } from './store.svelte';
 import { facets, load, refreshGenres, synchronizeCollection } from './browse';
 import { refreshPlaylists } from './playlists';
@@ -40,7 +40,7 @@ export async function addRoot() {
   }
 }
 
-export async function startJob(kind: 'scan' | 'demo' | 'verify', root: number | null = null) {
+export async function startJob(kind: 'scan', root: number | null = null) {
   lib.error = '';
   lib.notice = '';
   try {
@@ -57,9 +57,7 @@ export async function startJob(kind: 'scan' | 'demo' | 'verify', root: number | 
       skipped: 0,
       elapsedMs: 0,
       errors: [],
-      report: null,
     };
-    if (kind === 'verify') lib.playerToken++;
   } catch (e) {
     lib.error = message(e);
   }
@@ -126,94 +124,5 @@ export async function poll() {
   } finally {
     lib.pollInFlight = false;
     if (pollAgain && lib.active) void poll();
-  }
-}
-
-export async function measure() {
-  lib.measuring = true;
-  lib.screen = 'library';
-  const saved = {
-    search: lib.search,
-    genre: lib.genre,
-    artist: lib.artist,
-    yearFrom: lib.yearFrom,
-    yearTo: lib.yearTo,
-    minRating: lib.minRating,
-    view: lib.view,
-    rootId: lib.rootId,
-    sort: lib.sort,
-    descending: lib.descending,
-  };
-  lib.traces = [];
-  lib.search = '';
-  lib.genre = '';
-  lib.artist = '';
-  lib.composer = '';
-  lib.conductor = '';
-  lib.yearFrom = '';
-  lib.yearTo = '';
-  lib.minRating = 0;
-  lib.sort = 'album';
-  lib.descending = false;
-  lib.rootId = lib.roots.find((r) => r.label === 'Benchmark 50000')?.id ?? lib.rootId;
-  try {
-    for (let i = 0; i < 24 && lib.active; i++) {
-      lib.view = (['tracks', 'albums', 'artists', 'folders'] as View[])[i % 4];
-      lib.sort = lib.view === 'artists' ? 'artist' : lib.view === 'folders' ? 'path' : 'album';
-      lib.search = i % 8 === 0 ? 'gnal 003' : '';
-      const began = performance.now();
-      await new Promise((resolve) => setTimeout(resolve, 120));
-      await load(true, `measured ${lib.view}${lib.search ? ' search' : ''}`, began);
-      if (lib.error) throw new Error(lib.error);
-    }
-    await invoke('record_library_trace', { samples: lib.traces });
-    lib.notice =
-      '24 real UI interactions measured, including 120 ms debounce and rendering. Trace saved in this profile.';
-  } catch (e) {
-    lib.error = message(e);
-  } finally {
-    const failure = lib.error;
-    ({
-      search: lib.search,
-      genre: lib.genre,
-      artist: lib.artist,
-      yearFrom: lib.yearFrom,
-      yearTo: lib.yearTo,
-      minRating: lib.minRating,
-      view: lib.view,
-      rootId: lib.rootId,
-      sort: lib.sort,
-      descending: lib.descending,
-    } = saved);
-    lib.measuring = false;
-    lib.screen = 'diagnostics';
-    await load(true, 'restore view');
-    if (failure) lib.error = failure;
-  }
-}
-
-export async function prepareImportFixtures() {
-  try {
-    await invoke('transfer_action', { action: { kind: 'prepareFixtures' } });
-    await refreshRoots();
-    lib.activityOpen = true;
-    lib.transferTab = 'imports';
-  } catch (e) {
-    lib.error = message(e);
-  }
-}
-
-export async function checkFoundation() {
-  lib.busy = 'Checking playback regression';
-  lib.checkingPlayback = true;
-  lib.error = '';
-  try {
-    lib.foundationReport = await invoke('verify_m0');
-    lib.playerToken++;
-  } catch (e) {
-    lib.error = message(e);
-  } finally {
-    lib.busy = '';
-    lib.checkingPlayback = false;
   }
 }

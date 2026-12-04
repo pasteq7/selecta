@@ -1,4 +1,4 @@
-/// Commands every build exposes. The scenario/verification commands exist only with the `harness` feature.
+/// Commands every build exposes. The fixture and playback-check commands exist only with the `harness` feature.
 const COMMANDS: &[&str] = &[
     "foundation_info",
     "app_ready",
@@ -24,7 +24,6 @@ const COMMANDS: &[&str] = &[
     "equalizer_action",
     "library_player",
     "library_spectrum",
-    "record_library_trace",
     "collection_action",
     "track_details",
     "track_lyrics",
@@ -38,11 +37,6 @@ const COMMANDS: &[&str] = &[
     "update_action",
 ];
 const HARNESS_COMMANDS: &[&str] = &[
-    "verification_info",
-    "verification_run",
-    "verification_scale_extra",
-    "verification_phase",
-    "verification_finish",
     "seed_fixture",
     "query_catalog",
     "transport",

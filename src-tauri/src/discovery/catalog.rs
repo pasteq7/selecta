@@ -789,7 +789,7 @@ impl Service {
         r.catalog.preview = Some(url);
         self.save_catalog(&r.id, &r.catalog).is_ok()
     }
-    #[cfg(any(test, feature = "harness"))]
+    #[cfg(test)]
     pub async fn preview_file(&self, id: &str) -> Result<PathBuf> {
         self.preview_file_for(id, &AtomicBool::new(false)).await
     }

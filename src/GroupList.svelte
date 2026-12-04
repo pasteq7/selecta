@@ -15,7 +15,6 @@
     recursive = $bindable(),
     currentId,
     loading,
-    measuring,
     blocked,
     ontoggle,
     onexpand,
@@ -34,7 +33,6 @@
     recursive: boolean;
     currentId: number | null;
     loading: boolean;
-    measuring: boolean;
     /** True while a playback request is preparing or a verification job runs. */
     blocked: boolean;
     ontoggle: (group: Group) => void;
@@ -54,7 +52,7 @@
         aria-expanded={expanded === group.key}
         aria-label={`Expand ${group.label}`}
         onclick={() => ontoggle(group)}
-        disabled={loading || measuring}
+        disabled={loading}
       >
         <span class="chevron">{expanded === group.key ? '⌄' : '›'}</span><Thumbnail
           artKey={group.artKey}

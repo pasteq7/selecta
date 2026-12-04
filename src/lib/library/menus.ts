@@ -38,7 +38,6 @@ export function shortcut(e: KeyboardEvent) {
     collectionKey &&
     lib.screen === 'library' &&
     lib.playlistId === null &&
-    !lib.measuring &&
     !document.querySelector('dialog[open]')
   ) {
     e.preventDefault();

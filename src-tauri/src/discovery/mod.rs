@@ -10,7 +10,7 @@ pub(crate) use platform::open_browser;
 mod preferences;
 mod providers;
 mod release;
-#[cfg(any(test, feature = "harness"))]
+#[cfg(test)]
 pub(crate) mod scenario;
 mod search;
 mod seeds;

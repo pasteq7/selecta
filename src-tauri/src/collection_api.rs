@@ -589,19 +589,11 @@ pub async fn collection_action(
                 Ok(value)
             }
             Action::ChooseLikes {} => {
-                #[cfg(feature = "harness")]
-                let scripted = crate::verification::mode(&lib)?.as_deref() == Some("collection");
-                #[cfg(not(feature = "harness"))]
-                let scripted = false;
-                let file = if scripted {
-                    Some(lib.profile.join("generated/reviewed-likes.m3u8"))
-                } else {
-                    rfd::FileDialog::new()
-                        .set_parent(&window)
-                        .set_title("Import liked tracks from an M3U playlist")
-                        .add_filter("Playlists", &["m3u", "m3u8"])
-                        .pick_file()
-                };
+                let file = rfd::FileDialog::new()
+                    .set_parent(&window)
+                    .set_title("Import liked tracks from an M3U playlist")
+                    .add_filter("Playlists", &["m3u", "m3u8"])
+                    .pick_file();
                 match file {
                     Some(path) => plans
                         .lock()

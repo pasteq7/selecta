@@ -17,7 +17,6 @@
     sidebarVisible,
     missingArtwork,
     quality,
-    measuring,
     total,
     onview,
     onsort,
@@ -38,7 +37,6 @@
     sidebarVisible: boolean;
     missingArtwork: boolean;
     quality: string;
-    measuring: boolean;
     /** How many items the current view shows; omitted on a playlist, whose header has its own count. */
     total?: number;
     onview: (view: View) => void;
@@ -79,7 +77,6 @@
           {#each views as [key, text], i (key)}<button
               role="radio"
               aria-checked={view === key}
-              disabled={measuring}
               title={`${text} (Alt ${i + 1})`}
               onclick={() => view !== key && onview(key)}
             >
@@ -90,12 +87,7 @@
       </section>{/if}
     <section>
       <h3>Order</h3>
-      <select
-        aria-label="Sort library"
-        value={sort}
-        disabled={measuring}
-        onchange={(e) => onsort(e.currentTarget.value as Sort)}
-      >
+      <select aria-label="Sort library" value={sort} onchange={(e) => onsort(e.currentTarget.value as Sort)}>
         {#if playlistOpen && view === 'tracks'}<option value="playlist">
             Playlist order
           </option>{/if}{#if view === 'albums' || view === 'tracks'}<option value="album">
@@ -123,7 +115,6 @@
           aria-label="Reverse sort order"
           type="checkbox"
           checked={descending}
-          disabled={measuring}
           onchange={(e) => onreverse(e.currentTarget.checked)}
         /> Reverse
       </label>
