@@ -60,6 +60,7 @@
         max={s.max}
         step="0.05"
         value={view[s.key]}
+        disabled={s.key === 'spectrumHeight' && (!view.spectrum || view.controls === 'always')}
         aria-label={s.label}
         oninput={(e) => (view[s.key] = Number(e.currentTarget.value))}
         ondblclick={() => (view[s.key] = 1)}
@@ -177,7 +178,7 @@
     margin: 0;
     accent-color: var(--accent);
   }
-  .tune .check:has(input:disabled) {
+  .tune label:has(input:disabled) {
     opacity: 0.5;
   }
   .note {

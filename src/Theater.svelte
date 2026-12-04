@@ -317,6 +317,7 @@
   style={tint}
   style:--cover-scale={view.cover}
   style:--text-scale={view.text}
+  style:--spectrum-scale={view.spectrumHeight}
   role="dialog"
   aria-label="Theater view"
   aria-modal="true"
@@ -516,10 +517,11 @@
     --accent: #e4e3ec;
     --on-accent: #14131a;
     /* The spectrum is its own row between the cover and the controls, so the cover never has to guess around it. */
-    --spectrum-h: clamp(28px, 5cqh, 48px);
+    /* The Spectrum height setting scales both parts; a taller row leaves a little less room for the cover. */
+    --spectrum-h: calc(clamp(28px, 5cqh, 48px) * var(--spectrum-scale, 1));
     /* It only shows while the controls are hidden, so it hangs down into their space: lower and taller,
        without taking room from the cover. Kept under the controls' own height (about 98px). */
-    --spectrum-drop: clamp(36px, 8cqh, 80px);
+    --spectrum-drop: min(calc(clamp(36px, 8cqh, 80px) * var(--spectrum-scale, 1)), 88px);
     /* Larger text takes its extra height from the cover, so the title never pushes the controls down. */
     --text-room: calc((var(--text-scale, 1) - 1) * 22px);
     color-scheme: dark;
