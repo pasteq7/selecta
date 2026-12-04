@@ -7,13 +7,16 @@
     jobTitle,
     jobState,
     rootCaption,
+    fileSize,
+    tidyLogLine,
+    jobTone,
+    type FolderWatch,
     type TransferJob as Job,
     type TransferStatus as Status,
     type TransferTab,
     type ImportDraft,
   } from './lib/transfers';
   import AiActivity from './AiActivity.svelte';
-  import ProgramSettings from './ProgramSettings.svelte';
   import ImportReview from './ImportReview.svelte';
   let {
     open = $bindable(false),
@@ -26,6 +29,7 @@
     oncomplete,
     onstatus,
     onlibrary,
+    onprograms,
   }: {
     aiJobs: import('./lib/discovery').DiscoveryJob[];
     onaiclear: () => void;
@@ -37,6 +41,7 @@
     oncomplete: () => void;
     onstatus: (count: number) => void;
     onlibrary: (root: number | null) => void;
+    onprograms: () => void;
   } = $props();
   let draft = $state<ImportDraft>({ id: 0, root: '', destination: '', genre: true, clean: true, remove: false });
   let status = $state<Status | null>(null),
@@ -50,7 +55,13 @@
     url = $state(''),
     runRoot = $state(''),
     height = $state(Math.max(160, Math.min(600, Number(localStorage.getItem('selecta.activityHeight')) || 300))),
-    following = $state(true);
+    following = $state(true),
+    manual = $state(false),
+    runView = $state<'overview' | 'terminal'>(
+      localStorage.getItem('selecta.runView') === 'terminal' ? 'terminal' : 'overview'
+    ),
+    watches = $state<Record<number, FolderWatch>>({}),
+    now = $state(Date.now());
   let terminal = $state<HTMLElement>();
   let statusEpoch = 0;
   let active = true,
@@ -59,6 +70,7 @@
     seenRevision = -1,
     lastRequested: number | null = null;
   const completed = new Set<number>();
+  const trackOrder = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
   const jobs = $derived(status?.jobs ?? []),
     current = $derived(jobs.find((j) => j.id === selected)),
     review = $derived(status?.review),
@@ -66,6 +78,40 @@
   const running = $derived(jobs.filter((j) => ['running', 'importing', 'removing'].includes(j.state)).length),
     queued = $derived(jobs.filter((j) => j.state === 'queued').length),
     ready = $derived(jobs.filter((j) => j.state === 'awaitingReview').length);
+  const watch = $derived(current ? watches[current.id] : undefined),
+    // Track order (01, 02 … 10) reads better than arrival order once a release is half done.
+    music = $derived(
+      [...(watch?.files ?? [])]
+        .filter((f) => f.status !== 'other')
+        .sort((a, b) => trackOrder.compare(a.folder, b.folder) || trackOrder.compare(a.name, b.name))
+    ),
+    others = $derived((watch?.files.length ?? 0) - music.length),
+    writing = $derived(music.filter((f) => f.status !== 'complete').length),
+    lastLine = $derived(
+      tidyLogLine(
+        log
+          .split(/\r?\n|\r/)
+          .map((l) => l.trim())
+          .filter(Boolean)
+          .at(-1) ?? ''
+      )
+    ),
+    // While a program runs, its latest log line says most; otherwise the run's own phase.
+    statusText = $derived(
+      current?.state === 'running' && current.kind === 'program' && lastLine ? lastLine : (current?.phase ?? '')
+    ),
+    share = $derived(
+      current?.kind === 'program'
+        ? music.length
+          ? (watch?.complete ?? 0) / music.length
+          : 0
+        : current?.total
+          ? Math.min(current.progress, current.total) / current.total
+          : 0
+    ),
+    elapsed = $derived(
+      current?.state === 'running' && current.startedAt ? duration(Math.max(0, now - current.startedAt) / 1000) : ''
+    );
   const aiRunning = $derived(aiJobs.filter((j) => ['running', 'retrying'].includes(j.state)).length);
   const finished = $derived(
     jobs.some((j) => !['queued', 'running', 'awaitingReview', 'importing', 'removing'].includes(j.state))
@@ -153,12 +199,37 @@
           if (following && terminal) terminal.scrollTop = terminal.scrollHeight;
         }
       }
+      if (open && tab === 'activity' && runView === 'overview') await watchRun();
     } catch (e) {
       if (active) error = message(e);
     } finally {
       polling = false;
       if (refreshAgain && active) void refresh();
     }
+  }
+  // The overview lists what the selected run has written to its working folder so far. A finished
+  // run whose folder no longer holds anything new keeps the last list it showed.
+  let watching = false;
+  async function watchRun() {
+    const job = current;
+    if (!job || job.kind !== 'program' || watching) return;
+    watching = true;
+    try {
+      const next = await action<FolderWatch>('watch', { id: job.id });
+      const previous = watches[job.id];
+      if (!active) return;
+      watches[job.id] = next.files.length || !previous ? next : { ...previous, live: next.live };
+    } catch {
+      // The monitor is a courtesy view; the run itself reports real errors.
+    } finally {
+      watching = false;
+    }
+  }
+  function setRunView(view: 'overview' | 'terminal') {
+    runView = view;
+    localStorage.setItem('selecta.runView', view);
+    following = true;
+    void refresh();
   }
   async function perform(kind: string, data: object = {}) {
     if (pending) return null;
@@ -172,6 +243,8 @@
         selected = result;
         tab = 'activity';
         log = '';
+        manual = false;
+        url = '';
       }
       if (kind === 'handoff') {
         tab = 'imports';
@@ -194,6 +267,7 @@
     }
   }
   async function selectJob(j: Job) {
+    manual = false;
     selected = j.id;
     log = '';
     following = true;
@@ -280,9 +354,19 @@
       void refresh();
     }
   });
+  // A quiet program sends no pings, so while one runs in view the overview polls its folder and the clock ticks.
+  $effect(() => {
+    if (!open || tab !== 'activity' || current?.state !== 'running') return;
+    const program = current.kind === 'program';
+    const timer = setInterval(() => {
+      now = Date.now();
+      if (program && runView === 'overview') void watchRun();
+    }, 1500);
+    return () => clearInterval(timer);
+  });
   // Opening the drawer or switching what it shows reads the log for it once; pings keep it current.
   $effect(() => {
-    void [open, tab, logTab, selected];
+    void [open, tab, logTab, selected, runView];
     untrack(() => void refresh());
   });
   onMount(() => {
@@ -323,7 +407,7 @@
       >
         <span aria-hidden="true">›_</span> Activity <span class="activity-summary" role="status">{summary}</span>
       </button>{#if open}<nav aria-label="Activity views">
-          {#each [['activity', 'Runs'], ['imports', 'Import'], ['programs', 'Programs'], ['ai', 'Discovery']] as [key, label]}<button
+          {#each [['activity', 'Runs'], ['imports', 'Import'], ['ai', 'Discovery']] as [key, label]}<button
               class:selected={tab === key}
               onclick={() => {
                 tab = key as TransferTab;
@@ -349,52 +433,38 @@
               ×
             </button>
           </p>{/if}
-        {#if tab === 'ai'}<AiActivity jobs={aiJobs} onclear={onaiclear} />{:else if tab === 'programs'}<div
-            class="program-content"
-          >
-            <ProgramSettings {roots} onchanged={() => void refresh()} />
-            <details class="manual-run">
-              <summary>Run a pasted URL</summary>
-              <div class="manual-fields">
-                <label>
-                  External program<select aria-label="External program" bind:value={programId}>
-                    <option value="">Choose program</option>{#each status?.programs ?? [] as p}<option
-                        value={String(p.id)}
-                      >
-                        {p.label}
-                      </option>{/each}
-                  </select>
-                </label><label>
-                  URL<input aria-label="Program URL" bind:value={url} placeholder="https://…" />
-                </label><label>
-                  Working music root<select aria-label="Working music root" bind:value={runRoot}>
-                    <option value="">Use program setting</option>{#each roots as r}<option value={String(r.id)}>
-                        {rootCaption(r)}
-                      </option>{/each}
-                  </select>
-                </label><button
-                  class="primary"
-                  disabled={pending || !programId || !url}
-                  onclick={() =>
-                    run('run', { programId: Number(programId), url, rootId: runRoot ? Number(runRoot) : null })}
+        {#if tab === 'ai'}<AiActivity jobs={aiJobs} onclear={onaiclear} />{:else}<div class="activity-layout">
+            <nav class="job-list" aria-label="Program and import jobs">
+              <div class="list-tools">
+                {#if tab === 'activity'}<button
+                    class="quiet-button"
+                    class:on={manual}
+                    aria-expanded={manual}
+                    onclick={() => (manual = !manual)}
+                  >
+                    + Run a URL
+                  </button>{/if}<button
+                  class="quiet-button"
+                  disabled={pending || !finished}
+                  title="Clear completed activities"
+                  onclick={() => run('clearFinished')}
                 >
-                  Queue run
+                  Clear finished
                 </button>
               </div>
-            </details>
-          </div>
-        {:else}<div class="activity-layout">
-            <nav class="job-list" aria-label="Program and import jobs">
-              <button class="clear-finished" disabled={pending || !finished} onclick={() => run('clearFinished')}>
-                Clear completed activities
-              </button>{#each jobs as j (j.id)}<button
-                  class:active={selected === j.id || (tab === 'imports' && review?.fromRun === j.id)}
+              {#each jobs as j (j.id)}<button
+                  class="job"
+                  class:active={!manual && (selected === j.id || (tab === 'imports' && review?.fromRun === j.id))}
                   onclick={() => selectJob(j)}
                 >
-                  <strong>{jobTitle(j)}</strong><span>
-                    {j.kind === 'program' ? j.label : 'Import'} · {jobState(j)}
-                  </span>{#if j.state === 'queued' && status?.chain}<small>Waiting for import review</small>{/if}
-                </button>{/each}{#if !jobs.length}<p>No runs yet.</p>{/if}
+                  <span class="dot {jobTone(j)}" aria-hidden="true"></span><span class="job-text">
+                    <strong>{jobTitle(j)}</strong><span>
+                      {j.kind === 'program' ? j.label : 'Import'}{['running', 'complete'].includes(j.state)
+                        ? ''
+                        : ` · ${jobState(j)}`}
+                    </span>{#if j.state === 'queued' && status?.chain}<small>Waiting for import review</small>{/if}
+                  </span>
+                </button>{/each}{#if !jobs.length}<p class="quiet">No runs yet.</p>{/if}
             </nav>
             <div class="job-detail">
               {#if tab === 'imports'}{#if review}{#if review.fromRun}<div class="review-tabs">
@@ -435,99 +505,182 @@
                     >
                       Review {jobTitle(j)}
                     </button>{/each}{/if}
-              {:else if current}<section class="terminal" aria-label="Program terminal">
-                  <header>
-                    <div>
-                      <h2>{jobTitle(current)}</h2>
-                      <small>
-                        {current.label} · {jobState(current)}{current.state === 'running' && current.startedAt
-                          ? ` · ${duration((Date.now() - current.startedAt) / 1000)}`
-                          : ''}{current.exitCode !== null ? ` · Exit ${current.exitCode}` : ''}
-                      </small>
+              {:else if manual}<section class="manual-run" aria-label="Run a pasted URL">
+                  <h2>Run a URL</h2>
+                  {#if status?.programs.length}<div class="manual-fields">
+                      <label>
+                        Program<select aria-label="External program" bind:value={programId}>
+                          <option value="">Choose program</option>{#each status.programs as p}<option
+                              value={String(p.id)}
+                            >
+                              {p.label}
+                            </option>{/each}
+                        </select>
+                      </label><label class="grow">
+                        URL<input aria-label="Program URL" bind:value={url} placeholder="https://…" />
+                      </label><label>
+                        Working music root<select aria-label="Working music root" bind:value={runRoot}>
+                          <option value="">Use program setting</option>{#each roots as r}<option value={String(r.id)}>
+                              {rootCaption(r)}
+                            </option>{/each}
+                        </select>
+                      </label>
                     </div>
                     <div class="buttons">
-                      {#if ['running', 'queued'].includes(current.state)}<button
-                          disabled={pending}
-                          onclick={() => run('cancel', { id: current!.id })}
+                      <button
+                        class="primary"
+                        disabled={pending || !programId || !url}
+                        onclick={() =>
+                          run('run', { programId: Number(programId), url, rootId: runRoot ? Number(runRoot) : null })}
+                      >
+                        Queue run
+                      </button><button class="link" onclick={onprograms}>Program settings</button>
+                    </div>{:else}<div class="buttons">
+                      <button class="primary" onclick={onprograms}>Set up an external program</button>
+                    </div>{/if}
+                </section>
+              {:else if current}<section class="run" aria-label="Run">
+                  <header class="run-head">
+                    <span class="dot large {jobTone(current)}" aria-hidden="true"></span>
+                    <div class="run-title">
+                      <h2>{jobTitle(current)}</h2>
+                      <small>
+                        {[
+                          current.kind === 'program' ? current.label : 'Import',
+                          elapsed || jobState(current),
+                          current.exitCode ? `Exit ${current.exitCode}` : '',
+                        ]
+                          .filter(Boolean)
+                          .join(' · ')}
+                      </small>
+                    </div>
+                    {#if current.kind === 'program'}<div class="segmented" role="group" aria-label="Run view">
+                        <button aria-pressed={runView === 'overview'} onclick={() => setRunView('overview')}>
+                          Overview
+                        </button><button aria-pressed={runView === 'terminal'} onclick={() => setRunView('terminal')}>
+                          Terminal
+                        </button>
+                      </div>{/if}
+                    {#if ['running', 'queued'].includes(current.state)}<button
+                        disabled={pending}
+                        onclick={() => run('cancel', { id: current!.id })}
+                      >
+                        {current.kind === 'program' ? 'Stop' : 'Cancel'}
+                      </button>{:else if current.kind === 'program' && current.retryable}<button
+                        class="primary"
+                        disabled={pending}
+                        title="Run the same command again in the same folder; output from both attempts is collected"
+                        onclick={() => run('retry', { id: current!.id })}
+                      >
+                        Retry
+                      </button>{/if}
+                  </header>
+                  {#if current.kind === 'program' && runView === 'terminal'}<div class="terminal-pane">
+                      <pre
+                        class="terminal-output fill"
+                        aria-label="Program terminal"
+                        bind:this={terminal}
+                        onscroll={() => {
+                          if (terminal)
+                            following = terminal.scrollHeight - terminal.scrollTop - terminal.clientHeight < 40;
+                        }}>{log ||
+                          (['running', 'queued'].includes(current.state)
+                            ? 'Waiting for program output…'
+                            : 'No captured output.')}</pre>
+                      {#if !following}<button
+                          class="jump"
+                          onclick={() => {
+                            following = true;
+                            if (terminal) terminal.scrollTop = terminal.scrollHeight;
+                          }}
                         >
-                          {current.kind === 'program' ? 'Stop process' : 'Cancel import'}
-                        </button>{/if}{#if current.kind === 'program' && current.retryable}<button
+                          Jump to latest ↓
+                        </button>{/if}
+                    </div>{:else}<div class="zen">
+                      {#if current.kind === 'program' || current.total}<div class="progress-row" role="status">
+                          <span class="count">
+                            {#if current.kind === 'program'}{#if music.length}<strong>{watch?.complete ?? 0}</strong> of {music.length}
+                                ready{:else if current.state === 'running'}Waiting for tracks{:else}No new tracks{/if}{:else}<strong>
+                                {current.progress}
+                              </strong>
+                              of {current.total} files{/if}
+                          </span>
+                          {#if !current.error}<span class="whisper" title={statusText}>{statusText}</span>{/if}
+                        </div>
+                        <div class="line" aria-hidden="true">
+                          <i class:live={current.state === 'running'} style={`width:${share * 100}%`}></i>
+                        </div>{:else if !current.error}<p class="whisper">{current.phase}</p>{/if}
+                      {#if current.error}<p class="error" role="alert">{current.error}</p>{/if}
+                      {#each current.warnings as warning}<p class="quiet">{warning}</p>{/each}
+                      {#if current.kind === 'program' && music.length}<ul
+                          class="files"
+                          aria-label="New music files in the working folder"
+                        >
+                          {#each music as f (`${f.folder}/${f.name}`)}<li
+                              class={f.status}
+                              title={f.folder ? `${f.folder}/${f.name}` : f.name}
+                            >
+                              <span class="mark" aria-label={f.status === 'complete' ? 'Complete' : 'In progress'}>
+                                {f.status === 'complete' ? '✓' : ''}
+                              </span><span class="file-name">
+                                {f.status === 'partial' ? f.name.replace(/\.[^.]+$/, '') : f.name}
+                              </span><span class="file-size">
+                                {fileSize(f.bytes)}
+                              </span>
+                            </li>{/each}
+                        </ul>{/if}
+                    </div>{/if}
+                  {#if current.state === 'awaitingReview' || (current.kind === 'import' && current.state === 'complete') || (current.kind === 'import' && ['failed', 'interrupted', 'cancelled'].includes(current.state) && !current.published.length) || !['queued', 'running', 'awaitingReview', 'importing', 'removing'].includes(current.state)}<div
+                      class="buttons run-actions"
+                    >
+                      {#if current.state === 'awaitingReview'}<button
                           class="primary"
                           disabled={pending}
-                          title="Run the same command again in the same folder; output from both attempts is collected"
-                          onclick={() => run('retry', { id: current!.id })}
+                          onclick={() => {
+                            if (review?.fromRun === current!.id) tab = 'imports';
+                            else void run('handoff', { id: current!.id });
+                          }}
                         >
-                          Retry
-                        </button>{/if}<button onclick={collapse}>Close terminal</button>
-                    </div>
-                  </header>
-                  <p class="phase" role="status">{current.phase}</p>
-                  {#if current.origin}<small>
-                      {current.kind === 'import' ? 'Discovery destination' : 'Import destination'}: {current.origin
-                        .destination.label} · From {current.origin.scopeLabel}
-                    </small>{/if}{#if current.total}<progress
-                      max={Math.max(current.total, current.progress)}
-                      value={current.progress}
-                    ></progress><small>{current.progress} / {current.total} files</small>{/if}{#if current.error}<p
-                      class="error"
-                      role="alert"
+                          Review import
+                        </button><button disabled={pending} onclick={() => run('skipHandoff', { id: current!.id })}>
+                          Keep output and continue
+                        </button>{/if}{#if current.kind === 'import' && current.state === 'complete'}<button
+                          class="primary"
+                          onclick={() => onlibrary(current!.rootId)}
+                        >
+                          Show in library
+                        </button><button disabled={pending} onclick={() => (removeJob = current)}>
+                          Remove imported content…
+                        </button>{/if}{#if current.kind === 'import' && ['failed', 'interrupted', 'cancelled'].includes(current.state) && !current.published.length}<button
+                          disabled={pending || !!review}
+                          onclick={async () => {
+                            await run('retry', { id: current!.id });
+                            tab = 'imports';
+                          }}
+                        >
+                          Review source again
+                        </button>{/if}{#if !['queued', 'running', 'awaitingReview', 'importing', 'removing'].includes(current.state)}<button
+                          class="link"
+                          disabled={pending}
+                          onclick={() => run('remove', { id: current!.id })}
+                        >
+                          Remove entry
+                        </button>{/if}
+                    </div>{/if}
+                  {#if current.origin || watch?.folder || current.stage || current.published.length}<details
+                      class="recovery"
                     >
-                      {current.error}
-                    </p>{/if}{#each current.warnings as warning}<p>{warning}</p>{/each}
-                  {#if current.kind === 'program'}<pre
-                      class="terminal-output"
-                      bind:this={terminal}
-                      onscroll={() => {
-                        if (terminal)
-                          following = terminal.scrollHeight - terminal.scrollTop - terminal.clientHeight < 40;
-                      }}>{log ||
-                        (['running', 'queued'].includes(current.state)
-                          ? 'Waiting for program output…'
-                          : 'No captured output.')}</pre>
-                    {#if !following}<button
-                        onclick={() => {
-                          following = true;
-                          if (terminal) terminal.scrollTop = terminal.scrollHeight;
-                        }}
-                      >
-                        Jump to latest
-                      </button>{/if}{/if}
-                  <div class="buttons">
-                    {#if current.state === 'awaitingReview'}<button
-                        class="primary"
-                        disabled={pending}
-                        onclick={() => {
-                          if (review?.fromRun === current!.id) tab = 'imports';
-                          else void run('handoff', { id: current!.id });
-                        }}
-                      >
-                        Review import
-                      </button><button disabled={pending} onclick={() => run('skipHandoff', { id: current!.id })}>
-                        Keep output and continue
-                      </button>{/if}{#if current.kind === 'import' && current.state === 'complete'}<button
-                        class="primary"
-                        onclick={() => onlibrary(current!.rootId)}
-                      >
-                        Show in library
-                      </button><button disabled={pending} onclick={() => (removeJob = current)}>
-                        Remove imported content…
-                      </button>{/if}{#if current.kind === 'import' && ['failed', 'interrupted', 'cancelled'].includes(current.state) && !current.published.length}<button
-                        disabled={pending || !!review}
-                        onclick={async () => {
-                          await run('retry', { id: current!.id });
-                          tab = 'imports';
-                        }}
-                      >
-                        Review source again
-                      </button>{/if}{#if !['queued', 'running', 'awaitingReview', 'importing', 'removing'].includes(current.state)}<button
-                        disabled={pending}
-                        onclick={() => run('remove', { id: current!.id })}
-                      >
-                        Remove finished entry
-                      </button>{/if}
-                  </div>
-                  {#if current.stage || current.published.length}<details class="recovery">
-                      <summary>Output and recovery locations</summary>{#if current.stage}<p>
+                      <summary>Details</summary>
+                      {#if current.origin}<p>
+                          {current.kind === 'import' ? 'Discovery destination' : 'Import destination'}: {current.origin
+                            .destination.label} · From {current.origin.scopeLabel}
+                        </p>{/if}{#if watch?.folder}<p>
+                          Working folder: {watch.folder}
+                        </p>{/if}{#if others || watch?.truncated}<p>
+                          {others ? `${others} other new ${others === 1 ? 'file' : 'files'}` : ''}{watch?.truncated
+                            ? ' · list shows the newest files only'
+                            : ''}
+                        </p>{/if}{#if current.stage}<p>
                           {current.stage}
                         </p>{/if}{#if current.publicationStage}<p>
                           {current.publicationStage}
@@ -536,9 +689,17 @@
                         </p>{/each}
                     </details>{/if}
                 </section>
-              {:else}<h2>Your tools, alongside your music</h2>
-                <p>Send a release from Discover to monitor its program here.</p>
-                <button onclick={() => (tab = 'programs')}>Configure external programs</button>{/if}
+              {:else}<div class="zen empty-state">
+                  <p>No runs yet</p>
+                  <div class="buttons">
+                    <button class="primary" onclick={() => (manual = true)}>Run a URL</button><button
+                      class="link"
+                      onclick={onprograms}
+                    >
+                      Program settings
+                    </button>
+                  </div>
+                </div>{/if}
             </div>
           </div>{/if}
       </div>{/if}
@@ -578,6 +739,14 @@
   button.primary {
     background: var(--accent);
     color: var(--on-accent);
+    border-color: var(--accent);
+  }
+  button.link {
+    border-color: transparent;
+    color: var(--muted);
+  }
+  button.link:hover:not(:disabled) {
+    color: var(--ink);
   }
   .activity-strip {
     display: flex;
@@ -632,48 +801,131 @@
   }
   .activity-layout {
     display: grid;
-    grid-template-columns: 210px minmax(0, 1fr);
+    grid-template-columns: 220px minmax(0, 1fr);
     flex: 1;
     min-height: 0;
     min-width: 0;
     grid-template-rows: minmax(0, 1fr);
     overflow: hidden;
   }
+  /* Run list */
   .job-list {
     display: flex;
     flex-direction: column;
-    gap: 5px;
-    padding: 12px;
+    gap: 2px;
+    padding: 10px 8px 12px;
     border-right: 1px solid var(--line);
     min-width: 0;
     min-height: 0;
     overflow: auto;
   }
-  .job-list button {
+  .list-tools {
+    display: flex;
+    justify-content: space-between;
+    gap: 4px;
+    margin-bottom: 6px;
+  }
+  .quiet-button {
+    border-color: transparent;
+    color: var(--muted);
+    padding: 5px 8px;
+  }
+  .quiet-button:hover:not(:disabled),
+  .quiet-button.on {
+    color: var(--accent);
+  }
+  .quiet-button:disabled {
+    opacity: 0.45;
+  }
+  .job {
     text-align: left;
     display: grid;
-    gap: 7px;
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: start;
+    gap: 10px;
+    padding: 8px 10px;
     border-color: transparent;
+    border-radius: 6px;
     overflow-wrap: anywhere;
   }
-  .job-list button.active {
-    background: var(--panel);
-    border-color: var(--accent);
+  .job:hover {
+    background: color-mix(in srgb, var(--panel) 60%, transparent);
   }
-  .job-list strong {
+  .job.active {
+    background: var(--panel);
+  }
+  .job-text {
+    display: grid;
+    gap: 3px;
+    min-width: 0;
+  }
+  .job strong {
     font-size: 12px;
     font-weight: 500;
   }
-  .job-list span,
-  .job-list small {
+  .job span span,
+  .job small {
     color: var(--muted);
     font-size: 10px;
   }
+  .dot {
+    width: 7px;
+    height: 7px;
+    margin-top: 5px;
+    border-radius: 50%;
+    background: var(--muted);
+    opacity: 0.5;
+    flex: none;
+  }
+  .dot.large {
+    width: 8px;
+    height: 8px;
+    margin-top: 7px;
+  }
+  .dot.live,
+  .dot.ready,
+  .dot.done {
+    background: var(--accent);
+    opacity: 1;
+  }
+  .dot.done {
+    opacity: 0.55;
+  }
+  .dot.queued {
+    background: transparent;
+    box-shadow: inset 0 0 0 1.5px var(--muted);
+  }
+  .dot.failed {
+    background: var(--error);
+    opacity: 1;
+  }
+  .dot.live {
+    animation: breathe 2.4s ease-in-out infinite;
+  }
+  @keyframes breathe {
+    0%,
+    100% {
+      box-shadow: 0 0 0 0 color-mix(in srgb, var(--accent) 45%, transparent);
+    }
+    50% {
+      box-shadow: 0 0 0 5px color-mix(in srgb, var(--accent) 0%, transparent);
+    }
+  }
+  /* Detail */
   .job-detail {
-    padding: 16px 20px;
+    padding: 18px 24px;
     min-width: 0;
     min-height: 0;
     overflow: auto;
+    display: flex;
+    flex-direction: column;
+  }
+  .run {
+    display: flex;
+    flex-direction: column;
+    flex: 1;
+    min-height: 0;
+    width: 100%;
   }
   h2 {
     font-size: 17px;
@@ -687,11 +939,44 @@
     line-height: 1.65;
     overflow-wrap: anywhere;
   }
-  header:not(.activity-strip) {
+  /* Stays put while the file list scrolls, so the view toggle and Stop are always at hand. */
+  .run-head {
     display: flex;
-    justify-content: space-between;
-    align-items: center;
-    gap: 15px;
+    align-items: flex-start;
+    gap: 12px;
+    flex-wrap: wrap;
+    position: sticky;
+    top: -18px;
+    z-index: 1;
+    margin-top: -18px;
+    padding: 18px 0 8px;
+    background: var(--field);
+  }
+  .run-title {
+    flex: 1;
+    min-width: 160px;
+  }
+  .run-title h2 {
+    font-size: 15px;
+    margin-bottom: 1px;
+  }
+  .segmented {
+    display: inline-flex;
+    padding: 2px;
+    border: 1px solid var(--line);
+    border-radius: 7px;
+    background: var(--canvas);
+  }
+  .segmented button {
+    border: 0;
+    border-radius: 5px;
+    padding: 4px 10px;
+    color: var(--muted);
+  }
+  .segmented button[aria-pressed='true'] {
+    background: var(--panel);
+    color: var(--ink);
+    box-shadow: 0 1px 2px #0002;
   }
   .buttons {
     display: flex;
@@ -700,8 +985,150 @@
     flex-wrap: wrap;
     margin: 10px 0;
   }
-  .phase {
-    margin: 10px 0 3px;
+  .run-actions,
+  .run .recovery {
+    margin-left: 20px;
+  }
+  .run-actions {
+    margin-top: 14px;
+  }
+  /* Overview: one number, one line of progress, one line of status, then the files. */
+  .zen {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    margin-top: 18px;
+    padding-left: 20px;
+    min-width: 0;
+  }
+  .zen p {
+    margin: 0;
+  }
+  .progress-row {
+    display: flex;
+    align-items: baseline;
+    gap: 16px;
+    min-width: 0;
+  }
+  .count {
+    flex: none;
+    font-size: 12px;
+    color: var(--muted);
+  }
+  .count strong {
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--ink);
+    font-variant-numeric: tabular-nums;
+  }
+  .progress-row .whisper {
+    flex: 1;
+    min-width: 0;
+    text-align: right;
+  }
+  .line {
+    height: 2px;
+    border-radius: 1px;
+    background: color-mix(in srgb, var(--line) 70%, transparent);
+    overflow: hidden;
+  }
+  .line i {
+    display: block;
+    height: 100%;
+    background: var(--accent);
+    transition: width 0.6s ease;
+  }
+  .line i.live {
+    min-width: 6%;
+    animation: glow 2.4s ease-in-out infinite;
+  }
+  @keyframes glow {
+    50% {
+      opacity: 0.45;
+    }
+  }
+  .whisper {
+    font:
+      10.5px/1.6 Consolas,
+      monospace;
+    color: var(--muted);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .quiet {
+    color: var(--muted);
+  }
+  /* Wide drawers flow the tracks into columns (top to bottom, so track order still reads naturally). */
+  .files {
+    list-style: none;
+    margin: 8px 0 0;
+    padding: 0;
+    columns: 420px;
+    column-gap: 48px;
+  }
+  .files li {
+    break-inside: avoid;
+    display: grid;
+    grid-template-columns: 14px minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 12px;
+    padding: 5px 0;
+    font-size: 12px;
+  }
+  .mark {
+    color: var(--accent);
+    font-size: 11px;
+    line-height: 1;
+    text-align: center;
+  }
+  .files li:not(.complete) .mark::before {
+    content: '';
+    display: inline-block;
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    border: 1.5px solid color-mix(in srgb, var(--muted) 50%, transparent);
+    border-top-color: var(--accent);
+    animation: spin 1.1s linear infinite;
+  }
+  @keyframes spin {
+    to {
+      transform: rotate(360deg);
+    }
+  }
+  .file-name {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .files li:not(.complete) .file-name {
+    color: var(--muted);
+  }
+  .file-size {
+    font-size: 10px;
+    color: var(--muted);
+    opacity: 0.7;
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+  }
+  .empty-state {
+    margin: auto;
+    max-width: 420px;
+    text-align: center;
+    align-items: center;
+  }
+  .empty-state .buttons {
+    justify-content: center;
+  }
+  /* Terminal */
+  .terminal-pane {
+    position: relative;
+    flex: 1;
+    min-height: 120px;
+    display: flex;
+    margin-top: 12px;
   }
   .terminal-output {
     min-height: 65px;
@@ -718,6 +1145,20 @@
       11px/1.7 Consolas,
       monospace;
     user-select: text;
+  }
+  .terminal-output.fill {
+    flex: 1;
+    margin: 0;
+    max-height: none;
+  }
+  .jump {
+    position: absolute;
+    right: 14px;
+    bottom: 12px;
+    background: var(--panel);
+    border-radius: 999px;
+    padding: 5px 12px;
+    box-shadow: 0 2px 8px #0003;
   }
   .review-tabs {
     display: flex;
@@ -737,30 +1178,28 @@
   .recovery {
     font-size: 11px;
     margin-top: 10px;
+    color: var(--muted);
   }
-  .program-content {
-    flex: 1;
-    min-height: 0;
-    overflow: auto;
-    padding: 20px;
-    max-width: 1100px;
-  }
+  /* Run a URL */
   .manual-run {
-    margin-top: 22px;
-    font-size: 12px;
+    max-width: 760px;
   }
   .manual-fields {
     display: flex;
     gap: 12px;
     align-items: end;
     flex-wrap: wrap;
-    margin-top: 16px;
+    margin-top: 14px;
   }
   .manual-fields label {
     display: grid;
     gap: 7px;
     font-size: 11px;
     min-width: 0;
+  }
+  .manual-fields label.grow {
+    flex: 1;
+    min-width: 200px;
   }
   .manual-fields input,
   .manual-fields select {
@@ -793,16 +1232,23 @@
   .remove-confirm::backdrop {
     background: #0008;
   }
-  progress {
-    width: 100%;
-    margin-top: 12px;
+  @media (prefers-reduced-motion: reduce) {
+    .dot.live,
+    .line i.live,
+    .files li:not(.complete) .mark::before {
+      animation: none;
+    }
   }
   @media (max-width: 760px) {
     .activity-layout {
-      grid-template-columns: 145px minmax(0, 1fr);
+      grid-template-columns: 150px minmax(0, 1fr);
     }
     .job-list {
-      padding: 8px;
+      padding: 8px 4px;
+    }
+    .list-tools {
+      flex-direction: column;
+      align-items: flex-start;
     }
     .job-detail {
       padding: 12px;
@@ -830,7 +1276,7 @@
   @media (max-width: 480px) {
     .activity-layout {
       grid-template-columns: 1fr;
-      grid-template-rows: 70px minmax(0, 1fr);
+      grid-template-rows: auto minmax(0, 1fr);
     }
     .job-list {
       flex-direction: row;
@@ -839,13 +1285,14 @@
       border-bottom: 1px solid var(--line);
       overflow: auto;
     }
-    .job-list button {
+    .list-tools {
+      flex-direction: column;
+      margin: 0;
+    }
+    .job {
       min-width: 130px;
       max-width: 180px;
       flex: none;
-    }
-    .job-detail {
-      overflow: auto;
     }
     .activity-summary {
       display: none;
@@ -858,10 +1305,6 @@
     }
     .drawer-content {
       max-height: calc(100vh / var(--font-scale, 1) - 285px);
-    }
-    header:not(.activity-strip) {
-      flex-wrap: wrap;
-      gap: 6px;
     }
   }
 </style>

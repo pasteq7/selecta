@@ -611,6 +611,7 @@
         bind:reference={lib.discoveryReference}
         bind:tab={lib.discoveryTab}
         bind:settingsOpen={lib.settingsOpen}
+        bind:settingsSection={lib.settingsSection}
         roots={lib.roots}
         onplay={() => lib.playerToken++}
         {playbackSettings}
@@ -631,6 +632,10 @@
   selectedRoot={lib.rootId}
   requestedRun={lib.requestedRun}
   onstatus={(count) => (lib.activityCount = count)}
+  onprograms={() => {
+    lib.settingsSection = 'programs';
+    openSettings();
+  }}
   oncomplete={transferComplete}
   onlibrary={(id) => {
     clearTimeout(lib.debounce);

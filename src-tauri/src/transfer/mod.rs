@@ -7,6 +7,7 @@ mod programs;
 mod removal;
 #[cfg(test)]
 mod tests;
+mod watch;
 use crate::library::err;
 use crate::library::{self, Result};
 pub use programs::{Program, ProgramDraft};
@@ -150,6 +151,7 @@ pub struct Service {
     wake: Condvar,
     sequence: AtomicU64,
     stop: AtomicBool,
+    watchers: Mutex<HashMap<u64, watch::Tracker>>,
 }
 impl Service {
     pub fn new(lib: Arc<library::Library>) -> Result<Arc<Self>> {
@@ -217,6 +219,7 @@ impl Service {
                     .as_millis() as u64,
             ),
             stop: AtomicBool::new(false),
+            watchers: Mutex::new(HashMap::new()),
         });
         let s = service.clone();
         std::thread::spawn(move || s.worker());

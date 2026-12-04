@@ -47,6 +47,7 @@
     reference = $bindable(null),
     tab = $bindable(),
     settingsOpen = $bindable(false),
+    settingsSection = $bindable('library'),
     roots,
     onplay,
     playbackSettings,
@@ -59,6 +60,7 @@
     reference?: DiscoveryReference | null;
     tab: 'discover' | 'wishlist';
     settingsOpen?: boolean;
+    settingsSection?: string;
     roots: Root[];
     onplay: () => void;
     playbackSettings: Snippet;
@@ -159,7 +161,6 @@
   let focusId = $state<string | null>(null),
     previewId = $state<string | null>(null),
     previewBusy = $state(false),
-    settingsSection = $state('library'),
     preparing = $state(false),
     starting = $state(false),
     contextLoading = $state(false),

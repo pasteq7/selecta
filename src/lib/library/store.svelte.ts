@@ -130,6 +130,7 @@ class LibraryStore {
   screen = $state<Screen>('library');
   discoveryTab = $state<DiscoveryTab>('discover');
   settingsOpen = $state(false);
+  settingsSection = $state('library');
   transferTab = $state<import('../transfers').TransferTab>('imports');
   rootId = $state<number | null>(null);
   search = $state('');

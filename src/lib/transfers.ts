@@ -49,7 +49,22 @@ export type TransferStatus = {
   revision: number;
   reviewError: string | null;
 };
-export type TransferTab = 'imports' | 'programs' | 'activity' | 'ai';
+export type TransferTab = 'imports' | 'activity' | 'ai';
+/** A file a program run created in its working folder; see `transfer::watch`. */
+export type WatchedFile = {
+  name: string;
+  folder: string;
+  bytes: number;
+  modified: number;
+  status: 'complete' | 'writing' | 'partial' | 'other';
+};
+export type FolderWatch = {
+  folder: string | null;
+  live: boolean;
+  files: WatchedFile[];
+  complete: number;
+  truncated: boolean;
+};
 export type ImportDraft = {
   id: number;
   root: string;
@@ -86,4 +101,38 @@ export function jobState(job: TransferJob) {
       } as Record<string, string>
     )[job.state] ?? job.state
   );
+}
+export function fileSize(bytes: number) {
+  if (bytes < 1024) return `${bytes} B`;
+  const units = ['KB', 'MB', 'GB', 'TB'];
+  let value = bytes / 1024,
+    unit = 0;
+  while (value >= 1024 && unit < units.length - 1) {
+    value /= 1024;
+    unit++;
+  }
+  return `${value < 10 ? value.toFixed(1) : Math.round(value)} ${units[unit]}`;
+}
+/** Tone of a job's status dot: live work, needs attention, done well, or went wrong. */
+export function jobTone(job: TransferJob) {
+  if (['running', 'importing', 'removing'].includes(job.state)) return 'live';
+  if (job.state === 'awaitingReview') return 'ready';
+  if (job.state === 'queued') return 'queued';
+  if (job.state === 'complete') return 'done';
+  if (['failed', 'interrupted'].includes(job.state)) return 'failed';
+  return 'idle';
+}
+/**
+ * A program's log line without the machine noise in front of it: timestamps, log levels and
+ * logger targets ("2026-12-04T21:39:36Z INFO album{1}:track{4}: lucida::downloaders: Fixing tags"
+ * becomes "Fixing tags" style text), so the overview reads as a sentence.
+ */
+export function tidyLogLine(line: string) {
+  return line
+    .replace(/^\[stderr\]\s*/, '')
+    .replace(/^\[?\d{4}-\d\d-\d\d[T ][\d:.,]+(?:Z|[+-]\d\d:?\d\d)?\]?\s*/, '')
+    .replace(/^\[?(?:TRACE|DEBUG|INFO|WARN|WARNING|ERROR)\]?:?\s+/i, '')
+    .replace(/^(?:[\w.-]+(?:\{[^}]*\})?:)+\s+/, '')
+    .replace(/^\w+(?:::\w+)+:\s+/, '')
+    .trim();
 }

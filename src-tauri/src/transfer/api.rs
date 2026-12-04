@@ -59,6 +59,9 @@ pub enum Action {
     Log {
         id: u64,
     },
+    Watch {
+        id: u64,
+    },
     Handoff {
         id: u64,
     },
@@ -193,6 +196,7 @@ pub async fn transfer_action(
                 serde_json::Value::Null
             }
             Action::Log { id } => serde_json::json!(service.log(id)?),
+            Action::Watch { id } => serde_json::to_value(service.watch(id)?).map_err(err)?,
             Action::Handoff { id } => serde_json::to_value(service.handoff(id)?).map_err(err)?,
             Action::SkipHandoff { id } => {
                 service.skip_handoff(id)?;

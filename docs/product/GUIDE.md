@@ -37,7 +37,7 @@ Playback behaviour and output limits: [FEATURES](FEATURES.md#playback). Gapless 
 
 **Imports** accepts native-selected/dropped folders and ZIPs. Choose a music root and a real destination directory, then review genre/comment options and source cleanup (all initially off). Import stages and verifies copies before no-overwrite publication. ZIP originals and failure/recovery output remain. **Activity** shows progress, errors, source/recovery locations and interrupted imports. Successful imports refresh their destination root.
 
-**Programs** stores an explicitly chosen executable, literal arguments (one per line), custom/selected-root working directory and optional auto-open review. Use `{url}` or `{amazonUrl}`; otherwise the HTTP/HTTPS URL is inserted first. Runs execute directly without a shell, FIFO. **Stop process tree** terminates descendants. Only new output enters review; existing/modified/renamed existing files are excluded. Auto-open never imports: click **Import program output** explicitly. Failed/stopped runs retain output and skip handoff.
+**Settings › External programs** stores an explicitly chosen executable, literal arguments (one per line), custom/selected-root working directory and optional auto-open review. Use `{url}` or `{amazonUrl}`; otherwise the HTTP/HTTPS URL is inserted first. Runs execute directly without a shell, FIFO. **Stop process tree** terminates descendants. Only new output enters review; existing/modified/renamed existing files are excluded. Auto-open never imports: click **Import program output** explicitly. Failed/stopped runs retain output and skip handoff.
 
 Import safety rules: [FEATURES](FEATURES.md#imports).
 
