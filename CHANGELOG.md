@@ -7,6 +7,7 @@ Test commands, verification notes and the reasoning behind a change belong in th
 
 ## [Unreleased]
 
+- Discover's default AI prompt is shorter and no longer steers away from well-known records: famous classics and deep cuts are judged on fit alone.
 - Settings > Appearance is laid out like Playback: grouped into Theme, Text and Player bar, with each control lined up on the right and a larger font preview.
 - Imports tag genre from the folder name and remove comment tags from copies by default.
 - Discover's Liked only switch bases suggestions only on the tracks you liked in the chosen genre, folder or playlist.
