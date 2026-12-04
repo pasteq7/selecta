@@ -7,6 +7,8 @@ Test commands, verification notes and the reasoning behind a change belong in th
 
 ## [Unreleased]
 
+## [0.1.8] - 2026-12-04
+
 - A quieter sidebar: a thin accent mark on the selected row, soft fades at the scroll edges, and the active filter in the heading with × to clear it (replacing the "All …" row). Play loading rings no longer wobble.
 - Clicked buttons and tabs no longer grow a focus border when you press a key afterwards (Space to play, a shortcut, switching back to the app); the border shows only while you move around with Tab or the arrow keys.
 - In Discover's From my library, changing Familiar / Further / Wild, Any / Albums / Tracks, Liked only, the direction or the record count no longer clears the page: finds and the album review stay put while the request updates.
@@ -114,7 +116,8 @@ First public release.
 - New Cuecut app icon; the title bar and taskbar icons follow the theme.
 - Bundled fonts, app-wide tooltips and consistent switches.
 
-[Unreleased]: https://github.com/pasteq7/selecta/compare/v0.1.7...HEAD
+[Unreleased]: https://github.com/pasteq7/selecta/compare/v0.1.8...HEAD
+[0.1.8]: https://github.com/pasteq7/selecta/compare/v0.1.7...v0.1.8
 [0.1.7]: https://github.com/pasteq7/selecta/compare/v0.1.6...v0.1.7
 [0.1.6]: https://github.com/pasteq7/selecta/compare/v0.1.5...v0.1.6
 [0.1.5]: https://github.com/pasteq7/selecta/compare/v0.1.4...v0.1.5
