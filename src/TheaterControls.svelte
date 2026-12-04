@@ -2,6 +2,7 @@
   import { tick } from 'svelte';
   import Icon from './Icon.svelte';
   import { duration, type Session } from './lib/types';
+  import SeekBar from './SeekBar.svelte';
 
   // Theater's bottom bar: always the player bar's Minimal layout (Previous, Play, Next, seek bar, volume), plus a
   // ⋯ More tray (toggles, Queue) and a lit Leave Theater button at the far right. Theater owns the session and native calls.
@@ -240,19 +241,13 @@
     </div>
   </div>
   <div class="timeline">
-    <span>{duration(position)}</span><input
-      aria-label="Playback position"
-      type="range"
-      min="0"
-      max={Math.max(0.01, (session?.player.duration ?? 0) - 0.01)}
-      step=".01"
+    <span>{duration(Math.floor(position))}</span><SeekBar
       value={position}
-      style={`--range-fill:${Math.min(100, (100 * position) / Math.max(0.01, session?.player.duration ?? 0))}%`}
+      max={Math.max(0.01, (session?.player.duration ?? 0) - 0.01)}
       disabled={!!session?.preview || !session?.player.running}
-      oninput={(e) => onscrub(Number(e.currentTarget.value))}
-      onchange={(e) => onseek(Number(e.currentTarget.value))}
-      onpointerup={onscrubend}
-      onpointercancel={onscrubend}
+      oninput={onscrub}
+      onchange={onseek}
+      onrelease={onscrubend}
     /><span>{duration(session?.player.duration ?? 0)}</span>
   </div>
 </div>
@@ -290,10 +285,6 @@
     font-size: 11px;
     color: var(--muted);
     font-variant-numeric: tabular-nums;
-  }
-  .timeline input {
-    flex: 1;
-    min-width: 0;
   }
   /* Like the player bar: Previous, Play, Next centred; volume, More and Leave Theater (far right) at the right edge without
      pushing transport off centre. */

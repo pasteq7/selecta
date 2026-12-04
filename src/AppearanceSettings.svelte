@@ -1,6 +1,6 @@
 <script lang="ts">
   import { saveAlbumMode } from './lib/albumTheme';
-  import { seekView, setSeekStyle, type SeekStyle } from './lib/seekStyle.svelte';
+  import { seekView, setSeekMotion, setSeekStyle, type SeekMotion, type SeekStyle } from './lib/seekStyle.svelte';
   import {
     appearance,
     applyAppearance,
@@ -163,6 +163,21 @@
       >
         <option value="line">Plain line · Default</option>
         <option value="wave">Waveform</option>
+      </select>
+    </label>
+    <label class="row">
+      <span class="text">
+        <b>Seek bar motion</b><small>
+          Linear glides at a steady speed; step jumps each time the player reports, twice a second.
+        </small>
+      </span>
+      <select
+        aria-label="Seek bar motion"
+        value={seekView.motion}
+        onchange={(e) => setSeekMotion(e.currentTarget.value as SeekMotion)}
+      >
+        <option value="linear">Linear · Default</option>
+        <option value="step">Step</option>
       </select>
     </label>
   </div>

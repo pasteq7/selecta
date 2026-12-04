@@ -19,6 +19,8 @@
   import { seekView, setSeekStyle } from './lib/seekStyle.svelte';
   import { artworkPalette } from './lib/palette';
   import { onPush, PLAYER_STATUS } from './lib/push';
+  import { playhead } from './lib/playhead.svelte';
+  import SeekBar from './SeekBar.svelte';
   let {
     refreshToken,
     ontrack,
@@ -452,9 +454,10 @@
   let scrubbing = false;
   let seekTarget: number | null = null;
   let seekSending = false;
-  const shownPosition = $derived(scrub ?? session?.player.position ?? 0);
-  const positionFill = $derived(Math.min(100, (100 * shownPosition) / Math.max(0.01, session?.player.duration ?? 0)));
+  const head = playhead(() => session?.player);
+  const shownPosition = $derived(scrub ?? head.value);
   let waveReady = $state(false);
+  const positionFill = $derived(Math.min(100, (100 * shownPosition) / Math.max(0.01, session?.player.duration ?? 0)));
   function onscrub(seconds: number) {
     scrubbing = true;
     scrub = seconds;
@@ -855,7 +858,7 @@
       </div>
     </div>
     {#if shows('timeline')}<div class="timeline">
-        <span>{duration(shownPosition)}</span>
+        <span>{duration(Math.floor(shownPosition))}</span>
         <div class="seek" class:wave={waveReady && seekView.style === 'wave'}>
           {#if seekView.style === 'wave'}<Waveform
               trackId={session?.preview ? null : (session?.current?.id ?? null)}
@@ -863,19 +866,16 @@
               duration={session?.player.duration ?? 0}
               fill={positionFill}
               bind:ready={waveReady}
-            />{/if}<input
-            style={`--range-fill:${positionFill}%`}
-            aria-label="Playback position"
-            type="range"
-            min="0"
-            max={Math.max(0.01, (session?.player.duration ?? 0) - 0.01)}
-            step=".01"
+            />{/if}<SeekBar
             value={shownPosition}
+            max={Math.max(0.01, (session?.player.duration ?? 0) - 0.01)}
             disabled={blocked || !session?.player.running}
-            oninput={(e) => onscrub(Number(e.currentTarget.value))}
-            onchange={(e) => seekTo(Number(e.currentTarget.value))}
-            onpointerup={settleScrub}
-            onpointercancel={settleScrub}
+            thumb={waveReady && seekView.style === 'wave' ? 'bar' : 'dot'}
+            line={!(waveReady && seekView.style === 'wave')}
+            height={waveReady && seekView.style === 'wave' ? 22 : 18}
+            oninput={onscrub}
+            onchange={seekTo}
+            onrelease={settleScrub}
           />
         </div>
         <span>{duration(session?.player.duration ?? 0)}</span>
@@ -1281,35 +1281,6 @@
     display: flex;
     align-items: center;
     height: 22px;
-  }
-  .seek input {
-    position: relative;
-    flex: 1;
-    width: 100%;
-    min-width: 0;
-  }
-  /* With a waveform behind it the slider drops its own line and keeps a slim playhead. */
-  .seek.wave input {
-    height: 22px;
-  }
-  .seek.wave input::-webkit-slider-runnable-track {
-    height: 22px;
-    background: transparent;
-  }
-  .seek.wave input::-webkit-slider-thumb {
-    width: 4px;
-    height: 22px;
-    margin-top: 0;
-    border-radius: 2px;
-    opacity: 0;
-    transition:
-      opacity 0.15s,
-      box-shadow 0.15s;
-  }
-  .seek.wave:hover input::-webkit-slider-thumb,
-  .seek.wave input:focus-visible::-webkit-slider-thumb,
-  .seek.wave input:active::-webkit-slider-thumb {
-    opacity: 1;
   }
   .output {
     display: flex;

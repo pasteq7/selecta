@@ -7,6 +7,8 @@ Test commands, verification notes and the reasoning behind a change belong in th
 
 ## [Unreleased]
 
+- Seek bars glide smoothly at a steady speed instead of jumping twice a second, and the playhead dot no longer seems to pulse as it moves. Settings › Appearance › Seek bar motion switches back to Step.
+
 ## [0.2.0] - 2026-12-04
 
 - Importing a program's output can delete that output from the program's working folder once the import is verified; only files the run created and that are unchanged are deleted. Import review options are remembered between imports.

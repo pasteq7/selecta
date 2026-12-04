@@ -8,6 +8,8 @@
   import Icon from './Icon.svelte';
   import Thumbnail from './Thumbnail.svelte';
   import { onPush, PLAYER_STATUS, watchVisibility } from './lib/push';
+  import { playhead } from './lib/playhead.svelte';
+  import SeekBar from './SeekBar.svelte';
   import { duration, message, type Session } from './lib/types';
 
   type Action = { kind: 'play' | 'pause' | 'next' | 'previous' } | { kind: 'seek'; seconds: number };
@@ -33,7 +35,8 @@
     session?.preview ? 'Discovery preview' : [track?.artist, track?.album].filter(Boolean).join(' · ')
   );
   const length = $derived(session?.player.duration ?? 0);
-  const position = $derived(Math.min(scrub ?? session?.player.position ?? 0, length || Infinity));
+  const head = playhead(() => session?.player);
+  const position = $derived(Math.min(scrub ?? head.value, length || Infinity));
   const seekable = $derived(!!session?.player.running && length > 0);
   const stepping = $derived(pending || !track || !!session?.preview);
 
@@ -122,19 +125,19 @@
       </div>
     </header>
     <div class="timeline">
-      <span class="time">{duration(position)}</span>
-      <input
-        type="range"
-        aria-label="Playback position"
-        style:--range-fill={`${length > 0 ? (100 * position) / length : 0}%`}
-        min="0"
-        max={Math.max(1, length)}
-        step="1"
+      <span class="time">{duration(Math.floor(position))}</span>
+      <SeekBar
         value={position}
+        max={Math.max(1, length)}
         disabled={!seekable || pending}
-        oninput={(e) => (scrub = Number(e.currentTarget.value))}
-        onchange={(e) => transport({ kind: 'seek', seconds: Number(e.currentTarget.value) })}
-        onpointercancel={() => (scrub = null)}
+        thumb="hover"
+        height={14}
+        oninput={(seconds) => (scrub = seconds)}
+        onchange={(seconds) => transport({ kind: 'seek', seconds })}
+        onrelease={() =>
+          setTimeout(() => {
+            if (!pending) scrub = null;
+          }, 0)}
       />
       <span class="time">{duration(length)}</span>
     </div>
@@ -257,21 +260,6 @@
     align-items: center;
     gap: 8px;
     padding-right: 6px;
-  }
-  .timeline input {
-    width: 100%;
-    height: 14px;
-  }
-  /* The thumb appears only while the timeline is pointed at, focused or dragged. */
-  .timeline input::-webkit-slider-thumb {
-    transform: scale(0);
-    transition: transform 0.12s;
-  }
-  .timeline input:is(:hover, :focus-visible, :active):enabled::-webkit-slider-thumb {
-    transform: scale(1);
-  }
-  .timeline input:disabled {
-    cursor: default;
   }
   .time {
     min-width: 30px;
