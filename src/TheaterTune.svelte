@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { onDestroy } from 'svelte';
   import {
     EFFECTS,
     KNOBS,
@@ -23,7 +24,10 @@
     view = $bindable(),
     queueMode = $bindable(),
     onqueuemode,
+    onpreview,
   }: {
+    /** The pointer or focus entered (true) or left (false) the spectrum options. */
+    onpreview: (on: boolean) => void;
     fx: EffectId;
     tunes: Record<string, Tune>;
     blur: number;
@@ -35,6 +39,10 @@
   const tune = $derived(tunes[fx]);
   // Spectrum options only matter while it can show.
   const spectrumOn = $derived(view.spectrum && view.controls === 'auto');
+  let hovering = false,
+    focused = false;
+  const sync = () => onpreview(hovering || focused);
+  onDestroy(() => onpreview(false));
 </script>
 
 {#snippet size(s: (typeof SIZES)[number] | typeof SPECTRUM_HEIGHT, disabled: boolean)}<label>
@@ -63,26 +71,40 @@
         {c.label}
       </button>{/each}
   </div>
-  <h2>Spectrum</h2>
-  <label class="check">
-    <input
-      type="checkbox"
-      checked={view.spectrum}
-      disabled={view.controls === 'always'}
-      onchange={(e) => (view.spectrum = e.currentTarget.checked)}
-    /><span>Show while controls are hidden</span>
-  </label>
-  <div class="effects">
-    {#each SPECTRUM_STYLES as s (s.id)}<button
-        class:on={s.id === view.spectrumStyle}
-        aria-pressed={s.id === view.spectrumStyle}
-        disabled={!spectrumOn}
-        onclick={() => (view.spectrumStyle = s.id)}
-      >
-        {s.label}
-      </button>{/each}
+  <!-- While the pointer or focus is in this section, Theater previews the spectrum in its real place. -->
+  <div
+    class="section"
+    role="group"
+    aria-label="Spectrum"
+    onpointerenter={() => ((hovering = true), sync())}
+    onpointerleave={() => ((hovering = false), sync())}
+    onfocusin={() => ((focused = true), sync())}
+    onfocusout={(e) => {
+      focused = e.currentTarget.contains(e.relatedTarget as Node | null);
+      sync();
+    }}
+  >
+    <h2>Spectrum</h2>
+    <label class="check">
+      <input
+        type="checkbox"
+        checked={view.spectrum}
+        disabled={view.controls === 'always'}
+        onchange={(e) => (view.spectrum = e.currentTarget.checked)}
+      /><span>Show while controls are hidden</span>
+    </label>
+    <div class="effects">
+      {#each SPECTRUM_STYLES as s (s.id)}<button
+          class:on={s.id === view.spectrumStyle}
+          aria-pressed={s.id === view.spectrumStyle}
+          disabled={!spectrumOn}
+          onclick={() => (view.spectrumStyle = s.id)}
+        >
+          {s.label}
+        </button>{/each}
+    </div>
+    {@render size(SPECTRUM_HEIGHT, !spectrumOn)}
   </div>
-  {@render size(SPECTRUM_HEIGHT, !spectrumOn)}
   <h2>Size</h2>
   {#each SIZES as s (s.key)}{@render size(s, false)}{/each}
   <h2>Queue</h2>
@@ -149,6 +171,10 @@
   .tune {
     max-height: calc(100cqh - 72px);
     overflow: auto;
+  }
+  .tune .section {
+    display: grid;
+    gap: 10px;
   }
   .tune h2 {
     margin: 0;

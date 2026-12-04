@@ -98,6 +98,9 @@
   const hidden = $derived(idle && view.controls === 'auto');
   // When the spectrum can never show, its row goes and the cover takes the room.
   const spectrumOn = $derived(view.spectrum && view.controls === 'auto');
+  // While the spectrum options are being edited, the controls step aside and the spectrum shows as a live preview.
+  let previewing = $state(false);
+  const peek = $derived(previewing && spectrumOn);
   let queueMode = $state<QueueMode>(loadQueueMode());
   $effect(() => {
     const saved = JSON.stringify({ queueMode });
@@ -317,6 +320,7 @@
   class:still={fx === 'none'}
   class:idle={hidden}
   class:no-spectrum={!spectrumOn}
+  class:peek
   style={tint}
   style:--cover-scale={view.cover}
   style:--text-scale={view.text}
@@ -368,6 +372,7 @@
       bind:view
       bind:queueMode
       onqueuemode={() => (showQueue = false)}
+      onpreview={(on) => (previewing = on)}
     />{/if}
   {#if askOnline}<div
       class="online-card"
@@ -479,7 +484,7 @@
     </ol>{/if}
   <!-- Stays mounted when turned off: its analysis also drives the backdrop effects and the cover's glow. -->
   <TheaterSpectrum
-    active={hidden && spectrumOn}
+    active={(hidden || peek) && spectrumOn}
     look={view.spectrumStyle}
     {playing}
     position={session?.player.position ?? 0}
@@ -544,6 +549,10 @@
   }
   .theater.no-spectrum {
     --spectrum-h: 0px;
+  }
+  .theater.peek :global(.controls) {
+    opacity: 0;
+    pointer-events: none;
   }
   /* Every command briefly disables all controls while it runs; delay the dimming so clicks don't make
      the whole UI blink. Controls that stay disabled still dim after the delay. */
