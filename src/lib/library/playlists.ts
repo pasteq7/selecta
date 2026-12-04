@@ -1,7 +1,8 @@
+import { tick } from 'svelte';
 import { invoke } from '@tauri-apps/api/core';
 import { message, type Playlist } from '../types';
 import { lib, type MenuItem, type Source } from './store.svelte';
-import { leavePlaylist, resetFocus, setView } from './navigation';
+import { leavePlaylist, playlistPlaces, rememberPlaylist, resetFocus, setView, type PlaylistPlace } from './navigation';
 import { load } from './browse';
 
 export async function refreshPlaylists() {
@@ -12,10 +13,11 @@ export async function refreshPlaylists() {
   }
 }
 
+/** Opens a playlist where it was last left this session (scroll, sort), or at the top the first time. */
 export function openPlaylist(id: number) {
   clearTimeout(lib.debounce);
   lib.followRequest++;
-  lib.genreNav++;
+  const token = ++lib.genreNav;
   lib.navigating = false;
   const before =
     lib.playlistId === null
@@ -38,12 +40,13 @@ export function openPlaylist(id: number) {
           albumKey: lib.albumKey,
           albumLabel: lib.albumLabel,
           offset: lib.offset,
-          scroll: document.querySelector('.results')?.scrollTop ?? 0,
+          scroll: lib.screen === 'library' ? (document.querySelector('.results')?.scrollTop ?? 0) : lib.libraryScroll,
         }
       : lib.beforePlaylist;
   resetFocus();
   lib.beforePlaylist = before;
   lib.lastPlaylistId = id;
+  lib.playlistGrid = false;
   lib.search = '';
   lib.genre = '';
   lib.unknownGenre = false;
@@ -56,33 +59,78 @@ export function openPlaylist(id: number) {
   lib.rootId = null;
   lib.missingArtwork = false;
   lib.quality = '';
-  lib.playlistId = id;
-  lib.view = 'tracks';
-  lib.sort = 'playlist';
-  lib.descending = false;
-  lib.screen = 'library';
   const record = lib.playlists.find((p) => p.id === id);
+  const place = playlistPlaces.get(id);
+  lib.playlistId = id;
+  lib.view = place?.view ?? 'tracks';
+  lib.sort = place?.sort ?? 'playlist';
+  lib.descending = place?.descending ?? false;
+  // The collection scroller remounts when coming from another tab; it starts at this position.
+  lib.libraryScroll = place?.scroll ?? 0;
+  lib.screen = 'library';
+  const show = (fresh: boolean) => {
+    if (lib.playlistId !== id || token !== lib.genreNav) return;
+    if (fresh || !place) void load(true, 'playlist');
+    else void restorePlace(id, token, place);
+  };
   // A smart playlist catches up with the library (and play counts) whenever it is opened.
   if (record?.smart)
     void invoke<{ changed: boolean }>('collection_action', { action: { kind: 'smartRefresh', id, reseed: false } })
-      .then((r) => (r.changed ? refreshPlaylists() : undefined))
-      .catch(() => undefined)
-      .finally(() => {
-        if (lib.playlistId === id) void load(true, 'playlist');
-      });
+      .then((r) => {
+        show(r.changed);
+        if (r.changed) void refreshPlaylists();
+      })
+      .catch(() => show(true));
   // A living mood mix gets fresh tracks when opened, at most once a day.
   else if (record?.mix)
     void invoke<{ refreshed: boolean }>('collection_action', { action: { kind: 'mixRefresh', id, maxAge: 86400 } })
-      .then((r) => (r.refreshed ? refreshPlaylists() : undefined))
-      .catch(() => undefined)
-      .finally(() => {
-        if (lib.playlistId === id) void load(true, 'playlist');
-      });
-  else void load(true, 'playlist');
+      .then((r) => {
+        show(r.refreshed);
+        if (r.refreshed) void refreshPlaylists();
+      })
+      .catch(() => show(true));
+  else show(false);
 }
 
-/** Playlists tab: the grid of all playlists. An open playlist stays open behind it. */
+async function restorePlace(id: number, token: number, place: PlaylistPlace) {
+  const count = lib.playlists.find((p) => p.id === id)?.count;
+  // The playlist shrank past where it was left: start over at the top.
+  if (count !== undefined && place.offset >= count) {
+    lib.libraryScroll = 0;
+    await load(true, 'playlist');
+    return;
+  }
+  lib.offset = place.offset;
+  await load(false, 'playlist');
+  if (lib.playlistId !== id || token !== lib.genreNav) return;
+  await tick();
+  const scroller = document.querySelector<HTMLElement>('.results');
+  if (scroller) scroller.scrollTop = place.scroll;
+  lib.libraryScroll = place.scroll;
+}
+
+/**
+ * Playlists tab: returns to what it showed last, the grid or the open playlist, where it was left.
+ * Clicking it again while a playlist is on screen goes to the grid; the playlist stays open behind it.
+ */
 export function showPlaylists() {
+  if (!lib.playlistGrid && !(lib.screen === 'library' && lib.playlistId !== null)) {
+    if (lib.playlistId !== null) {
+      lib.screen = 'library';
+      return;
+    }
+    if (lib.lastPlaylistId !== null && lib.playlists.some((p) => p.id === lib.lastPlaylistId)) {
+      openPlaylist(lib.lastPlaylistId);
+      return;
+    }
+  }
+  allPlaylists();
+}
+
+/** The grid of all playlists, from the tab or a playlist's "All playlists" link. */
+export function allPlaylists() {
+  if (lib.screen === 'library') rememberPlaylist();
+  lib.playlistGrid = true;
   lib.screen = 'playlists';
   void refreshPlaylists();
 }
@@ -290,6 +338,8 @@ export async function submitPlaylist(name: string) {
         leavePlaylist();
         setView('albums');
       }
+      playlistPlaces.delete(id);
+      if (lib.lastPlaylistId === id) lib.lastPlaylistId = null;
       lib.notice = `Deleted “${dialog.playlist.name}”.`;
     }
   } catch (e) {

@@ -87,6 +87,7 @@
     refreshSmart,
     movePlaylistTrack,
     openPlaylist,
+    allPlaylists,
     showPlaylists,
     refreshMix,
     refreshPlaylists,
@@ -409,7 +410,7 @@
               })}
             onexport={() => void exportPlaylist(lib.playlistId as number, lib.openPlaylistRecord?.name ?? 'Playlist')}
             onrename={() => (lib.playlistDialog = { mode: 'rename', playlist: lib.openPlaylistRecord })}
-            onback={showPlaylists}
+            onback={allPlaylists}
             ondelete={() => (lib.playlistDialog = { mode: 'delete', playlist: lib.openPlaylistRecord })}
             onmenu={(actions, origin) => {
               const box = origin.getBoundingClientRect();
@@ -534,6 +535,8 @@
           playlists={lib.playlists}
           openId={lib.playlistId}
           size={lib.coverSize}
+          scroll={lib.playlistsScroll}
+          onscrolled={(top) => (lib.playlistsScroll = top)}
           disabled={lib.locked || lib.measuring}
           onopen={openPlaylist}
           onplay={(id) =>

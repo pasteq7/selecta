@@ -8,6 +8,8 @@
     playlists,
     openId,
     size,
+    scroll,
+    onscrolled,
     disabled,
     onopen,
     onplay,
@@ -18,6 +20,9 @@
     playlists: Playlist[];
     openId: number | null;
     size: number;
+    /** Where the grid was left; it opens there again. */
+    scroll: number;
+    onscrolled: (top: number) => void;
     disabled: boolean;
     onopen: (id: number) => void;
     onplay: (id: number) => void;
@@ -33,10 +38,34 @@
       { label: 'Mood mixes', items: playlists.filter((p) => p.mix) },
     ].filter((s) => s.items.length)
   );
+  // Coming back from another tab: put the grid back where it was left. Tiles keep their size before their
+  // covers load, so the height is right at once; a few frames cover a late layout.
+  function keepScroll(node: HTMLElement) {
+    const target = scroll;
+    let restoring = target > 0;
+    let tries = 0;
+    let frame = 0;
+    const settle = () => {
+      node.scrollTop = target;
+      if (Math.abs(node.scrollTop - target) > 1 && tries++ < 12) frame = requestAnimationFrame(settle);
+      else restoring = false;
+    };
+    if (restoring) settle();
+    const remember = () => {
+      if (!restoring) onscrolled(node.scrollTop);
+    };
+    node.addEventListener('scroll', remember, { passive: true });
+    return {
+      destroy() {
+        cancelAnimationFrame(frame);
+        node.removeEventListener('scroll', remember);
+      },
+    };
+  }
   const tracks = (n: number) => `${n.toLocaleString()} ${n === 1 ? 'track' : 'tracks'}`;
 </script>
 
-<div class="playlists">
+<div class="playlists" use:keepScroll>
   <header class="heading">
     <div class="title">
       <h1>Playlists</h1>

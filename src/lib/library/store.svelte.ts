@@ -57,8 +57,11 @@ class LibraryStore {
     offset: number;
     scroll: number;
   } | null = null;
-  // The playlist the sidebar Playlists tab reopens.
+  // What the Playlists tab returns to: the grid (true), or the last opened playlist (false), where it was left.
+  playlistGrid = savedPlaylist === null;
   lastPlaylistId: number | null = savedPlaylist;
+  // Scroll position of the Playlists grid, kept while another tab replaces it.
+  playlistsScroll = 0;
   albumKey = $state('');
   // Mood mix dialog: a preselected source (playlist, genre, artist) and/or a track to build around.
   // The mood mix last played from the dialog. The queue shows its name and a Save button while

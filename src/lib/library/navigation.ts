@@ -192,7 +192,25 @@ export function setMissingArtwork(on: boolean) {
   void load(true, 'missing artwork');
 }
 
+/** Where each playlist was left this session (view, sort and scroll), so reopening it lands in the same spot. */
+export type PlaylistPlace = { view: View; sort: Sort; descending: boolean; offset: number; scroll: number };
+export const playlistPlaces = new Map<number, PlaylistPlace>();
+
+/** Records where the open playlist is, whether it is on screen or kept behind another tab. */
+export function rememberPlaylist() {
+  if (lib.playlistId === null) return;
+  const scroller = lib.screen === 'library' ? document.querySelector<HTMLElement>('.results') : null;
+  playlistPlaces.set(lib.playlistId, {
+    view: lib.view,
+    sort: lib.sort,
+    descending: lib.descending,
+    offset: lib.offset,
+    scroll: scroller?.scrollTop ?? lib.libraryScroll,
+  });
+}
+
 export function leavePlaylist() {
+  rememberPlaylist();
   const before = lib.playlistId !== null ? lib.beforePlaylist : null;
   lib.playlistId = null;
   lib.beforePlaylist = null;
