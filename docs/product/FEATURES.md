@@ -20,6 +20,7 @@ Current behaviour and the design decisions behind it, by area. Native boundaries
 
 - Native queries return at most 50 items; the UI keeps at most 150 collection rows in a rolling window that loads adjacent chunks while scrolling in either direction and keeps the viewport anchored. Search, filter and sort reset the window. Play/Shuffle always use the full matching selection in Rust.
 - An opened album shows its full continuous tracklist (native pages of 50, at most 150 rows mounted, with full-height spacers). Artists/Folders keep bounded group paging.
+- The library reopens where it was left after a restart (localStorage `selecta.library`): filters, view, sort, the loaded window, scroll position and the open album; the search text is not kept. Opening a playlist keeps this place for the Library tab, also across a restart.
 - Background revision changes refresh the retained pages and expanded rows without a loading state and keep the scroll position. On a concurrent write the UI restarts complete bounded windows and never concatenates different snapshots. Explicit Play/Enqueue resolves the scope from a fresh native snapshot.
 - Expanded albums sit side by side unless the window is portrait (`innerHeight > innerWidth`). The inline band shows title, artist, artwork, metadata and Play/Queue, tinted with the cover's dominant color (computed in Rust) mixed with the theme for contrast.
 - Multi-disc albums show a disc count, disc headings and 20 px gaps. Native pages return up to 256 disc boundaries; above that, rows stay continuous.

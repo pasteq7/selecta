@@ -10,6 +10,7 @@ import {
   savedText,
   savedUnknownGenre,
   savedView,
+  type LibraryPlace,
 } from '../savedState';
 import {
   type Playlist,
@@ -46,27 +47,7 @@ class LibraryStore {
   playlistId = $state<number | null>(savedPlaylist);
   // Where the user was browsing before a playlist was opened. Leaving the playlist restores the view and
   // sort; the sidebar Categories tab restores all of it (filters and scroll position too).
-  beforePlaylist: {
-    view: View;
-    sort: Sort;
-    descending: boolean;
-    search: string;
-    genre: string;
-    unknownGenre: boolean;
-    artist: string;
-    composer: string;
-    conductor: string;
-    yearFrom: string;
-    yearTo: string;
-    minRating: number;
-    rootId: number | null;
-    missingArtwork: boolean;
-    quality: string;
-    albumKey: string;
-    albumLabel: string;
-    offset: number;
-    scroll: number;
-  } | null = null;
+  beforePlaylist: LibraryPlace | null = null;
   // What the Playlists tab returns to: the grid (true), or the last opened playlist (false), where it was left.
   playlistGrid = savedPlaylistGrid;
   lastPlaylistId: number | null = savedLastPlaylist;

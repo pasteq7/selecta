@@ -49,6 +49,7 @@ export function openPlaylist(id: number) {
           albumLabel: lib.albumLabel,
           offset: lib.offset,
           scroll: lib.screen === 'library' ? (document.querySelector('.results')?.scrollTop ?? 0) : lib.libraryScroll,
+          expanded: lib.expanded,
         }
       : lib.beforePlaylist;
   resetFocus();
@@ -105,7 +106,8 @@ export function openPlaylist(id: number) {
 export async function resumePlaylist() {
   const id = lib.playlistId;
   const place = id === null ? undefined : playlistPlaces.get(id);
-  if (id === null || !place) return load(true, 'initial view');
+  if (id === null) return;
+  if (!place) return load(true, 'initial view');
   lib.view = place.view;
   lib.sort = place.sort;
   lib.descending = place.descending;

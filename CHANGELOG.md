@@ -7,6 +7,7 @@ Test commands, verification notes and the reasoning behind a change belong in th
 
 ## [Unreleased]
 
+- The library reopens where you left it after restarting the app: same filters, view, sort, scroll position and open album. Library also returns to that spot after leaving a playlist.
 - The Playlists tab comes back to the playlist you had open, at the same scroll position, after visiting other tabs or restarting the app; each playlist and the playlist grid keep their scroll position.
 - Discover's default AI prompts are shorter and no longer steer away from well-known records: famous classics and deep cuts are judged on fit alone.
 - Settings > Appearance is laid out like Playback: grouped into Theme, Text and Player bar, with each control lined up on the right and a larger font preview.

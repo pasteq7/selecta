@@ -11,7 +11,7 @@ import {
 import { libraryChanged, libraryWindow } from '../libraryPages';
 import { emptyFilter, message, type Filter, type Request, type Page, type Group, type GroupFilter } from '../types';
 import { lib } from './store.svelte';
-import { playlistScrolled, resetFocus } from './navigation';
+import { libraryScrolled, playlistScrolled, resetFocus } from './navigation';
 
 const number = (value: string) => (value === '' ? null : Number(value));
 
@@ -298,6 +298,7 @@ export function lazyCollection(node: HTMLElement) {
     if (restoring || lib.screen !== 'library') return;
     lib.libraryScroll = node.scrollTop;
     if (lib.playlistId !== null) playlistScrolled();
+    else libraryScrolled();
   };
   node.addEventListener('scroll', remember, { passive: true });
   node.addEventListener('scroll', pump, { passive: true });

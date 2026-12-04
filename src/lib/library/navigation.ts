@@ -19,7 +19,7 @@ import { expand, genrePage, load, reveal } from './browse';
 import { playFilter } from './playback';
 import { theaterMorph } from '../theaterMorph';
 import { lyricsView, setLyricsOpen } from '../lyrics.svelte';
-import { savedPlaylistPlaces, type PlaylistPlace } from '../savedState';
+import { savedLibrary, savedPlaylistPlaces, type LibraryPlace, type PlaylistPlace } from '../savedState';
 
 const genrePositions = new Map<string, { offset: number; scroll: number; expanded: string | null }>();
 
@@ -272,26 +272,109 @@ export async function showLibrary() {
     await load(true, 'categories');
     return;
   }
-  lib.search = before.search;
-  lib.genre = before.genre;
-  lib.unknownGenre = before.unknownGenre;
-  lib.artist = before.artist;
-  lib.composer = before.composer;
-  lib.conductor = before.conductor;
-  lib.yearFrom = before.yearFrom;
-  lib.yearTo = before.yearTo;
-  lib.minRating = before.minRating;
-  lib.rootId = before.rootId;
-  lib.missingArtwork = before.missingArtwork;
-  lib.quality = before.quality;
-  lib.albumKey = before.albumKey;
-  lib.albumLabel = before.albumLabel;
-  lib.offset = before.offset;
-  await load(false, 'categories');
+  await restoreLibrary(before, token, 'categories');
+}
+
+/** At launch: the library comes back where it was left (filters, view, open album, scroll). */
+export async function resumeLibrary() {
+  const place = savedLibrary;
+  if (!place) return load(true, 'initial view');
+  await restoreLibrary(place, lib.genreNav, 'initial view');
+}
+
+/** The saved library place for an open playlist's Library tab, checked against the folders that still exist. */
+export function savedLibraryPlace(): LibraryPlace | null {
+  const place = savedLibrary;
+  if (!place) return null;
+  return lib.roots.some((r) => r.id === place.rootId) ? place : { ...place, rootId: null };
+}
+
+async function restoreLibrary(place: LibraryPlace, token: number, action: string) {
+  lib.view = place.view;
+  lib.sort = place.sort;
+  lib.descending = place.descending;
+  lib.search = place.search;
+  lib.genre = place.genre;
+  lib.unknownGenre = place.unknownGenre;
+  lib.artist = place.artist;
+  lib.composer = place.composer;
+  lib.conductor = place.conductor;
+  lib.yearFrom = place.yearFrom;
+  lib.yearTo = place.yearTo;
+  lib.minRating = place.minRating;
+  lib.rootId = lib.roots.some((r) => r.id === place.rootId) ? place.rootId : null;
+  lib.missingArtwork = place.missingArtwork;
+  lib.quality = place.quality;
+  lib.albumKey = place.albumKey;
+  lib.albumLabel = place.albumLabel;
+  lib.offset = place.offset;
+  lib.expanded = null;
+  lib.inline = null;
+  lib.inlineRequest++;
+  lib.libraryScroll = place.scroll;
+  await load(false, action);
   if (token !== lib.genreNav) return;
+  const rows = lib.view === 'tracks' ? lib.page?.tracks.length : lib.page?.groups.length;
+  // The library shrank past where it was left: start over at the top.
+  if (lib.offset > 0 && rows === 0) {
+    lib.libraryScroll = 0;
+    await load(true, action);
+    return;
+  }
+  if (place.expanded && lib.view === 'albums') {
+    const group = lib.page?.groups.find((g) => g.key === place.expanded);
+    if (group) await expand(group);
+    if (token !== lib.genreNav) return;
+  }
   await tick();
   const scroller = document.querySelector('.results');
-  if (scroller) scroller.scrollTop = before.scroll;
+  if (scroller) scroller.scrollTop = place.scroll;
+  lib.libraryScroll = place.scroll;
+}
+
+/** Where the library is, or was before the open playlist replaced it; null when unknown. */
+function libraryPlace(): LibraryPlace | null {
+  if (lib.playlistId !== null) return lib.beforePlaylist;
+  const scroller = lib.screen === 'library' ? document.querySelector<HTMLElement>('.results') : null;
+  return {
+    view: lib.view,
+    sort: lib.sort,
+    descending: lib.descending,
+    search: '',
+    genre: lib.genre,
+    unknownGenre: lib.unknownGenre,
+    artist: lib.artist,
+    composer: lib.composer,
+    conductor: lib.conductor,
+    yearFrom: lib.yearFrom,
+    yearTo: lib.yearTo,
+    minRating: lib.minRating,
+    rootId: lib.rootId,
+    missingArtwork: lib.missingArtwork,
+    quality: lib.quality,
+    albumKey: lib.albumKey,
+    albumLabel: lib.albumLabel,
+    offset: lib.offset,
+    scroll: scroller?.scrollTop ?? lib.libraryScroll,
+    expanded: lib.expanded,
+  };
+}
+
+/** Writes the library place to storage, for the next launch. Reads reactive state, so an effect can drive it. */
+export function saveLibrary() {
+  clearTimeout(libraryTimer);
+  const place = libraryPlace();
+  if (!place) return;
+  try {
+    localStorage.setItem('selecta.library', JSON.stringify({ ...place, search: undefined }));
+  } catch {}
+}
+let libraryTimer: ReturnType<typeof setTimeout> | undefined;
+
+/** Scrolling the library: save the position once the scrolling pauses. */
+export function libraryScrolled() {
+  clearTimeout(libraryTimer);
+  libraryTimer = setTimeout(saveLibrary, 400);
 }
 
 export function resetFocus() {

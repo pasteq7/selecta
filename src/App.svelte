@@ -61,6 +61,9 @@
     setQuality,
     playlistScrolled,
     rememberPlaylist,
+    resumeLibrary,
+    saveLibrary,
+    savedLibraryPlace,
     savePlaylists,
   } from './lib/library/navigation';
   import {
@@ -136,6 +139,12 @@
     } catch {}
   });
 
+  // Filters, view, window and open album: saved as they change (scrolling saves on its own, debounced).
+  // Not before the first load, so the saved place is not overwritten by the defaults it is about to replace.
+  $effect(() => {
+    if (lib.page) saveLibrary();
+  });
+
   $effect(() => {
     if (!lib.notice) return;
     showToast(lib.notice, 'info');
@@ -167,7 +176,9 @@
         // Sidebar lists fill in when they arrive; the library view does not wait for them.
         void facets('genre');
         void facets('artist');
-        await Promise.all([resumePlaylist(), poll()]);
+        // A playlist open at launch keeps the saved library behind it, for the Library tab.
+        if (lib.playlistId !== null) lib.beforePlaylist = savedLibraryPlace();
+        await Promise.all([lib.playlistId !== null ? resumePlaylist() : resumeLibrary(), poll()]);
         await resumeInterrupted();
       } catch (e) {
         lib.error = message(e);
@@ -188,7 +199,11 @@
     const shown = () => !document.hidden && void poll();
     document.addEventListener('visibilitychange', shown);
     // Closing the window: keep exactly where the open playlist is for the next launch.
-    const leaving = () => (lib.playlistId !== null ? rememberPlaylist() : savePlaylists());
+    const leaving = () => {
+      if (lib.playlistId !== null) rememberPlaylist();
+      else savePlaylists();
+      saveLibrary();
+    };
     window.addEventListener('pagehide', leaving);
     const browseEvents = ['wheel', 'pointerdown', 'keydown', 'touchstart'] as const;
     for (const name of browseEvents) window.addEventListener(name, browsing, { passive: true, capture: true });

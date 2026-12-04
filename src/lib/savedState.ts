@@ -88,3 +88,64 @@ for (const entry of Array.isArray(playlistsSaved.places) ? playlistsSaved.places
     scroll: count(place.scroll),
   });
 }
+
+// Where the library was browsed (localStorage `selecta.library`): its filters, view, scroll and open album.
+// Kept apart from an open playlist, so the Library tab returns there also after a restart. Search is not kept.
+export type LibraryPlace = {
+  view: View;
+  sort: Sort;
+  descending: boolean;
+  search: string;
+  genre: string;
+  unknownGenre: boolean;
+  artist: string;
+  composer: string;
+  conductor: string;
+  yearFrom: string;
+  yearTo: string;
+  minRating: number;
+  rootId: number | null;
+  missingArtwork: boolean;
+  quality: string;
+  albumKey: string;
+  albumLabel: string;
+  offset: number;
+  scroll: number;
+  expanded: string | null;
+};
+
+function readLibrary(): LibraryPlace | null {
+  try {
+    const value = JSON.parse(localStorage.getItem('selecta.library') || 'null');
+    if (!value || typeof value !== 'object') return null;
+    const text = (key: string) => (typeof value[key] === 'string' ? (value[key] as string) : '');
+    const view = views.find((v) => v === value.view);
+    const sort = sorts.find((s) => s === value.sort && s !== 'playlist');
+    if (!view || !sort) return null;
+    return {
+      view,
+      sort,
+      descending: value.descending === true,
+      search: '',
+      genre: text('genre'),
+      unknownGenre: value.unknownGenre === true,
+      artist: text('artist'),
+      composer: text('composer'),
+      conductor: text('conductor'),
+      yearFrom: text('yearFrom'),
+      yearTo: text('yearTo'),
+      minRating: Math.min(5, count(value.minRating)),
+      rootId: typeof value.rootId === 'number' ? value.rootId : null,
+      missingArtwork: value.missingArtwork === true,
+      quality: text('quality'),
+      albumKey: text('albumKey'),
+      albumLabel: text('albumLabel'),
+      offset: Math.floor(count(value.offset)),
+      scroll: count(value.scroll),
+      expanded: typeof value.expanded === 'string' ? value.expanded : null,
+    };
+  } catch {
+    return null;
+  }
+}
+export const savedLibrary = readLibrary();
