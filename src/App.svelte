@@ -381,6 +381,7 @@
       genreOffset={lib.genreOffset}
       genre={lib.genre}
       unknownGenre={lib.unknownGenre}
+      albumLabel={lib.albumLabel}
       artist={lib.artist}
       composer={lib.composer}
       conductor={lib.conductor}

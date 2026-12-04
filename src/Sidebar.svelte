@@ -16,6 +16,7 @@
     composer,
     conductor,
     albumKey,
+    albumLabel = '',
     currentId,
     revision,
     disabled,
@@ -39,6 +40,7 @@
     composer: string;
     conductor: string;
     albumKey: string;
+    albumLabel?: string;
     currentId: number | null;
     revision: number | undefined;
     disabled: boolean;
@@ -167,23 +169,45 @@
           : kind === 'album'
             ? item.key === albumKey
             : false;
-  const noneSelected = $derived(
+  // The active filter for this category, shown in the heading with a clear control ('' = showing everything).
+  const active = $derived(
     kind === 'genre'
-      ? !genre && !unknownGenre
+      ? unknownGenre
+        ? 'Unknown genre'
+        : genre
       : kind === 'artist'
-        ? !artist
+        ? artist
         : kind === 'composer'
-          ? !composer
+          ? composer
           : kind === 'conductor'
-            ? !conductor
-            : kind === 'album'
-              ? !albumKey
-              : false
+            ? conductor
+            : kind === 'album' && albumKey
+              ? albumLabel || items.find((i) => i.key === albumKey)?.label || 'Album'
+              : ''
   );
 </script>
 
-<div class="rail-head">
+<div class="rail-head genre-row">
   <PickerMenu options={kinds} value={kind} label="Sidebar categories" size="heading" onpick={onkind} />
+  {#if kind === 'genre'}<button
+      class="genre-play head-play"
+      aria-label="Play all genres"
+      title="Play all genres"
+      class:starting={starting === null}
+      aria-busy={starting === null}
+      {disabled}
+      onclick={() => onplay('genre', null)}
+    >
+      <Icon name="play" size={12} />
+    </button>{/if}
+  {#if active}<button
+      class="rail-clear"
+      title={`Clear ${active} and show ${names[kind][1].toLowerCase()}`}
+      aria-label={`Clear ${active}`}
+      onclick={() => onall(kind)}
+    >
+      <span>{active}</span><Icon name="close" size={11} />
+    </button>{/if}
 </div>
 {#if kind !== 'genre'}<input
     class="find"
@@ -195,21 +219,6 @@
     oninput={(e) => (find = e.currentTarget.value)}
   />{/if}
 <div class="scroll">
-  <div class="genre-row">
-    <button class="genre-name" class:selected={noneSelected} onclick={() => onall(kind)}>
-      {names[kind][1]}
-    </button>{#if kind === 'genre'}<button
-        class="genre-play"
-        aria-label="Play all genres"
-        title="Play all genres"
-        class:starting={starting === null}
-        aria-busy={starting === null}
-        {disabled}
-        onclick={() => onplay('genre', null)}
-      >
-        <Icon name="play" size={12} />
-      </button>{/if}
-  </div>
   <nav aria-label={names[kind][0]}>
     {#if kind === 'genre'}
       {#each genres as value}<div class="genre-row">
@@ -273,7 +282,61 @@
 
 <style>
   .rail-head {
+    gap: 8px;
     margin: 2px 10px 10px;
+    min-height: 24px;
+  }
+  /* Play all sits right after the heading, so it reads as "play genres", not the filter beside it. */
+  .rail-head :global(.picker) {
+    flex: none;
+  }
+  /* relative, not static: the starting ring (::after) is sized against this button. */
+  .rail-head .head-play {
+    position: relative !important;
+    top: auto !important;
+    right: auto !important;
+    transform: none !important;
+    flex: none;
+  }
+  .rail-clear {
+    display: inline-flex !important;
+    align-items: center;
+    gap: 5px;
+    min-width: 0;
+    margin-left: auto;
+    padding: 2px 4px 2px 8px !important;
+    border: 0;
+    border-radius: 999px;
+    font-size: 11px !important;
+    color: var(--muted);
+    background: color-mix(in srgb, var(--ink) 6%, transparent) !important;
+    animation: clear-in 0.14s ease-out;
+  }
+  .rail-clear span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .rail-clear :global(svg) {
+    flex: none;
+    opacity: 0.6;
+  }
+  .rail-clear:hover {
+    color: var(--ink);
+    background: color-mix(in srgb, var(--ink) 11%, transparent) !important;
+  }
+  .rail-clear:hover :global(svg) {
+    opacity: 1;
+  }
+  @keyframes clear-in {
+    from {
+      opacity: 0;
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .rail-clear {
+      animation: none;
+    }
   }
   .find {
     width: calc(100% - 4px);

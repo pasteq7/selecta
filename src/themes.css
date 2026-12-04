@@ -438,7 +438,7 @@ header.titlebar nav button.selected:after {
 }
 aside.genre-rail {
   padding: 14px 8px 10px !important;
-  background: linear-gradient(110deg, var(--field), var(--canvas)) !important;
+  background: var(--field) !important;
   border-right: 0 !important;
   gap: 7px;
   overscroll-behavior: contain;
@@ -468,6 +468,8 @@ aside.genre-rail {
 aside.genre-rail nav {
   display: grid;
   gap: 0;
+  /* Room for the starting ring, which reaches 3px past its button, on the first and last rows. */
+  padding-block: 3px;
 }
 aside.genre-rail .genre-name,
 aside.genre-rail nav button {
@@ -494,6 +496,42 @@ aside.genre-rail nav button:hover:enabled {
   /* auto lets the custom 4px ::-webkit-scrollbar below apply (standard properties would override it) */
   scrollbar-width: auto;
   scrollbar-color: auto;
+  /* The list fades out at an edge only while there is more to scroll that way. */
+  mask-image: linear-gradient(
+    to bottom,
+    transparent,
+    #000 var(--fade-top),
+    #000 calc(100% - var(--fade-bottom)),
+    transparent
+  );
+  animation: rail-edges linear both;
+  animation-timeline: scroll(self);
+}
+@property --fade-top {
+  syntax: '<length>';
+  inherits: false;
+  initial-value: 0px;
+}
+@property --fade-bottom {
+  syntax: '<length>';
+  inherits: false;
+  initial-value: 0px;
+}
+@keyframes rail-edges {
+  0% {
+    --fade-top: 0px;
+    --fade-bottom: 22px;
+  }
+  6% {
+    --fade-top: 22px;
+  }
+  94% {
+    --fade-bottom: 22px;
+  }
+  100% {
+    --fade-top: 22px;
+    --fade-bottom: 0px;
+  }
 }
 .genre-rail .scroll::-webkit-scrollbar {
   width: 6px;
@@ -511,11 +549,6 @@ aside.genre-rail nav button:hover:enabled {
 }
 .genre-rail .scroll::-webkit-scrollbar-thumb:hover {
   background-color: color-mix(in srgb, var(--ink) 32%, transparent);
-}
-.genre-rail .scroll > nav {
-  margin-top: 4px;
-  padding-top: 5px;
-  border-top: 1px solid color-mix(in srgb, var(--ink) 8%, transparent);
 }
 .genre-row {
   position: relative;
@@ -573,25 +606,37 @@ aside.genre-rail nav button:hover:enabled {
   color: var(--panel);
   background: var(--accent);
 }
+/* The ring's arc turns by animating the gradient's angle, not by rotating the box, so it cannot wobble on a
+   half-pixel centre (the button is centred with translateY(-50%)). */
+@property --genre-spin {
+  syntax: '<angle>';
+  inherits: false;
+  initial-value: 0deg;
+}
 .genre-row .genre-play.starting::after {
   content: '';
   position: absolute;
   inset: -3px;
   border-radius: 50%;
-  border: 1.5px solid transparent;
-  border-top-color: var(--accent);
-  border-right-color: color-mix(in srgb, var(--accent) 40%, transparent);
+  background: conic-gradient(
+    from var(--genre-spin),
+    var(--accent) 0 22%,
+    color-mix(in srgb, var(--accent) 40%, transparent) 22% 40%,
+    transparent 40%
+  );
+  mask: radial-gradient(farthest-side, transparent calc(100% - 1.5px), #000 calc(100% - 1.25px));
+  pointer-events: none;
   animation: genre-starting 0.8s linear infinite;
 }
 @keyframes genre-starting {
   to {
-    transform: rotate(1turn);
+    --genre-spin: 1turn;
   }
 }
 @media (prefers-reduced-motion: reduce) {
   .genre-row .genre-play.starting::after {
     animation: genre-starting-pulse 1.2s ease-in-out infinite alternate;
-    border-color: var(--accent);
+    background: var(--accent);
   }
   @keyframes genre-starting-pulse {
     from {
@@ -599,10 +644,34 @@ aside.genre-rail nav button:hover:enabled {
     }
   }
 }
+/* Selected: full ink and a short accent bar at the left edge, no filled box. */
 .genre-rail button.selected {
-  background: color-mix(in srgb, var(--accent) 14%, transparent) !important;
-  color: var(--accent) !important;
-  font-weight: 600;
+  position: relative;
+  color: var(--ink) !important;
+  font-weight: 500;
+}
+.genre-rail button.selected::before {
+  content: '';
+  position: absolute;
+  left: 2px;
+  top: 50%;
+  width: 2px;
+  height: 14px;
+  border-radius: 2px;
+  background: var(--accent);
+  transform: translateY(-50%);
+  animation: rail-mark 0.16s ease-out;
+}
+@keyframes rail-mark {
+  from {
+    transform: translateY(-50%) scaleY(0.3);
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .genre-rail button.selected::before {
+    animation: none;
+  }
 }
 .sources {
   font-size: 11px;

@@ -107,7 +107,8 @@ export async function verifyDiscovery() {
     require(queue.total === 69, 'All genres uses the complete queue');
     require((queue.rows.map((r) => r.id).join() === allExpected.tracks.map((t) => t.id).join()) ===
       !shuffled, 'All genres respects ordered/shuffled mode');
-    require(document.querySelector('.genre-name.selected')?.textContent === 'All genres' &&
+    require(!document.querySelector('.genre-name.selected') &&
+      !document.querySelector('.rail-clear') &&
       document.querySelector('.album-grid'), 'All genres displays the full album collection');
   }
   await invoke('library_transport', { action: { kind: 'shuffle', enabled: false } });

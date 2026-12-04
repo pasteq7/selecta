@@ -28,7 +28,7 @@ export async function verifyCollection() {
   await delay(200);
   await until(() => document.querySelector('.collection')?.getAttribute('aria-busy') === 'false', 'Genre results');
   require(!document.querySelector<HTMLElement>('.genre-rail')?.hidden, 'Selecting genre keeps Browse open');
-  click('.genre-rail .genre-name', 'All genres');
+  click('.genre-rail .rail-clear', 'Ambient');
   await delay(250);
   document.querySelector<HTMLButtonElement>('.album-cover')!.click();
   await until(() => !!document.querySelector('.album-track'), 'Expanded tracks');
