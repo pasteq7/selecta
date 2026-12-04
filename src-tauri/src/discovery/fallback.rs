@@ -101,24 +101,85 @@ pub(super) fn key_first(c: &Candidate, title: &str) -> bool {
 fn lucene(s: &str) -> String {
     s.chars().filter(|c| !matches!(c, '"' | '\\')).collect()
 }
-fn yt_dlp() -> Option<PathBuf> {
+/// Find `exe` on the absolute PATH entries or in `%LOCALAPPDATA%\Microsoft\<extra>`.
+fn find_exe(exe: &str, extra: &[&str]) -> Option<PathBuf> {
     let mut dirs = std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default())
         .filter(|d| d.is_absolute())
         .collect::<Vec<_>>();
     if let Some(local) = std::env::var_os("LOCALAPPDATA") {
         dirs.push(
-            PathBuf::from(local)
-                .join("Microsoft")
-                .join("WinGet")
-                .join("Links"),
+            extra
+                .iter()
+                .fold(PathBuf::from(local).join("Microsoft"), |p, d| p.join(d)),
         );
     }
-    dirs.into_iter()
-        .map(|d| d.join("yt-dlp.exe"))
-        .find(|p| p.is_file())
+    dirs.into_iter().map(|d| d.join(exe)).find(|p| p.is_file())
+}
+fn yt_dlp() -> Option<PathBuf> {
+    find_exe("yt-dlp.exe", &["WinGet", "Links"])
 }
 pub(super) fn youtube_ready() -> bool {
     yt_dlp().is_some()
+}
+static INSTALLING: AtomicBool = AtomicBool::new(false);
+/// Install yt-dlp for this user with winget, after the user confirmed it in the YouTube fallback row.
+/// The winget package is portable: no admin prompt, and it lands in WinGet\Links, which `yt_dlp` checks.
+pub(super) fn install_yt_dlp() -> Result<bool> {
+    if youtube_ready() {
+        return Ok(true);
+    }
+    if INSTALLING.swap(true, Ordering::SeqCst) {
+        return Err("yt-dlp is already installing".into());
+    }
+    struct Done;
+    impl Drop for Done {
+        fn drop(&mut self) {
+            INSTALLING.store(false, Ordering::SeqCst);
+        }
+    }
+    let _done = Done;
+    let winget = find_exe("winget.exe", &["WindowsApps"])
+        .ok_or("winget isn't available. Install yt-dlp yourself: winget install yt-dlp")?;
+    let mut command = std::process::Command::new(winget);
+    command
+        .args([
+            "install",
+            "--id",
+            "yt-dlp.yt-dlp",
+            "--exact",
+            "--source",
+            "winget",
+            "--silent",
+            "--disable-interactivity",
+            "--accept-source-agreements",
+            "--accept-package-agreements",
+        ])
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null());
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        command.creation_flags(0x08000000);
+    }
+    let mut child = command.spawn().map_err(|_| "winget could not start")?;
+    let began = Instant::now();
+    loop {
+        if child.try_wait().map_err(err)?.is_some() {
+            break;
+        }
+        if began.elapsed() > Duration::from_secs(300) {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err("Installing yt-dlp timed out".into());
+        }
+        std::thread::sleep(Duration::from_millis(250));
+    }
+    if youtube_ready() {
+        Ok(true)
+    } else {
+        Err("winget couldn't install yt-dlp. Try it yourself: winget install yt-dlp".into())
+    }
 }
 /// Keep the clip cache bounded: Bandcamp and YouTube clips are full tracks.
 pub(super) fn prune(dir: &Path) {

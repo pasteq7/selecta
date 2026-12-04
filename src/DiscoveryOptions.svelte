@@ -3,6 +3,7 @@
   import { dismissible } from './lib/dismissible';
   import type { Provider } from './lib/discovery';
   import { REGIONS } from './lib/discoveryView';
+  import { message } from './lib/types';
   import './discovery-shared.css';
 
   // The gear popover next to "Find records": result count, store region, AI provider, YouTube fallback.
@@ -16,6 +17,7 @@
     onregion,
     onprovider,
     onyoutube,
+    oninstallytdlp,
     onconfigure,
     onactivity,
   }: {
@@ -28,9 +30,40 @@
     onregion: () => void;
     onprovider: (provider: Provider) => void;
     onyoutube: (on: boolean) => void;
+    oninstallytdlp: () => Promise<void>;
     onconfigure: () => void;
     onactivity: () => void;
   } = $props();
+
+  // Turning the fallback on without yt-dlp asks once, in the row, before winget installs it.
+  let ytStep = $state<'idle' | 'confirm' | 'installing'>('idle'),
+    ytError = $state('');
+  const ytNote = $derived(
+    ytStep === 'installing'
+      ? 'Installing yt-dlp…'
+      : ytError ||
+          (youtubeReady ? 'Plays a YouTube match when no store clip exists.' : 'Needs yt-dlp. Switch on to install it.')
+  );
+  function toggleYoutube(input: HTMLInputElement) {
+    if (input.checked && !youtubeReady) {
+      input.checked = false;
+      ytError = '';
+      ytStep = 'confirm';
+      return;
+    }
+    onyoutube(input.checked);
+  }
+  async function installYtDlp() {
+    ytStep = 'installing';
+    ytError = '';
+    try {
+      await oninstallytdlp();
+    } catch (e) {
+      ytError = message(e);
+    } finally {
+      ytStep = 'idle';
+    }
+  }
 </script>
 
 <details class="discovery-options dsc" use:dismissible>
@@ -87,18 +120,29 @@
     </div>
     <label class="switch-row">
       <span>
-        <strong>YouTube fallback</strong><small>
-          {youtubeReady ? 'Plays a YouTube match when no store clip exists.' : 'Needs yt-dlp: winget install yt-dlp'}
-        </small>
+        <strong>YouTube fallback</strong><small class:error={!!ytError} aria-live="polite">{ytNote}</small>
       </span><input
         type="checkbox"
         role="switch"
         aria-label="YouTube fallback"
-        checked={youtube}
-        disabled={!youtubeReady && !youtube}
-        onchange={(e) => onyoutube(e.currentTarget.checked)}
+        checked={youtube && youtubeReady}
+        disabled={ytStep !== 'idle'}
+        onchange={(e) => toggleYoutube(e.currentTarget)}
       />
     </label>
+    {#if ytStep === 'confirm'}
+      <div class="yt-confirm" role="group" aria-label="Install yt-dlp">
+        <small>Installs yt-dlp (about 25 MB) for your account with winget, accepting its terms.</small>
+        <div>
+          <button class="text-action" onclick={() => (ytStep = 'idle')}>Cancel</button><button
+            class="primary"
+            onclick={installYtDlp}
+          >
+            Install
+          </button>
+        </div>
+      </div>
+    {/if}
     <div class="option-links">
       <button class="text-action" onclick={onconfigure}> <Icon name="settings" size={13} />Providers </button><button
         class="text-action"
@@ -203,6 +247,29 @@
   .switch-row small {
     font-size: 10.5px;
     line-height: 1.5;
+  }
+  .switch-row small.error {
+    color: var(--error);
+  }
+  .yt-confirm {
+    display: grid;
+    gap: 8px;
+    margin-top: -4px;
+  }
+  .yt-confirm small {
+    font-size: 10.5px;
+    line-height: 1.5;
+    color: var(--muted);
+  }
+  .yt-confirm div {
+    display: flex;
+    justify-content: flex-end;
+    align-items: center;
+    gap: 12px;
+  }
+  .yt-confirm .primary {
+    font-size: 12px;
+    padding: 4px 12px;
   }
   .option-links {
     display: flex;

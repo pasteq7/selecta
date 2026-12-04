@@ -48,6 +48,7 @@
     onregion,
     onprovider,
     onyoutube,
+    oninstallytdlp,
     onconfigure,
     onactivity,
   }: {
@@ -81,6 +82,7 @@
     onregion: () => void;
     onprovider: (provider: Provider) => void;
     onyoutube: (on: boolean) => void;
+    oninstallytdlp: () => Promise<void>;
     onconfigure: () => void;
     onactivity: () => void;
   } = $props();
@@ -171,6 +173,7 @@
     {onregion}
     {onprovider}
     {onyoutube}
+    {oninstallytdlp}
     {onconfigure}
     {onactivity}
   />

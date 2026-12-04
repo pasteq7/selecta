@@ -7,6 +7,8 @@ Test commands, verification notes and the reasoning behind a change belong in th
 
 ## [Unreleased]
 
+- Discover's YouTube fallback can install yt-dlp for you: switch it on, confirm, and the app installs it with winget, with no admin prompt. If it can't, the option shows why and the manual command.
+
 ## [0.1.8] - 2026-12-04
 
 - A quieter sidebar: a thin accent mark on the selected row, soft fades at the scroll edges, and the active filter in the heading with × to clear it (replacing the "All …" row). Play loading rings no longer wobble.

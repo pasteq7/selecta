@@ -376,6 +376,12 @@
     youtube = on;
     savePreferences();
   }
+  /** Install yt-dlp with winget (the user confirmed it in the options), then turn the fallback on. */
+  async function installYtDlp() {
+    const { ready } = await act<{ ready: boolean }>('installYtDlp');
+    youtubeReady = ready;
+    if (ready) setYoutube(true);
+  }
   function setDistance(value: string) {
     if (distance === value) return;
     distance = value;
@@ -1185,6 +1191,7 @@
             setConfig();
           }}
           onyoutube={setYoutube}
+          oninstallytdlp={installYtDlp}
           onconfigure={configure}
           {onactivity}
         />
