@@ -419,9 +419,27 @@
       else scopeChanged();
     }
   });
+  /** A tuning change, not a new scope: a review is being rebuilt behind the one on screen. */
+  let retuning = $state(false),
+    prepareRun: Promise<void> | null = null;
+  /**
+   * Distance, kind, Liked only, direction and count only change the request, so the finds, the album
+   * review and any preview stay on screen while a new review is prepared quietly behind them. Find
+   * records waits for that review. With nothing on screen yet, or a run in flight, it starts over.
+   */
   function tuningChanged() {
-    scopeChanged();
     savePreferences();
+    if (!review || generationBusy || tab !== 'discover' || !scopeChosen || !providerReady) {
+      scopeChanged();
+      return;
+    }
+    contextEpoch++;
+    clearTimeout(prepareTimer);
+    error = '';
+    notice = '';
+    retuning = true;
+    prepareRun = null;
+    prepareTimer = setTimeout(() => (prepareRun = prepare()), 350);
   }
   async function status(initial = false) {
     if (polling) return;
@@ -524,6 +542,8 @@
   function invalidate() {
     contextEpoch++;
     clearTimeout(prepareTimer);
+    retuning = false;
+    prepareRun = null;
     review = null;
     context = null;
     preparing = false;
@@ -555,13 +575,18 @@
   async function prepare() {
     if (!scopeChosen || !providerReady) return;
     if (!Number.isInteger(count) || count < 1 || count > 24) {
+      retuning = false;
+      review = null;
       failure('Choose between 1 and 24 records.', 'context');
       return;
     }
     const epoch = ++contextEpoch;
     preparing = true;
-    review = null;
-    context = null;
+    // While retuning, the previous review stays on screen until this one replaces it.
+    if (!retuning) {
+      review = null;
+      context = null;
+    }
     error = '';
     notice = '';
     const isGenre = scopeMode === 'genre',
@@ -601,9 +626,16 @@
         contextOffset = 0;
       }
     } catch (e) {
-      if (epoch === contextEpoch) failure(e, 'context');
+      if (epoch === contextEpoch) {
+        review = null;
+        context = null;
+        failure(e, 'context');
+      }
     } finally {
-      if (epoch === contextEpoch) preparing = false;
+      if (epoch === contextEpoch) {
+        preparing = false;
+        retuning = false;
+      }
     }
   }
   async function contextAt(offset: number) {
@@ -624,6 +656,17 @@
     }
   }
   async function generate(fresh = false) {
+    if (retuning) {
+      // Shows "Finding…" at once and ignores repeat clicks while the new review is finished.
+      if (starting) return;
+      starting = true;
+      if (!prepareRun) {
+        clearTimeout(prepareTimer);
+        prepareRun = prepare();
+      }
+      await prepareRun;
+      starting = false;
+    }
     if (!review || preparing || generationBusy) return;
     leaveSearch();
     const id = review.id,
@@ -697,7 +740,13 @@
   /** Tracks-only finds read as a list rather than a cover grid. */
   const trackList = $derived(tab === 'discover' && !searchMode && mode === 'taste' && want === 'tracks');
   const canGenerate = $derived(
-    !!review && providerReady && !preparing && !generationBusy && Number.isInteger(count) && count >= 1 && count <= 24
+    !!review &&
+      providerReady &&
+      (!preparing || retuning) &&
+      !generationBusy &&
+      Number.isInteger(count) &&
+      count >= 1 &&
+      count <= 24
   );
   const emptyKind = $derived<EmptyKind>(
     mode === 'taste' && !generationBusy && !scopeChosen && configReady
