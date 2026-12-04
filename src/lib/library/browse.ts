@@ -202,8 +202,9 @@ export function playing(id: number | null, follow: boolean, shuffled: boolean, s
   // Genre play moves the view to its own collection and reveals the track itself; following here would cancel
   // that reveal and place the track against the previous genre's page.
   if (lib.startingGenre !== undefined) return;
+  // Shuffled playback reveals the current album even with follow off: the next track is anywhere in the library.
   // While the reader is browsing, the now-playing pill points the way instead of moving the list.
-  if (lib.screen === 'library' && follow && (skipped || Date.now() - lib.lastBrowse > browseQuiet))
+  if (lib.screen === 'library' && (follow || shuffled) && (skipped || Date.now() - lib.lastBrowse > browseQuiet))
     void reveal(id, false, shuffled);
 }
 

@@ -33,7 +33,7 @@ try{
  if(!await evaluate(`!document.querySelector('.transfer-dock')`))throw new Error('Completed history must not keep compact Activity visible');
  observations.checks.push('Idle compact dock hides while completed history is retained');
  // Exercise the collection layout in the same exact native build after the functional scenario.
- await evaluate(`Array.from(document.querySelectorAll('.titlebar nav button')).find(b=>b.textContent==='Library').click();document.documentElement.style.setProperty('--font-scale','1');document.documentElement.dataset.theme='dark'`);await delay(300);
+ await evaluate(`Array.from(document.querySelectorAll('.titlebar nav button')).find(b=>b.textContent.trim()==='Library').click();document.documentElement.style.setProperty('--font-scale','1');document.documentElement.dataset.theme='dark'`);await delay(300);
  await evaluate(`document.querySelector('.genre-play[aria-label="Play Ambient"]').click()`);await delay(1400);
  await evaluate(`document.querySelector('.player-bar [aria-label="Pause music"]')?.click()`);await delay(500);
  if(!await evaluate(`!!document.querySelector('.album-track.playing')`))throw new Error('Genre player did not reveal current album for captures');
@@ -66,11 +66,13 @@ try{
    observations.orientations.push({name,...metrics});await screenshot('collection-'+name);
  }
  await command('Emulation.clearDeviceMetricsOverride');
- await evaluate(`document.querySelector('.title-tools [aria-label="Settings"]').click()`);await delay(250);await evaluate(`Array.from(document.querySelectorAll('.settings-nav button')).find(b=>b.textContent==='Appearance').click()`);await delay(150);
+ await evaluate(`document.querySelector('.title-tools [aria-label="Settings"]').click()`);await delay(250);await evaluate(`Array.from(document.querySelectorAll('.settings-nav button')).find(b=>b.textContent.trim()==='Appearance').click()`);await delay(150);
  if(!await evaluate(`document.querySelector('[aria-label="Text size"]')?.tagName==='SELECT'&&!document.querySelector('[aria-label="Font scale"]')`))throw new Error('Text size dropdown');
  await evaluate(`const size=document.querySelector('[aria-label="Text size"]');size.value='120';size.dispatchEvent(new Event('change',{bubbles:true}))`);await delay(200);await screenshot('text-size-settings');
- const scaleWorks=await evaluate(`document.documentElement.style.getPropertyValue('--font-scale')==='1.2'`);if(!scaleWorks)throw new Error('Text size dropdown preview');
- await evaluate(`Array.from(document.querySelectorAll('.titlebar nav button')).find(b=>b.textContent==='Discover').click();document.documentElement.dataset.theme='dark';document.documentElement.style.setProperty('--font-scale','1');document.querySelector('.discovery').scrollTop=0`);await delay(600);observations.dark=await layout();await screenshot('discover-dark');
+ // 100% text size is a 1.2x scale, so 120% is 1.44.
+ const scaleWorks=await evaluate(`document.documentElement.style.getPropertyValue('--font-scale')==='1.44'`);if(!scaleWorks)throw new Error('Text size dropdown preview');
+ await evaluate(`document.querySelector('[aria-label="Close settings"]').click()`);await delay(150);
+ await evaluate(`Array.from(document.querySelectorAll('.titlebar nav button')).find(b=>b.textContent.trim()==='Discover').click();document.documentElement.dataset.theme='dark';document.documentElement.style.setProperty('--font-scale','1');document.querySelector('.discovery').scrollTop=0`);await delay(600);observations.dark=await layout();await screenshot('discover-dark');
  await evaluate(`document.querySelector('.album-review').open=true`);await screenshot('discover-review');
  await evaluate(`document.querySelector('.album-review').open=false;document.querySelector('.discovery-options').open=false;document.documentElement.dataset.theme='light'`);await screenshot('discover-light');
  await evaluate(`document.documentElement.style.setProperty('--font-scale','1.6')`);await delay(200);observations.scale160=await layout();await screenshot('discover-scale160');
@@ -87,14 +89,14 @@ await evaluate(`document.querySelector('[aria-label="Collapse activity"]').click
  for(const [name,m] of Object.entries({dark:observations.dark,scale160:observations.scale160,narrow:observations.narrow})){if(m.overflow)throw new Error('Layout '+name+': '+JSON.stringify(m));}
 
  await command('Emulation.clearDeviceMetricsOverride');await evaluate(`document.documentElement.style.setProperty('--font-scale','1');document.querySelector('[aria-label="Open activity"]').click()`);await delay(150);
- await evaluate(`Array.from(document.querySelectorAll('.activity-strip nav button')).find(b=>b.textContent==='AI').click()`);await delay(150);await screenshot('ai-activity-tab');
- if(!await evaluate(`!!document.querySelector('[aria-label="AI activity"] article')&&!document.querySelector('.discovery h1')?.textContent?.includes('AI activity')`))throw new Error('AI activity lives in drawer');
- await evaluate(`Array.from(document.querySelectorAll('.ai-activity article')).find(a=>a.querySelector('h3')?.textContent.includes('generation')&&!a.querySelector('h3')?.textContent.includes('cache'))?.querySelector('.buttons button:last-child').click()`);await delay(200);await assertEventually(`document.querySelector('.ai-activity').textContent.includes('Request inspection')`,'AI request inspection');await evaluate(`document.querySelector('.ai-activity article:last-child').scrollIntoView({block:'end'})`);await screenshot('ai-request-inspection');
+ await evaluate(`Array.from(document.querySelectorAll('.activity-strip nav button')).find(b=>b.textContent.trim()==='Discovery').click()`);await delay(150);await screenshot('ai-activity-tab');
+ if(!await evaluate(`!!document.querySelector('[aria-label="Discovery activity"] article')&&!document.querySelector('.discovery h1')?.textContent?.includes('AI activity')`))throw new Error('AI activity lives in drawer');
+ await evaluate(`Array.from(document.querySelectorAll('.ai-activity article .row')).find(r=>r.querySelector('b')?.textContent.trim()==='Recommendations'&&!r.textContent.includes('cached'))?.click()`);await delay(200);await evaluate(`Array.from(document.querySelectorAll('.ai-activity article.expanded .buttons button')).find(b=>b.textContent.includes('View prompt')).click()`);await delay(200);await assertEventually(`!!document.querySelector('.ai-activity .inspection')`,'AI request inspection');await evaluate(`document.querySelector('.ai-activity article:last-child').scrollIntoView({block:'end'})`);await screenshot('ai-request-inspection');
  const retainedFinds=await evaluate(`Array.from(document.querySelectorAll('.record')).map(n=>n.dataset.record).join()`);
- await evaluate(`document.querySelector('[aria-label="AI activity"] header button').click()`);await delay(900);
- await assertEventually(`document.querySelector('[aria-label="AI activity"]').textContent.includes('No AI activity')`,'Clear completed AI activities');
+ await evaluate(`document.querySelector('[aria-label="Discovery activity"] header button').click()`);await delay(900);
+ await assertEventually(`document.querySelector('[aria-label="Discovery activity"]').textContent.includes('Nothing yet')`,'Clear completed AI activities');
  await assertEventually(`!document.querySelector('.generation-progress')&&!document.querySelector('.find-records').disabled`,'Clearing history keeps Discover ready');if(await evaluate(`Array.from(document.querySelectorAll('.record')).map(n=>n.dataset.record).join()`)!==retainedFinds)throw new Error('Clearing AI history retains finds');
- await evaluate(`Array.from(document.querySelectorAll('.activity-strip nav button')).find(b=>b.textContent==='Runs').click()`);await delay(100);await evaluate(`document.querySelector('.clear-finished').click()`);await delay(900);await screenshot('activity-cleared');
+ await evaluate(`Array.from(document.querySelectorAll('.activity-strip nav button')).find(b=>b.textContent.trim()==='Runs').click()`);await delay(100);await evaluate(`document.querySelector('.clear-finished').click()`);await delay(900);await screenshot('activity-cleared');
  await assertEventually(`document.querySelector('.job-list').textContent.includes('No runs yet')`,'Clear completed activities');
  await evaluate(`document.querySelector('[aria-label="Collapse activity"]').click()`);await delay(150);
  if(!await evaluate(`!document.querySelector('.transfer-dock')&&getComputedStyle(document.documentElement).getPropertyValue('--activity-height')==='0px'`))throw new Error('Idle activity dock hides');

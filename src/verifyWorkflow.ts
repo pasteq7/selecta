@@ -21,6 +21,15 @@ function click(selector: string, text: string) {
   b.closest('details')?.setAttribute('open', '');
   b.click();
 }
+const words = (node: Element | null | undefined) => node?.textContent?.replace(/\s+/g, ' ').trim() ?? '';
+// The destination picker shows genre folders as chips ("Ambient · First collection" with several roots).
+function chip(scope: string, text: string) {
+  return Array.from(document.querySelectorAll<HTMLButtonElement>(`${scope} .destination-picker button`)).find(
+    (b) => words(b) === text
+  );
+}
+const chosen = (scope: string) =>
+  words(document.querySelector(`${scope} .destination-picker .chips button[aria-pressed="true"]`));
 function select(label: string, value: string) {
   const node = document.querySelector<HTMLSelectElement>(`[aria-label="${label}"]`);
   require(node, label);
@@ -83,13 +92,15 @@ export async function verifyWorkflow() {
     () => document.querySelector<HTMLSelectElement>('[aria-label="Release external program"]')?.options.length === 5,
     'Programs available in release'
   );
+  const ambient = `Ambient · ${roots[0].label}`;
   await until(
-    () => document.querySelector<HTMLSelectElement>('[aria-label="Release import destination"]')!.options.length >= 3,
-    'Ambiguous genre destinations offered'
+    () =>
+      document.querySelectorAll('.release-inspector .destination-picker .chips button').length >= 3 &&
+      !!chip('.release-inspector', ambient),
+    'Genre destinations offered'
   );
-  require(document.querySelector<HTMLSelectElement>('[aria-label="Release import destination"]')!.value ===
-    '', 'Ambiguous roots never silently selected');
-  select('Release import destination', `${roots[0].id}:Ambient`);
+  chip('.release-inspector', ambient)!.click();
+  await until(() => chosen('.release-inspector') === ambient, 'Release destination chosen');
   const programs = (await status()).programs;
   const success = programs.find((p) => p.label === 'M3 generated success')!;
   select('Release external program', String(success.id));
@@ -134,50 +145,29 @@ export async function verifyWorkflow() {
     ?.textContent?.includes('ready to import'), 'Persistent ready badge');
   document.querySelector<HTMLButtonElement>('.show-activity')!.click();
   await until(() => !!document.querySelector('[aria-label="Import review"]'), 'Open ready review');
-  await until(
-    () => document.querySelector<HTMLSelectElement>('[aria-label="Import root"]')?.value === String(roots[0].id),
-    'Original root survives discovery change'
-  );
-  await until(
-    () => document.querySelector<HTMLSelectElement>('[aria-label="Import destination"]')?.value === 'Ambient',
-    'Original genre folder retained'
-  );
-  require(Array.from(document.querySelectorAll<HTMLInputElement>('.import-review input[type="checkbox"]')).every(
-    (i) => !i.checked
-  ), 'Tag changes and cleanup remain opt in');
-  select('Import root', String(roots[1].id));
-  await until(
-    () =>
-      !!Array.from(document.querySelector<HTMLSelectElement>('[aria-label="Import destination"]')?.options ?? []).find(
-        (o) => o.value === 'Album 064'
-      ),
-    'Changing roots reads the new root'
-  );
-  select('Import root', String(roots[0].id));
-  await until(
-    () =>
-      !!Array.from(document.querySelector<HTMLSelectElement>('[aria-label="Import destination"]')?.options ?? []).find(
-        (o) => o.value === 'Album 000'
-      ),
-    'Original root choices loaded'
-  );
-  const find = document.querySelector<HTMLInputElement>('[aria-label="Find destination directory"]')!;
-  find.value = 'Ambient';
+  await until(() => chosen('.import-review') === ambient, 'Original root and genre folder survive discovery change');
+  const options = Array.from(document.querySelectorAll<HTMLInputElement>('.import-review input[type="checkbox"]'));
+  require(options.length === 2 &&
+    options.every((i) => i.checked), 'Program output: genre tag and comment cleanup on by default, no source deletion');
+  // Folders deeper than the genre chips, in another root, come from the folder search.
+  const find = document.querySelector<HTMLInputElement>('.import-review [aria-label="Find a folder"]')!;
+  find.value = 'Album 064';
   find.dispatchEvent(new Event('input', { bubbles: true }));
-  await delay(20);
-  click('.import-review button', 'Find / refresh directories');
-  await until(
-    () => document.querySelector<HTMLSelectElement>('[aria-label="Import destination"]')?.value === 'Ambient',
-    'Genre destination reselected after root change'
-  );
+  const deeper = `Album 064 · ${roots[1].label}`;
+  await until(() => !!chip('.import-review', deeper), 'Folder search reads the other root');
+  chip('.import-review', deeper)!.click();
+  await until(() => chosen('.import-review') === deeper, 'Other root folder chosen');
+  await until(() => !!chip('.import-review', ambient), 'Genre chips return after a pick');
+  chip('.import-review', ambient)!.click();
+  await until(() => chosen('.import-review') === ambient, 'Genre destination reselected after root change');
 
   const genreOption = document.querySelector<HTMLInputElement>('.import-review input[type="checkbox"]')!;
   genreOption.closest('details')!.open = true;
   await delay(30);
   genreOption.click();
-  require(genreOption.checked, 'Tag option edited before Log');
+  require(!genreOption.checked, 'Tag option edited before Log');
   await until(
-    () => document.querySelector('.import-review')?.textContent?.includes('Changes selected') === true,
+    () => words(document.querySelector('.import-review .options summary')).includes('changed'),
     'Tag edit applied before Log'
   );
   click('.review-tabs button', 'Log');
@@ -187,14 +177,14 @@ export async function verifyWorkflow() {
   );
   click('.review-tabs button', 'Review');
   await until(
-    () => document.querySelector<HTMLInputElement>('.import-review input[type="checkbox"]')?.checked === true,
+    () => document.querySelector<HTMLInputElement>('.import-review input[type="checkbox"]')?.checked === false,
     'Review draft survives Log'
   );
   document.querySelector<HTMLButtonElement>('[aria-label="Collapse activity"]')!.click();
   await delay(40);
   document.querySelector<HTMLButtonElement>('.show-activity')!.click();
   await until(
-    () => document.querySelector<HTMLInputElement>('.import-review input[type="checkbox"]')?.checked === true,
+    () => document.querySelector<HTMLInputElement>('.import-review input[type="checkbox"]')?.checked === false,
     'Review draft survives collapse'
   );
   document.querySelector<HTMLInputElement>('.import-review input[type="checkbox"]')!.click();
@@ -204,7 +194,7 @@ export async function verifyWorkflow() {
   const queued = await act<number>('run', { programId: slow.id, url: 'https://example.invalid/queued', rootId: null });
   await delay(350);
   require((await status()).jobs.find((j) => j.id === queued)?.state === 'queued', 'Review barrier preserves FIFO');
-  click('.import-review button', 'Import album');
+  click('.import-review button', 'Import to Ambient');
   await until(
     async () =>
       (await status()).jobs.some(
@@ -289,7 +279,7 @@ export async function verifyWorkflow() {
   require((await status()).jobs.find((j) => j.id === queued)?.state === 'running', 'Collapse does not stop program');
   document.querySelector<HTMLButtonElement>('.show-activity')!.click();
   await until(
-    () => !!Array.from(document.querySelectorAll('.terminal button')).find((b) => b.textContent === 'Stop process'),
+    () => !!Array.from(document.querySelectorAll('.terminal button')).find((b) => words(b) === 'Stop process'),
     'Reopened terminal controls ready'
   );
   click('.terminal button', 'Stop process');
@@ -310,7 +300,7 @@ export async function verifyWorkflow() {
   );
   click('.manual-run button', 'Queue run');
   await until(() => !!document.querySelector('.import-review'), 'Monitoring automatically transitions to review');
-  click('.import-review button', 'Keep output and continue');
+  click('.import-review button', 'Skip import');
   // Retained output and failures never silently import anything.
   for (const label of ['M3 generated fail', 'M3 generated no-output']) {
     click('.activity-strip nav button', 'Programs');
@@ -340,7 +330,7 @@ export async function verifyWorkflow() {
     sameReleaseClips: true,
     wrongEditionExcluded: true,
     previewReturnPreserved: true,
-    ambiguousDestinationExplicit: true,
+    destinationChoicesOffered: true,
     configurationCheckNoExecution: true,
     backgroundReviewNoNavigation: true,
     originalGenreDestinationRetained: true,

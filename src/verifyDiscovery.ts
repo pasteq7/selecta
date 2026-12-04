@@ -39,7 +39,10 @@ async function context(albums: number) {
     () =>
       document
         .querySelector('.context-summary strong')
-        ?.textContent?.startsWith(`${albums} ${albums === 1 ? 'album' : 'albums'}`) === true,
+        // The template's line break stays in the text; only CSS collapses it on screen.
+        ?.textContent?.replace(/\s+/g, ' ')
+        .trim()
+        .startsWith(`${albums} ${albums === 1 ? 'album' : 'albums'}`) === true,
     'Complete context ' + albums
   );
 }
@@ -113,9 +116,10 @@ export async function verifyDiscovery() {
   );
   const play = document.querySelector<HTMLButtonElement>('.genre-play[aria-label="Play Ambient"]')!;
   require(getComputedStyle(play).opacity === '0', 'Play hidden until hover/focus');
+  // Wait out the 120 ms fade, and any busy state the last All genres reveal left disabling the button.
+  await until(() => !play.disabled, 'Genre play enabled');
   play.focus();
-  await delay(150);
-  require(getComputedStyle(play).opacity === '1', 'Keyboard focus exposes genre play');
+  await until(() => getComputedStyle(play).opacity === '1', 'Keyboard focus exposes genre play');
   const req = {
     requestId: 1,
     filter: { ...emptyFilter(), genre: 'Ambient' },
@@ -212,6 +216,12 @@ export async function verifyDiscovery() {
   await delay(200);
   button('.titlebar nav button', 'Discover').click();
   await until(() => !!document.querySelector('.discover-start'), 'Discover visible');
+  // Discover opens on the Catalog search lane; taste suggestions live under "For you".
+  document.querySelector<HTMLButtonElement>('.for-you[aria-pressed="false"]')?.click();
+  await until(
+    () => !!document.querySelector('.for-you[aria-pressed="true"]') && !!document.querySelector('.find-records'),
+    'For you lane'
+  );
   require(document.querySelector<HTMLButtonElement>('.find-records')!.disabled, 'No generation before choosing genre');
   document.querySelector<HTMLDetailsElement>('.scope-picker')!.open = true;
   await until(
@@ -327,7 +337,7 @@ export async function verifyDiscovery() {
   let playable = rows.find((r) => r.querySelector<HTMLButtonElement>('.preview-record')?.disabled === false)!;
   const noClip = rows.find((r) => r !== playable)!;
   await until(
-    () => noClip.querySelector('.preview-record')?.textContent === 'No clip',
+    () => noClip.querySelector('.preview-record')?.textContent?.trim() === 'No clip',
     'Clip-less record retained honestly'
   );
   require(document.querySelectorAll('.record').length === 2, 'No preview-only filtering by default');
