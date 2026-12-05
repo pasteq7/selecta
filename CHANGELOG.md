@@ -8,6 +8,8 @@ Older releases are archived by minor version: [0.1.x](docs/changelog/0.1.md).
 
 ## [Unreleased]
 
+## [0.2.2] - 2026-12-05
+
 - A program run's header shows the album and artist, with the link's site to open it in the browser.
 - Appearance has an Open album colour setting: keep an opened album's band in the theme's colours instead of tinting it from the cover.
 - A release sent from Discover to a program, or a Deezer or Apple Music album link in Run a URL, shows how many tracks to expect ("3 of 12 ready") and how many are missing when the run ends.
@@ -35,6 +37,7 @@ Older releases are archived by minor version: [0.1.x](docs/changelog/0.1.md).
 - While a Discover preview plays, the player bar is tinted and shows a "Discovery preview" tag; its × returns you to your music.
 - A Discover card's ⋯ menu stays inside the window, opening upward when there's no room below.
 
-[Unreleased]: https://github.com/pasteq7/selecta/compare/v0.2.1...HEAD
+[Unreleased]: https://github.com/pasteq7/selecta/compare/v0.2.2...HEAD
+[0.2.2]: https://github.com/pasteq7/selecta/compare/v0.2.1...v0.2.2
 [0.2.1]: https://github.com/pasteq7/selecta/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/pasteq7/selecta/compare/v0.1.9...v0.2.0
