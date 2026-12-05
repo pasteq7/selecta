@@ -345,17 +345,24 @@ impl Service {
             }
         });
     }
-    /// The track count of a Deezer or Apple Music album link: what a program run started from
-    /// Run a URL expects. None for other stores, track links or a failed lookup.
-    async fn link_track_count(&self, link: &str) -> Option<u32> {
+    /// The track count, artist and title of a Deezer or Apple Music album link: what a program
+    /// run started from Run a URL fetches. None for other stores, track links or a failed lookup.
+    async fn link_release(&self, link: &str) -> Option<LinkRelease> {
         let cancel = AtomicBool::new(false);
-        let count = match album_link(link)? {
+        let (count, artist, title) = match album_link(link)? {
             AlbumLink::Deezer(id) => {
                 let album = self
                     .catalog_json("deezer", &format!("album/{id}"), &[], &cancel)
                     .await
                     .ok()?;
-                (album["id"].as_i64() == Some(id)).then(|| album["nb_tracks"].as_u64())??
+                if album["id"].as_i64() != Some(id) {
+                    return None;
+                }
+                (
+                    album["nb_tracks"].as_u64(),
+                    album["artist"]["name"].as_str().map(library::text),
+                    album["title"].as_str().map(library::text),
+                )
             }
             AlbumLink::Apple { id, country } => {
                 let country = match country {
@@ -371,18 +378,27 @@ impl Service {
                     )
                     .await
                     .ok()?;
-                found["results"]
+                let album = found["results"]
                     .as_array()?
                     .iter()
-                    .find(|v| v["collectionId"].as_i64() == Some(id))?["trackCount"]
-                    .as_u64()?
+                    .find(|v| v["collectionId"].as_i64() == Some(id))?;
+                (
+                    album["trackCount"].as_u64(),
+                    album["artistName"].as_str().map(library::text),
+                    album["collectionName"].as_str().map(library::text),
+                )
             }
         };
-        (1..=999).contains(&count).then_some(count as u32)
+        let named = |s: Option<String>| s.filter(|s| !s.trim().is_empty());
+        Some(LinkRelease {
+            count: count.filter(|c| (1..=999).contains(c)).map(|c| c as u32),
+            artist: named(artist),
+            title: named(title),
+        })
     }
-    /// Gives a program run started from a store link its expected track count, when the link
-    /// is a Deezer or Apple Music album.
-    pub fn count_link_tracks(
+    /// Gives a program run started from a store link its artist, album and expected track count,
+    /// when the link is a Deezer or Apple Music album.
+    pub fn describe_link_run(
         self: &Arc<Self>,
         transfers: Arc<crate::transfer::Service>,
         link: String,
@@ -393,8 +409,8 @@ impl Service {
         }
         let s = self.clone();
         tauri::async_runtime::spawn(async move {
-            if let Some(count) = s.link_track_count(&link).await {
-                transfers.set_expected_tracks(run, count);
+            if let Some(r) = s.link_release(&link).await {
+                transfers.set_link_release(run, r.count, r.artist, r.title);
             }
         });
     }
@@ -515,6 +531,11 @@ impl Service {
         result?;
         Ok(path)
     }
+}
+struct LinkRelease {
+    count: Option<u32>,
+    artist: Option<String>,
+    title: Option<String>,
 }
 #[derive(Debug, PartialEq)]
 enum AlbumLink {

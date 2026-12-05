@@ -38,6 +38,11 @@ export type TransferJob = {
   retryable: boolean;
   /** The release's track count, when Discover sent it and the catalog listing is known. */
   expectedTracks: number | null;
+  /** The link a program run was given. */
+  url: string | null;
+  /** The release a program run fetches, when Discover or an album-link lookup knows it. */
+  artist: string | null;
+  album: string | null;
 };
 export type Program = {
   id: number;
@@ -123,7 +128,15 @@ export function destinationCaption(target: RunDestination, roots: import('./type
     : target.label;
 }
 export function jobTitle(job: TransferJob) {
-  return job.origin?.release ?? job.label;
+  return job.origin?.release ?? job.album ?? job.label;
+}
+/** A link's site, short enough to sit in a byline: `music.amazon.com`, not the whole address. */
+export function linkSite(url: string) {
+  try {
+    return new URL(url).hostname.replace(/^www\./, '');
+  } catch {
+    return url;
+  }
 }
 export function jobState(job: TransferJob) {
   return (

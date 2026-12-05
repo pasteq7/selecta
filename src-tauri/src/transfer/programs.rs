@@ -347,6 +347,9 @@ impl Service {
             phase: "Queued for direct execution".into(),
             auto_open: program.auto_open,
             root_id,
+            url: Some(url.clone()),
+            artist: origin.as_ref().map(|o| o.artist.clone()),
+            album: origin.as_ref().map(|o| o.release.clone()),
             origin,
             ..Default::default()
         };

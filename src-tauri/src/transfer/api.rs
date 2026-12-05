@@ -62,6 +62,9 @@ pub enum Action {
     Watch {
         id: u64,
     },
+    OpenLink {
+        id: u64,
+    },
     Handoff {
         id: u64,
     },
@@ -170,11 +173,15 @@ pub async fn transfer_action(
                 root_id,
             } => {
                 let run = service.enqueue_run(program_id, url.clone(), root_id)?;
-                discovery.count_link_tracks(service.clone(), url, run);
+                discovery.describe_link_run(service.clone(), url, run);
                 serde_json::json!(run)
             }
             Action::Cancel { id } => {
                 service.cancel(id)?;
+                serde_json::Value::Null
+            }
+            Action::OpenLink { id } => {
+                service.open_run_link(id)?;
                 serde_json::Value::Null
             }
             Action::Remove { id } => {

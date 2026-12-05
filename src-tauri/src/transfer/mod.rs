@@ -104,6 +104,14 @@ pub struct Job {
     /// How many tracks the release has, when Discover sent it and its catalog listing is known.
     #[serde(default)]
     pub expected_tracks: Option<u32>,
+    /// The link a program run was given; Activity can open it.
+    #[serde(default)]
+    pub url: Option<String>,
+    /// The release a program run fetches, when known: from Discover, or looked up from an album link.
+    #[serde(default)]
+    pub artist: Option<String>,
+    #[serde(default)]
+    pub album: Option<String>,
 }
 #[derive(Clone, Serialize, Deserialize)]
 struct ImportRecord {
@@ -282,6 +290,33 @@ impl Service {
                 j.expected_tracks = Some(count);
             }
         });
+    }
+    /// What a store lookup found for a run's album link; known names are never overwritten.
+    pub fn set_link_release(
+        &self,
+        id: u64,
+        count: Option<u32>,
+        artist: Option<String>,
+        album: Option<String>,
+    ) {
+        self.update(id, |j| {
+            if j.kind == "program" {
+                j.expected_tracks = j.expected_tracks.or(count);
+                j.artist = j.artist.take().or(artist);
+                j.album = j.album.take().or(album);
+            }
+        });
+    }
+    /// Opens a program run's own link in the browser; nothing else can be opened this way.
+    pub fn open_run_link(&self, id: u64) -> Result<()> {
+        let url = self
+            .data()?
+            .jobs
+            .iter()
+            .find(|j| j.id == id && j.kind == "program")
+            .and_then(|j| j.url.clone())
+            .ok_or("This run has no link")?;
+        crate::discovery::open_browser(&url)
     }
     fn journal(&self, record: &mut ImportRecord) -> Result<()> {
         // Serialize the final checkpoint with history clearing. A terminal state

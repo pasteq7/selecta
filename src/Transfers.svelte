@@ -5,6 +5,7 @@
   import { duration, message, type Root } from './lib/types';
   import {
     jobTitle,
+    linkSite,
     jobState,
     rootCaption,
     fileSize,
@@ -548,6 +549,17 @@
                     <span class="dot large {jobTone(current)}" aria-hidden="true"></span>
                     <div class="run-title">
                       <h2>{jobTitle(current)}</h2>
+                      {#if current.kind === 'program' && (current.artist || current.url)}<p class="byline">
+                          {#if current.artist}<span class="artist">{current.artist}</span>{/if}{#if current.url}<button
+                              class="site"
+                              title={current.url}
+                              aria-label={`Open ${current.url} in the browser`}
+                              disabled={pending}
+                              onclick={() => run('openLink', { id: current!.id })}
+                            >
+                              {linkSite(current.url)} ↗
+                            </button>{/if}
+                        </p>{/if}
                       <small>
                         {[
                           current.kind === 'program' ? current.label : 'Import',
@@ -950,6 +962,40 @@
   .run-title h2 {
     font-size: 15px;
     margin-bottom: 1px;
+  }
+  /* Artist and link: one quiet line between the album and the run's own details. */
+  .byline {
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+    min-width: 0;
+    margin: 0 0 2px;
+    font-size: 12px;
+    color: var(--muted);
+  }
+  .byline .artist {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .byline .site {
+    flex: none;
+    padding: 0;
+    border: 0;
+    background: none;
+    font: inherit;
+    color: var(--muted);
+    cursor: pointer;
+  }
+  .byline .artist + .site::before {
+    content: '·';
+    margin-right: 8px;
+    color: var(--muted);
+  }
+  .byline .site:hover,
+  .byline .site:focus-visible {
+    color: var(--accent);
+    text-decoration: underline;
   }
   .segmented {
     display: inline-flex;

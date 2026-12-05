@@ -120,6 +120,24 @@ fn contextual_run_preserves_configured_working_root() {
             destination_id
         );
     }
+    // The run keeps its link and Discover's names; a later album-link lookup only fills gaps.
+    service.set_link_release(
+        run,
+        Some(12),
+        Some("Looked-up artist".into()),
+        Some("Looked-up album".into()),
+    );
+    let job = service
+        .overview()
+        .unwrap()
+        .jobs
+        .into_iter()
+        .find(|j| j.id == run)
+        .unwrap();
+    assert_eq!(job.url.as_deref(), Some("https://example.invalid/album"));
+    assert_eq!(job.artist.as_deref(), Some("Generated artist"));
+    assert_eq!(job.album.as_deref(), Some("Generated release"));
+    assert_eq!(job.expected_tracks, Some(12));
     service.shutdown();
 }
 #[test]
