@@ -510,9 +510,7 @@
       data-palette={palette}
       aria-label={`${album.label} tracks`}
     >
-      {#if appearance.albumBandColor !== 'theme'}
-        <div class="band-glow" aria-hidden="true"><Thumbnail artKey={album.artKey} label={album.label} /></div>
-      {/if}
+      <div class="band-glow" aria-hidden="true"><Thumbnail artKey={album.artKey} label={album.label} /></div>
       <div class="album-summary">
         <div class="expanded-art">
           <Thumbnail artKey={album.artKey} label={album.label} seed={seed?.key === album.key ? seed.url : null} />
