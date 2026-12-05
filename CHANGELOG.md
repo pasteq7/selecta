@@ -8,6 +8,8 @@ Older releases are archived by minor version: [0.1.x](docs/changelog/0.1.md).
 
 ## [Unreleased]
 
+- MP3s whose audio starts with stray bytes are no longer shown as Unknown genre and Unknown artist; the next scan re-reads the library once to recover them.
+
 ## [0.2.1] - 2026-12-05
 
 - Activity › Runs can Retry a finished run until you import it, so the program fetches missing tracks and the whole album imports at once.

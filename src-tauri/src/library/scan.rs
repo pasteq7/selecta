@@ -25,7 +25,7 @@ fn relative(root: &Path, path: &Path) -> Result<String> {
 pub(super) use super::naming::{album_title, edition_folder, folder_disc_number, numbered_name};
 use super::naming::{disc_number, vinyl_name};
 /// Bump when metadata parsing changes so already-indexed files are re-read once.
-const PARSE_VERSION: i64 = 6;
+const PARSE_VERSION: i64 = 7;
 /// id, size, mtime, created, art_key, file_identity, parse_version, cue_stamp of an indexed file.
 type KnownTrack = (
     i64,
@@ -495,6 +495,27 @@ fn metadata(
                     .and_then(|p| p.read().map_err(err))
             })
             .map_err(|_| first),
+    };
+    // The content sniff can be fooled: stray bytes between an MP3's ID3 tag and its first
+    // frame may look like an AAC (ADTS) header. Read as the extension's type before giving up.
+    let read = match (
+        read,
+        lofty::file::FileType::from_ext(path.extension().unwrap_or_default()),
+    ) {
+        (Err(first), Some(kind)) => std::io::Seek::seek(&mut file, std::io::SeekFrom::Start(0))
+            .map_err(err)
+            .and_then(|_| {
+                lofty::probe::Probe::new(&mut file)
+                    .options(
+                        lofty::config::ParseOptions::new()
+                            .parsing_mode(lofty::config::ParsingMode::Relaxed),
+                    )
+                    .set_file_type(kind)
+                    .read()
+                    .map_err(err)
+            })
+            .map_err(|_| first),
+        (read, _) => read,
     };
     match read {
         Ok(tagged) => {

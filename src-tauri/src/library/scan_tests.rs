@@ -374,6 +374,90 @@ fn dsd_files_are_indexed_with_their_tags_and_play_as_pcm() {
     let _ = std::fs::remove_dir_all(&music);
 }
 
+/// An MP3 whose ID3 tag is followed by stray bytes that look like an AAC (ADTS) header:
+/// lofty's content sniff calls it AAC and fails, so the scan must fall back to the extension.
+fn mp3_with_adts_looking_junk(title: &str, genre: &str) -> Vec<u8> {
+    let mut frames = Vec::new();
+    for (id, value) in [
+        (b"TIT2", title),
+        (b"TPE1", "Generated Artist"),
+        (b"TALB", "Generated Album"),
+        (b"TCON", genre),
+    ] {
+        frames.extend_from_slice(id);
+        frames.extend_from_slice(&(value.len() as u32 + 1).to_be_bytes());
+        frames.extend_from_slice(&[0, 0, 0]); // flags, then ISO-8859-1 encoding
+        frames.extend_from_slice(value.as_bytes());
+    }
+    let n = frames.len() as u32;
+    let mut out = b"ID3\x03\x00\x00".to_vec();
+    out.extend([21, 14, 7, 0].map(|shift| (n >> shift) as u8 & 0x7f));
+    out.extend(frames);
+    // The bytes found after the tag of a real-world file: FF F0 is an ADTS sync word.
+    out.extend([
+        0x06, 0, 0, 0, 0, 0, 0x0d, 0x20, 0xc0, 0, 0, 0x2f, 0xff, 0xf0, 0x36, 0x8c,
+    ]);
+    // 200 silent MPEG-1 Layer III frames, 128 kbit/s, 44.1 kHz (417 bytes each): ~5.2 s.
+    for _ in 0..200 {
+        let mut frame = vec![0u8; 417];
+        frame[..4].copy_from_slice(&[0xff, 0xfb, 0x90, 0x00]);
+        out.extend(frame);
+    }
+    out
+}
+
+#[test]
+fn mp3_mistaken_for_aac_by_its_content_is_read_as_mp3() {
+    let base = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .parent()
+        .unwrap()
+        .join(".local/tests")
+        .join(format!(
+            "aac-sniff-scan-{}-{}",
+            std::process::id(),
+            super::now()
+        ));
+    let lib = Library::new(&base).unwrap();
+    let music = base.with_extension("generated-music");
+    let dir = music.join("Generated Album");
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("01 What a Day.mp3");
+    std::fs::write(&path, mp3_with_adts_looking_junk("What a Day", "Reggae")).unwrap();
+    // The fixture must still fool the sniff, or this test proves nothing.
+    assert_eq!(
+        lofty::probe::Probe::open(&path)
+            .unwrap()
+            .guess_file_type()
+            .unwrap()
+            .file_type(),
+        Some(lofty::file::FileType::Aac)
+    );
+    lib.add_root(&music).unwrap();
+    lib.scan(None).unwrap();
+    let row: (String, String, String, String, f64) = lib
+        .connect()
+        .unwrap()
+        .query_row(
+            "SELECT title,artist,genre,metadata_status,duration FROM library_tracks WHERE removed=0",
+            [],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)),
+        )
+        .unwrap();
+    assert_eq!(
+        (
+            row.0.as_str(),
+            row.1.as_str(),
+            row.2.as_str(),
+            row.3.as_str()
+        ),
+        ("What a Day", "Generated Artist", "Reggae", "tagged")
+    );
+    assert!((row.4 - 5.2).abs() < 0.1, "duration {}", row.4);
+    drop(lib);
+    let _ = std::fs::remove_dir_all(&base);
+    let _ = std::fs::remove_dir_all(&music);
+}
+
 #[test]
 fn classical_tags_are_indexed_searchable_and_browsable() {
     use lofty::{
