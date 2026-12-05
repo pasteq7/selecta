@@ -36,6 +36,7 @@
     type DiscoverMode,
     type EmptyKind,
     type Found,
+    type LookupState,
     type Preferences,
     type ReleaseType,
     type Review,
@@ -89,7 +90,7 @@
     direction = $state(''),
     distance = $state('adjacent'),
     count = $state(8),
-    want = $state(''),
+    want = $state('albums'),
     likedOnly = $state(false),
     scopeMode = $state<'genre' | 'folder' | 'playlist'>('genre'),
     playlistId = $state<number | null>(null),
@@ -118,6 +119,11 @@
   const motion = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 1;
   function checkingNow(r: RecordRow) {
     return catalogBusy && (!r.catalog.checkedAt || r.catalog.status === 'error');
+  }
+  /** Only the find being looked up now spins; the rest wait quietly, so a slow store reads as one slow find. */
+  function lookupState(r: RecordRow): LookupState | null {
+    if (!checkingNow(r)) return null;
+    return catalogJob?.current === r.id ? 'now' : catalogJob?.deeper?.includes(r.id) ? 'deeper' : 'queued';
   }
   function retryMode(r: RecordRow) {
     return !playable(r) && !checkingNow(r) && r.catalog.status === 'error';
@@ -315,6 +321,10 @@
   );
   const contextPage = $derived(context);
   const catalogBusy = $derived(jobs.some((j) => j.kind === 'catalog' && ['running', 'retrying'].includes(j.state)));
+  /** The newest running catalog lookup (jobs arrive newest first). */
+  const catalogJob = $derived(
+    jobs.find((j) => j.kind === 'catalog' && ['running', 'retrying'].includes(j.state)) ?? null
+  );
   let catalogDone = $state(false),
     wasBusy = false,
     doneTimer: ReturnType<typeof setTimeout> | undefined;
@@ -487,7 +497,8 @@
         count = p.count;
         country = p.country;
         youtube = !!p.youtube;
-        want = p.want ?? '';
+        // Older saves may hold '' (anything), which the Find menu no longer offers.
+        want = p.want === 'tracks' ? 'tracks' : 'albums';
         likedOnly = !!p.likedOnly;
         if (p.scopeChoice && !scopeChoice && !reference)
           chooseScope(
@@ -744,8 +755,16 @@
     }
   }
   const mode = $derived<DiscoverMode>(lane === 'search' ? 'catalog' : aiMode === 'memory' ? 'ask' : 'taste');
-  /** Tracks-only finds read as a list rather than a cover grid. */
-  const trackList = $derived(tab === 'discover' && !searchMode && mode === 'taste' && want === 'tracks');
+  /**
+   * Tracks-only finds read as a list rather than a cover grid. The finds decide, not the Find menu, so
+   * switching to Tracks does not re-lay out albums already on screen; before any arrive, the menu does.
+   */
+  const trackList = $derived(
+    tab === 'discover' &&
+      !searchMode &&
+      mode === 'taste' &&
+      (records.length ? records.every((r) => r.candidate.kind === 'track') : want === 'tracks')
+  );
   const canGenerate = $derived(
     !!review &&
       providerReady &&
@@ -1264,7 +1283,12 @@
         onlisten={openListen}
         onstop={stopListen}
       />
-      {#if records.length && (catalogBusy || catalogDone)}<CatalogProgress {records} busy={catalogBusy} />{/if}
+      {#if records.length && (catalogBusy || catalogDone)}<CatalogProgress
+          {records}
+          busy={catalogBusy}
+          job={catalogJob}
+          {playable}
+        />{/if}
       <div class="discovery-workspace" class:with-inspector={!!inspectorRecord}>
         {#if trackList}<TrackFinds
             records={visible}
@@ -1276,6 +1300,7 @@
             {motion}
             {playable}
             checking={checkingNow}
+            lookup={lookupState}
             retrying={retryMode}
             owned={isOwned}
             album={albumOf}
@@ -1309,6 +1334,7 @@
                   owned={isOwned(r)}
                   playable={playable(r)}
                   checking={checkingNow(r)}
+                  lookup={lookupState(r)}
                   retrying={retryMode(r)}
                   {previewBusy}
                   source={source(r)}

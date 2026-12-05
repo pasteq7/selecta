@@ -56,6 +56,7 @@
   // A playlist scope is reviewed by its tracks; the albums they are on are sent alongside.
   const tracks = $derived(review.tracks ?? 0);
   const rows = $derived(tracks || review.albums);
+  const DISTANCE_LABELS: Record<string, string> = { safe: 'Familiar', adjacent: 'Further', wildcard: 'Wild' };
 </script>
 
 <details class="review album-review" aria-label="Album context" in:fade|global={{ duration: 160 * motion }}>
@@ -122,7 +123,7 @@
   <details class="request-details">
     <summary>Request details</summary>
     <p>{review.instructions}</p>
-    <p>{review.bytes.toLocaleString()} bytes · {count} records · {distance}</p>
+    <p>{review.bytes.toLocaleString()} bytes · {count} records · {DISTANCE_LABELS[distance] ?? distance}</p>
   </details>
 </details>
 

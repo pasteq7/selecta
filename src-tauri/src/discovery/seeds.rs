@@ -1,4 +1,4 @@
-//! Playlist track seeds and the result-kind rule for taste discovery.
+//! Playlist track seeds and the distance and result-kind rules for taste discovery.
 use super::*;
 #[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -110,8 +110,8 @@ pub(super) fn payload(tracks: &[SeedTrack]) -> Value {
         .collect()
 }
 /// Fixed rules added after the (possibly customized) instructions, outside the data block.
-pub(super) fn rules(want: &str, tracks: Source) -> String {
-    let mut out = String::new();
+pub(super) fn rules(distance: &str, want: &str, tracks: Source) -> String {
+    let mut out = String::from(distance_rule(distance));
     match tracks {
         Source::Playlist => out.push_str(" seedTracks are the exact tracks of the listener's playlist, in order: for this request they are the strongest signal, so match their sound, mood and flow."),
         Source::Liked => out.push_str(" seedTracks are only the tracks the listener liked in this scope: base every recommendation on them, not on the rest of the scope."),
@@ -123,6 +123,15 @@ pub(super) fn rules(want: &str, tracks: Source) -> String {
         _ => (),
     }
     out
+}
+/// How far from the library to reach. Fixed, so a custom prompt cannot blur Familiar, Further and Wild
+/// back into the same closest-fit picks.
+fn distance_rule(distance: &str) -> &'static str {
+    match distance {
+        "safe" => " distance is safe: stay close to what they love, in the same genres, scenes and eras as tasteProfile.liked and seedAlbums. Other releases by artists they own and by those artists' closest peers are welcome.",
+        "wildcard" => " distance is wildcard: they want to be surprised, so do not fall back to close matches. Every pick is by an artist they do not own, and most come from genres, eras or regions that tasteProfile.genres and seedAlbums do not cover. Keep each leap defensible: its connection names the specific quality (sound, mood, rhythm, production or lineage) that links it to a liked track or seed album.",
+        _ => " distance is adjacent: take one step out from their library. Each pick sits in a style, scene, era or region next to a liked track or seed album rather than the same one, and at most a quarter are by artists they own.",
+    }
 }
 /// Whether a candidate's kind is one the request asked for.
 pub(super) fn wanted(want: &str, kind: &str) -> bool {

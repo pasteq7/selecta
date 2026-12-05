@@ -11,7 +11,7 @@ pub struct DiscoveryPreferences {
     /// Opt-in: play YouTube audio through the user's own yt-dlp when no clip exists.
     #[serde(default)]
     pub youtube: bool,
-    /// Result kind: "" for anything, "albums" or "tracks".
+    /// Result kind: "albums" or "tracks". "" (anything) is still accepted from older saves.
     #[serde(default)]
     pub want: String,
     /// Base suggestions only on liked tracks in the scope.
@@ -27,7 +27,7 @@ impl Default for DiscoveryPreferences {
             count: 8,
             country: "US".into(),
             youtube: false,
-            want: String::new(),
+            want: "albums".into(),
             liked_only: false,
         }
     }

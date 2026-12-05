@@ -386,14 +386,18 @@ impl Service {
     pub(super) async fn fallback_clip(
         &self,
         r: &Record,
+        job: Option<u64>,
         cancel: &AtomicBool,
     ) -> (Option<Clip>, Option<String>) {
         let c = &r.candidate;
+        self.lookup_step(job, &r.id, "Bandcamp");
         if let Some(clip) = self.bandcamp_search(c, cancel).await {
             return (Some(clip), None);
         }
+        self.lookup_step(job, &r.id, "MusicBrainz");
         let (page, youtube) = self.musicbrainz_links(c, cancel).await;
         if let Some(page) = page {
+            self.lookup_step(job, &r.id, "Bandcamp");
             if let Some(clip) = self.bandcamp_clip(c, &page, cancel).await {
                 return (Some(clip), youtube);
             }
@@ -408,6 +412,7 @@ impl Service {
             if self.cancelled(cancel).is_err() {
                 break;
             }
+            self.lookup_step(job, &r.id, &format!("Apple Music {store}"));
             if let Ok((cat, art)) = self.apple_lookup_in(c, store, false, cancel).await {
                 if let Some(url) = cat.preview {
                     return (
@@ -429,6 +434,7 @@ impl Service {
         if prefs.youtube && youtube_ready() {
             return (None, youtube);
         }
+        self.lookup_step(job, &r.id, "Deezer, same artist");
         (self.deezer_artist_sample(c, cancel).await, youtube)
     }
     /// Opt-in: one audio-only YouTube download through the user's own yt-dlp.

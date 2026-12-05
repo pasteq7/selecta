@@ -302,6 +302,15 @@ pub struct Job {
     pub result_ids: Vec<String>,
     pub counts: FilterCounts,
     pub detail: String,
+    /// Catalog jobs: the record being looked up now and where (Deezer, Bandcamp…), so the page can
+    /// show which find is slow and why instead of a spinner on every card.
+    #[serde(default)]
+    pub current: Option<String>,
+    #[serde(default)]
+    pub source: String,
+    /// Catalog jobs: records the quick pass found no clip for, waiting for the slower store search.
+    #[serde(default)]
+    pub deeper: Vec<String>,
 }
 #[derive(Clone)]
 pub struct Context {
@@ -514,6 +523,15 @@ impl Service {
         self.cancel_generation();
         Ok(())
     }
+    /// Marks which record a catalog job is looking up and where; no job (a single lookup) is a no-op.
+    fn lookup_step(&self, job: Option<u64>, record: &str, source: &str) {
+        if let Some(id) = job {
+            self.update(id, |j| {
+                j.current = Some(record.to_owned());
+                j.source = source.to_owned();
+            });
+        }
+    }
     fn update(&self, id: u64, f: impl FnOnce(&mut Job)) {
         if let Ok(mut d) = self.data() {
             if let Some(j) = d.jobs.iter_mut().find(|j| j.id == id) {
@@ -557,6 +575,9 @@ impl Service {
             result_ids: vec![],
             counts: FilterCounts::default(),
             detail: String::new(),
+            current: None,
+            source: String::new(),
+            deeper: vec![],
         });
         Ok((id, cancel))
     }

@@ -3,6 +3,7 @@
   import Icon from './Icon.svelte';
   import { dismissible } from './lib/dismissible';
   import type { DiscoveryRecord } from './lib/discovery';
+  import type { LookupState } from './lib/discoveryView';
 
   // One suggested release: cover with preview button, title line, and the save / more menu. Everything it
   // shows is passed in; Discovery owns the state and the native calls.
@@ -17,6 +18,7 @@
     owned = false,
     playable,
     checking = false,
+    lookup = null,
     retrying = false,
     previewBusy = false,
     source,
@@ -43,6 +45,8 @@
     playable: boolean;
     /** The catalog lookup for this record is still running. */
     checking?: boolean;
+    /** While checking: looked up now (spins), or waiting its turn (quiet). */
+    lookup?: LookupState | null;
     /** The lookup failed and a click retries it. */
     retrying?: boolean;
     previewBusy?: boolean;
@@ -64,6 +68,8 @@
   } = $props();
 
   const looking = $derived(!playable && checking);
+  /** Waiting for its turn: a still ring instead of a spinner. Without job details, everything spins. */
+  const waiting = $derived(looking && !!lookup && lookup !== 'now');
   const noClip = $derived(!playable && !checking && !retrying);
 </script>
 
@@ -91,7 +97,11 @@
             src={r.catalog.artwork}
             alt={`Cover of ${r.candidate.title}`}
             loading="lazy"
-          />{:else if checking}<span class="art-skeleton" role="status" aria-label="Looking up cover"
+          />{:else if checking}<span
+            class="art-skeleton"
+            class:still={waiting}
+            role="status"
+            aria-label="Looking up cover"
           ></span>{:else}<span class="art-fallback" aria-label="Artwork unavailable">
             <Icon name="box" size={32} /><span>{r.candidate.artist}</span>
           </span>{/if}
@@ -106,14 +116,19 @@
       disabled={retrying ? false : !playable || previewBusy}
       title={retrying
         ? 'Lookup failed — click to retry'
-        : looking
-          ? 'Looking up preview…'
-          : !playable
-            ? 'No preview available'
-            : source || undefined}
+        : waiting
+          ? lookup === 'deeper'
+            ? 'Not on Deezer or Apple Music — other stores are searched next'
+            : 'Waiting — previews are looked up one at a time'
+          : looking
+            ? 'Looking up preview…'
+            : !playable
+              ? 'No preview available'
+              : source || undefined}
       onclick={() => (retrying ? onretry() : onpreview())}
     >
-      {#if pending || looking}<span class="spinner" aria-hidden="true"></span>{:else if retrying}<Icon
+      {#if waiting && !pending}<span class="wait-ring" class:deeper={lookup === 'deeper'} aria-hidden="true"
+        ></span>{:else if pending || looking}<span class="spinner" aria-hidden="true"></span>{:else if retrying}<Icon
           name="refresh"
           size={18}
         />{:else}<Icon name={playing ? 'pause' : 'play'} size={18} />{/if}<span class="sr-only">
@@ -121,11 +136,13 @@
           ? 'Stop'
           : playable
             ? 'Preview'
-            : checking
-              ? 'Checking…'
-              : retrying
-                ? 'Lookup failed, retry'
-                : 'No clip'}
+            : waiting
+              ? 'Waiting for preview lookup'
+              : checking
+                ? 'Checking…'
+                : retrying
+                  ? 'Lookup failed, retry'
+                  : 'No clip'}
       </span>
     </button>
     {#if owned}<span class="owned-badge" title="Already in your library">✓ In library</span>{/if}
@@ -384,6 +401,19 @@
   }
   .preview-record.checking:disabled {
     opacity: 1;
+  }
+  .art-skeleton.still {
+    animation: none;
+  }
+  /* A find waiting its turn: a still ring, dashed once it waits for the slower store search. */
+  .wait-ring {
+    width: 12px;
+    height: 12px;
+    border-radius: 50%;
+    border: 1.5px solid color-mix(in srgb, #fff 55%, transparent);
+  }
+  .wait-ring.deeper {
+    border-style: dashed;
   }
   .preview-record.noclip:disabled {
     opacity: 0;

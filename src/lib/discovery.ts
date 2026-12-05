@@ -114,4 +114,8 @@ export type DiscoveryJob = {
   detail: string;
   resultIds: string[];
   counts: unknown;
+  /** Catalog jobs: the find being looked up now, where (Deezer, Bandcamp…), and finds waiting for the slower search. */
+  current?: string | null;
+  source?: string;
+  deeper?: string[];
 };

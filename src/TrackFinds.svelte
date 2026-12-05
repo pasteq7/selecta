@@ -2,6 +2,7 @@
   import { fly } from 'svelte/transition';
   import Icon from './Icon.svelte';
   import type { DiscoveryRecord } from './lib/discovery';
+  import type { LookupState } from './lib/discoveryView';
 
   // Tracks-only finds as a quiet list: number (play on hover), cover, title and artist, the album, and
   // save / less-like-this on hover. Discovery owns the state and the native calls.
@@ -15,6 +16,7 @@
     motion = 1,
     playable,
     checking,
+    lookup,
     retrying,
     owned,
     album,
@@ -33,6 +35,8 @@
     motion?: number;
     playable: (r: DiscoveryRecord) => boolean;
     checking: (r: DiscoveryRecord) => boolean;
+    /** While checking: looked up now (spins), or waiting its turn (quiet). */
+    lookup: (r: DiscoveryRecord) => LookupState | null;
     retrying: (r: DiscoveryRecord) => boolean;
     owned: (r: DiscoveryRecord) => boolean;
     album: (r: DiscoveryRecord) => string;
@@ -56,6 +60,8 @@
     {@const playing = previewId === r.id}
     {@const canPlay = playable(r)}
     {@const looking = !canPlay && checking(r)}
+    {@const state = looking ? lookup(r) : null}
+    {@const waiting = !!state && state !== 'now'}
     {@const retry = retrying(r)}
     {@const mine = owned(r)}
     <li
@@ -71,17 +77,20 @@
         disabled={retry ? false : !canPlay || previewBusy}
         title={retry
           ? 'Lookup failed — click to retry'
-          : looking
-            ? 'Looking up preview…'
-            : !canPlay
-              ? 'No preview'
-              : ''}
+          : waiting
+            ? state === 'deeper'
+              ? 'Not on Deezer or Apple Music — other stores are searched next'
+              : 'Waiting — previews are looked up one at a time'
+            : looking
+              ? 'Looking up preview…'
+              : !canPlay
+                ? 'No preview'
+                : ''}
         onclick={() => (retry ? onretry(r) : onpreview(r))}
       >
-        {#if pendingId === r.id || looking}<span class="spinner" aria-hidden="true"></span>{:else if playing}<span
-            class="eq"
-            aria-hidden="true"
-          >
+        {#if waiting && pendingId !== r.id}<span class="wait-ring" class:deeper={state === 'deeper'} aria-hidden="true"
+          ></span>{:else if pendingId === r.id || looking}<span class="spinner" aria-hidden="true"
+          ></span>{:else if playing}<span class="eq" aria-hidden="true">
             <i></i><i></i><i></i>
           </span>{:else}<span class="index" aria-hidden="true">{i + 1}</span><span class="glyph" aria-hidden="true">
             <Icon name={retry ? 'refresh' : 'play'} size={14} />
@@ -323,6 +332,16 @@
     50% {
       opacity: 1;
     }
+  }
+  /* A find waiting its turn: a still ring, dashed once it waits for the slower store search. */
+  .wait-ring {
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+    border: 1.5px solid color-mix(in srgb, var(--muted) 55%, transparent);
+  }
+  .wait-ring.deeper {
+    border-style: dashed;
   }
   .spinner {
     width: 12px;

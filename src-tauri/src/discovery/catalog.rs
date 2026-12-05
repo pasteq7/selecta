@@ -513,9 +513,9 @@ impl Service {
         r: &Record,
         cancel: &AtomicBool,
     ) -> Result<(Catalog, Option<String>)> {
-        let mut found = match self.primary_lookup(r, cancel).await? {
+        let mut found = match self.primary_lookup(r, None, cancel).await? {
             (found, true) => found,
-            (found, false) => self.backup_lookup(r, found, cancel).await?,
+            (found, false) => self.backup_lookup(r, found, None, cancel).await?,
         };
         self.keep_choice(r, &mut found.0, cancel).await;
         Ok(found)
@@ -525,14 +525,17 @@ impl Service {
     pub(super) async fn primary_lookup(
         &self,
         r: &Record,
+        job: Option<u64>,
         cancel: &AtomicBool,
     ) -> Result<((Catalog, Option<String>), bool)> {
         let country = self.discovery_preferences()?.country;
+        self.lookup_step(job, &r.id, "Deezer");
         let deezer = self.deezer_lookup(&r.candidate, cancel).await;
         self.cancelled(cancel)?;
         if deezer.as_ref().is_ok_and(|(c, _)| c.preview.is_some()) {
             return Ok((Self::describe(r, deezer?, country), true));
         }
+        self.lookup_step(job, &r.id, "Apple Music");
         let apple = self.apple_lookup(&r.candidate, cancel).await;
         self.cancelled(cancel)?;
         let found = match (apple, deezer) {
@@ -565,10 +568,11 @@ impl Service {
         &self,
         r: &Record,
         mut found: (Catalog, Option<String>),
+        job: Option<u64>,
         cancel: &AtomicBool,
     ) -> Result<(Catalog, Option<String>)> {
         let country = self.discovery_preferences()?.country;
-        let (clip, youtube) = self.fallback_clip(r, cancel).await;
+        let (clip, youtube) = self.fallback_clip(r, job, cancel).await;
         self.cancelled(cancel)?;
         let c = &mut found.0;
         c.youtube = youtube.or_else(|| r.catalog.youtube.clone());
@@ -736,20 +740,24 @@ impl Service {
                         s.update(id, |j| j.result_ids.push(rid));
                         continue;
                     }
-                    match s.primary_lookup(&record, &cancel).await? {
+                    match s.primary_lookup(&record, Some(id), &cancel).await? {
                         (mut found, true) => {
                             s.keep_choice(&record, &mut found.0, &cancel).await;
                             s.store_checked(id, rid, found, &mut failures, &cancel)
                                 .await?
                         }
-                        (found, false) => backups.push((rid, record, found)),
+                        (found, false) => {
+                            s.update(id, |j| j.deeper.push(rid.clone()));
+                            backups.push((rid, record, found))
+                        }
                     }
                 }
                 // The slow backup ladder runs last, so releases with a catalog clip play sooner.
                 for (rid, record, found) in backups {
                     s.cancelled(&cancel)?;
-                    let mut found = s.backup_lookup(&record, found, &cancel).await?;
+                    let mut found = s.backup_lookup(&record, found, Some(id), &cancel).await?;
                     s.keep_choice(&record, &mut found.0, &cancel).await;
+                    s.update(id, |j| j.deeper.retain(|d| *d != rid));
                     s.store_checked(id, rid, found, &mut failures, &cancel)
                         .await?;
                 }
@@ -757,6 +765,9 @@ impl Service {
             }
             .await;
             s.update(id, |j| {
+                j.current = None;
+                j.source.clear();
+                j.deeper.clear();
                 j.elapsed_ms = began.elapsed().as_secs_f64() * 1000.;
                 j.state = match &result {
                     Ok(_) => "success",

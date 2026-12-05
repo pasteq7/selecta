@@ -3,21 +3,21 @@
   import DiscoveryOptions from './DiscoveryOptions.svelte';
   import DiscoveryScope from './DiscoveryScope.svelte';
   import Icon from './Icon.svelte';
+  import { dismissible } from './lib/dismissible';
   import type { Provider } from './lib/discovery';
   import type { DiscoveryReference, Root } from './lib/types';
   import './discovery-shared.css';
 
   // "From my library" controls: what the AI starts from (scope, Liked only), then how far to wander,
-  // what to find, an optional direction, the Find records button and the options popover.
+  // an optional direction, the Find button (whose menu picks albums or tracks) and the options popover.
   const DISTANCES = [
-    ['safe', 'Familiar', 'Close to what you already own'],
-    ['adjacent', 'Further', 'One step beyond your collection'],
-    ['wildcard', 'Wild', 'Surprising picks further afield'],
+    ['safe', 'Familiar', 'Same genres and scenes as your music; artists you own are welcome'],
+    ['adjacent', 'Further', 'One step out: neighbouring styles, scenes and eras'],
+    ['wildcard', 'Wild', 'Artists you don’t own, mostly from genres outside your library'],
   ];
   const WANTS = [
-    ['', 'Any', 'Albums and tracks'],
-    ['albums', 'Albums', 'Only whole albums'],
-    ['tracks', 'Tracks', 'Only single tracks'],
+    ['albums', 'Albums', 'Whole albums and EPs'],
+    ['tracks', 'Tracks', 'Single tracks'],
   ];
   let {
     reference,
@@ -57,7 +57,7 @@
     scopeLabel: string;
     roots: Root[];
     distance: string;
-    /** What to find: '' for anything, 'albums' or 'tracks'. */
+    /** What to find: 'albums' or 'tracks'. */
     want: string;
     /** Base suggestions only on the liked tracks in the scope. */
     likedOnly: boolean;
@@ -86,6 +86,13 @@
     onconfigure: () => void;
     onactivity: () => void;
   } = $props();
+  const tracks = $derived(want === 'tracks');
+  let kindMenu = $state<HTMLDetailsElement>();
+  function pickKind(value: string) {
+    if (kindMenu) kindMenu.open = false;
+    kindMenu?.querySelector('summary')?.focus();
+    if (value !== want) onwant(value);
+  }
 </script>
 
 <div class="discover-bar dsc">
@@ -118,17 +125,6 @@
         {label}
       </button>{/each}
   </div>
-  <div class="distance want" role="radiogroup" aria-label="Find">
-    {#each WANTS as [value, label, hint]}<button
-        role="radio"
-        title={hint}
-        aria-checked={want === value}
-        class:on={want === value}
-        onclick={() => onwant(value)}
-      >
-        {label}
-      </button>{/each}
-  </div>
   <label class="direction">
     <input
       aria-label="Discovery direction"
@@ -139,27 +135,31 @@
     />
   </label>
   <div class="generate-row">
-    <button class="primary find-records" disabled={!canGenerate} onclick={ongenerate}>
-      {#if generationBusy}<span class="spinner" aria-hidden="true"></span>{:else}<Icon
-          name="sparkle"
-          size={14}
-        />{/if}<span>
-        {generationBusy
-          ? 'Finding…'
-          : hasRecords
-            ? 'More picks'
-            : want === 'tracks'
-              ? 'Find tracks'
-              : want === 'albums'
-                ? 'Find albums'
-                : 'Find records'}
-      </span>
-    </button>{#if generationBusy}<button
-        class="icon-button"
-        aria-label="Cancel discovery"
-        title="Cancel"
-        onclick={oncancel}
-      >
+    <div class="find-split">
+      <button class="primary find-records" disabled={!canGenerate} onclick={ongenerate}>
+        {#if generationBusy}<span class="spinner" aria-hidden="true"></span>{:else}<Icon
+            name="sparkle"
+            size={14}
+          />{/if}<span>
+          {generationBusy ? 'Finding…' : `${hasRecords ? 'More' : 'Find'} ${tracks ? 'tracks' : 'albums'}`}
+        </span>
+      </button>
+      <details class="find-kind" bind:this={kindMenu} use:dismissible>
+        <summary class="primary" aria-label="Find albums or tracks" title="Albums or tracks">
+          <span class="chevron" aria-hidden="true"></span>
+        </summary>
+        <div class="kind-menu" role="menu" aria-label="Find">
+          {#each WANTS as [value, label, hint] (value)}<button
+              role="menuitemradio"
+              aria-checked={(value === 'tracks') === tracks}
+              onclick={() => pickKind(value)}
+            >
+              <strong>{label}</strong><small>{hint}</small>
+            </button>{/each}
+        </div>
+      </details>
+    </div>
+    {#if generationBusy}<button class="icon-button" aria-label="Cancel discovery" title="Cancel" onclick={oncancel}>
         <Icon name="close" size={15} /><span class="sr-only">Cancel</span>
       </button>{/if}
   </div>
@@ -254,10 +254,96 @@
     align-items: center;
     gap: 4px;
   }
-  .generate-row .primary {
-    padding: 8px 16px;
+  /* The Find button and its albums/tracks menu read as one pill split by a hairline. */
+  .find-split {
+    position: relative;
+    display: flex;
+  }
+  .find-split .find-records {
+    padding: 8px 12px 8px 16px;
     font-size: 12px;
-    border-radius: 999px;
+    border-radius: 999px 0 0 999px;
+  }
+  .find-kind > summary {
+    list-style: none;
+    display: flex;
+    align-items: center;
+    height: 100%;
+    padding: 0 12px 0 10px;
+    border-radius: 0 999px 999px 0;
+    box-shadow: inset 1px 0 0 color-mix(in srgb, var(--on-accent) 30%, transparent);
+  }
+  .find-kind > summary::-webkit-details-marker {
+    display: none;
+  }
+  .find-kind > summary:hover {
+    filter: brightness(1.08);
+  }
+  .chevron {
+    width: 6px;
+    height: 6px;
+    margin-top: -3px;
+    border-right: 1.5px solid currentColor;
+    border-bottom: 1.5px solid currentColor;
+    transform: rotate(45deg);
+    transition: transform 0.15s;
+  }
+  .find-kind[open] .chevron {
+    margin-top: 3px;
+    transform: rotate(225deg);
+  }
+  .kind-menu {
+    position: absolute;
+    top: calc(100% + 6px);
+    left: 0;
+    z-index: 11;
+    display: grid;
+    min-width: 200px;
+    padding: 4px;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    background: var(--panel);
+    box-shadow: 0 10px 30px #0004;
+    animation: dsc-pop 0.14s ease-out;
+    transform-origin: top left;
+  }
+  .kind-menu button {
+    display: grid;
+    gap: 2px;
+    justify-items: start;
+    text-align: left;
+    border: 0;
+    border-radius: 7px;
+    background: transparent;
+    padding: 7px 10px 7px 26px;
+    position: relative;
+  }
+  .kind-menu button:hover {
+    background: var(--field);
+  }
+  .kind-menu strong {
+    font-weight: 500;
+    font-size: 12px;
+    color: var(--ink);
+  }
+  .kind-menu button[aria-checked='true']::before {
+    content: '';
+    position: absolute;
+    left: 10px;
+    top: 11px;
+    width: 4px;
+    height: 8px;
+    border-right: 1.5px solid var(--accent);
+    border-bottom: 1.5px solid var(--accent);
+    transform: rotate(45deg);
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .kind-menu {
+      animation: none;
+    }
+    .chevron {
+      transition: none;
+    }
   }
   @media (max-width: 760px) {
     .direction {

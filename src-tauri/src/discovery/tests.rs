@@ -275,6 +275,25 @@ fn m4_private_context_and_native_authority() {
             },
         )
         .unwrap();
+    // Each distance adds its own fixed rule after the instructions, so Wild cannot read as Familiar.
+    let safe_prompt = s.current_context(review.id).unwrap().prompt;
+    assert!(safe_prompt.contains("distance is safe:"));
+    assert!(!safe_prompt.contains("distance is wildcard:"));
+    let wild = s
+        .prepare(
+            Provider::Openai,
+            Scope {
+                genre: Some("Ambient".into()),
+                distance: "wildcard".into(),
+                count: 4,
+                ..Default::default()
+            },
+        )
+        .unwrap();
+    let wild_prompt = s.current_context(wild.id).unwrap().prompt;
+    assert!(wild_prompt.contains("distance is wildcard:"));
+    assert!(wild_prompt.contains("artist they do not own"));
+    assert!(!wild_prompt.contains("distance is safe:"));
     let owned = library::query::browse(&lib, Default::default())
         .unwrap()
         .tracks[0]
@@ -631,6 +650,8 @@ fn progressive_catalog_failure_fallback_and_early_save() {
             .unwrap();
         assert_eq!(job.state, "success");
         assert_eq!(job.result_ids.len(), 3);
+        // A finished lookup no longer points at a record, a store or a slow-search queue.
+        assert!(job.current.is_none() && job.source.is_empty() && job.deeper.is_empty());
         let broken = service.record(&ids[0]).unwrap();
         assert_eq!(broken.catalog.status, "error");
         assert!(

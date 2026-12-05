@@ -8,10 +8,13 @@ export type Preferences = {
   count: number;
   country: string;
   youtube: boolean;
-  /** '' for anything, 'albums' or 'tracks'. */
+  /** 'albums' or 'tracks' ('' from older saves means albums). */
   want: string;
   likedOnly?: boolean;
 };
+
+/** Where a find's preview lookup stands while one runs: looked up now, waiting, or waiting for other stores. */
+export type LookupState = 'now' | 'queued' | 'deeper';
 
 export type Review = {
   id: number;

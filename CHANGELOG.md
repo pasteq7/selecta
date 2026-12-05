@@ -9,7 +9,9 @@ Older releases are archived by minor version: [0.1.x](docs/changelog/0.1.md).
 ## [Unreleased]
 
 - Activity › Runs can Retry a finished run until you import it, so the program fetches missing tracks and the whole album imports at once.
-- Seek bars glide smoothly at a steady speed instead of jumping twice a second, and the playhead dot no longer seems to pulse as it moves. Settings › Appearance › Seek bar motion switches back to Step.
+- Discover's Familiar / Further / Wild give clearly different picks; Albums or Tracks is on the Find button.
+- Finding previews shows which find is being looked up and where, so a slow store is visible.
+- Seek bars glide smoothly instead of jumping twice a second, and the playhead dot no longer pulses. Settings › Appearance › Seek bar motion switches back to Step.
 
 ## [0.2.0] - 2026-12-04
 
