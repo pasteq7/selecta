@@ -345,6 +345,59 @@ impl Service {
             }
         });
     }
+    /// The track count of a Deezer or Apple Music album link: what a program run started from
+    /// Run a URL expects. None for other stores, track links or a failed lookup.
+    async fn link_track_count(&self, link: &str) -> Option<u32> {
+        let cancel = AtomicBool::new(false);
+        let count = match album_link(link)? {
+            AlbumLink::Deezer(id) => {
+                let album = self
+                    .catalog_json("deezer", &format!("album/{id}"), &[], &cancel)
+                    .await
+                    .ok()?;
+                (album["id"].as_i64() == Some(id)).then(|| album["nb_tracks"].as_u64())??
+            }
+            AlbumLink::Apple { id, country } => {
+                let country = match country {
+                    Some(c) => c,
+                    None => self.discovery_preferences().ok()?.country,
+                };
+                let found = self
+                    .catalog_json(
+                        "apple",
+                        "lookup",
+                        &[("id", id.to_string()), ("country", country)],
+                        &cancel,
+                    )
+                    .await
+                    .ok()?;
+                found["results"]
+                    .as_array()?
+                    .iter()
+                    .find(|v| v["collectionId"].as_i64() == Some(id))?["trackCount"]
+                    .as_u64()?
+            }
+        };
+        (1..=999).contains(&count).then_some(count as u32)
+    }
+    /// Gives a program run started from a store link its expected track count, when the link
+    /// is a Deezer or Apple Music album.
+    pub fn count_link_tracks(
+        self: &Arc<Self>,
+        transfers: Arc<crate::transfer::Service>,
+        link: String,
+        run: u64,
+    ) {
+        if album_link(&link).is_none() {
+            return;
+        }
+        let s = self.clone();
+        tauri::async_runtime::spawn(async move {
+            if let Some(count) = s.link_track_count(&link).await {
+                transfers.set_expected_tracks(run, count);
+            }
+        });
+    }
     pub async fn release_tracks(
         &self,
         id: &str,
@@ -461,5 +514,80 @@ impl Service {
         }
         result?;
         Ok(path)
+    }
+}
+#[derive(Debug, PartialEq)]
+enum AlbumLink {
+    Deezer(i64),
+    Apple { id: i64, country: Option<String> },
+}
+/// Reads an album id from a Deezer or Apple Music album link. A link to one track of an
+/// album (Apple's `?i=`, Deezer's `/track/`) is not an album, so it gives None.
+fn album_link(link: &str) -> Option<AlbumLink> {
+    let url = tauri::Url::parse(link.trim()).ok()?;
+    let host = url.host_str()?.to_ascii_lowercase();
+    let segments: Vec<&str> = url.path_segments()?.filter(|s| !s.is_empty()).collect();
+    let after_album = segments
+        .iter()
+        .position(|s| s.eq_ignore_ascii_case("album"))
+        .map(|i| &segments[i + 1..])?;
+    if host == "deezer.com" || host.ends_with(".deezer.com") {
+        let id = after_album.first()?.parse::<i64>().ok()?;
+        return (id > 0).then_some(AlbumLink::Deezer(id));
+    }
+    if host == "music.apple.com" || host == "itunes.apple.com" {
+        if url.query_pairs().any(|(k, _)| k == "i") {
+            return None;
+        }
+        let id = after_album
+            .last()?
+            .trim_start_matches("id")
+            .parse::<i64>()
+            .ok()?;
+        let country = segments
+            .first()
+            .filter(|s| s.len() == 2 && s.chars().all(|c| c.is_ascii_alphabetic()))
+            .map(|s| s.to_ascii_uppercase());
+        return (id > 0).then_some(AlbumLink::Apple { id, country });
+    }
+    None
+}
+#[cfg(test)]
+mod link_tests {
+    use super::*;
+    #[test]
+    fn album_links_from_deezer_and_apple() {
+        assert_eq!(
+            album_link("https://www.deezer.com/fr/album/302127"),
+            Some(AlbumLink::Deezer(302127))
+        );
+        assert_eq!(
+            album_link("https://deezer.com/album/302127?utm=x"),
+            Some(AlbumLink::Deezer(302127))
+        );
+        assert_eq!(
+            album_link("https://music.apple.com/gb/album/discovery/697194953"),
+            Some(AlbumLink::Apple {
+                id: 697194953,
+                country: Some("GB".into())
+            })
+        );
+        assert_eq!(
+            album_link("https://itunes.apple.com/album/id697194953"),
+            Some(AlbumLink::Apple {
+                id: 697194953,
+                country: None
+            })
+        );
+        for other in [
+            "https://music.apple.com/gb/album/discovery/697194953?i=697195462",
+            "https://www.deezer.com/track/3135556",
+            "https://music.amazon.com/albums/B00AB12CDE",
+            "https://open.spotify.com/album/2noRn2Aes5aoNVsU6iWThc",
+            "https://evil.example/deezer.com/album/1",
+            "not a link",
+        ] {
+            assert_eq!(album_link(other), None, "{other}");
+        }
     }
 }

@@ -82,10 +82,12 @@ pub async fn transfer_action(
     window: tauri::WebviewWindow,
     state: tauri::State<'_, Arc<Service>>,
     runtime: tauri::State<'_, crate::library_api::Runtime>,
+    discovery: tauri::State<'_, Arc<crate::discovery::Service>>,
     action: Action,
 ) -> std::result::Result<serde_json::Value, Fault> {
     caller(&window)?;
     let service = state.inner().clone();
+    let discovery = discovery.inner().clone();
     let session = runtime.session.clone();
     let gate = runtime.gate.clone();
     tauri::async_runtime::spawn_blocking(move || -> Result<serde_json::Value> {
@@ -166,7 +168,11 @@ pub async fn transfer_action(
                 program_id,
                 url,
                 root_id,
-            } => serde_json::json!(service.enqueue_run(program_id, url, root_id)?),
+            } => {
+                let run = service.enqueue_run(program_id, url.clone(), root_id)?;
+                discovery.count_link_tracks(service.clone(), url, run);
+                serde_json::json!(run)
+            }
             Action::Cancel { id } => {
                 service.cancel(id)?;
                 serde_json::Value::Null
