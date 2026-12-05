@@ -44,10 +44,14 @@ fn writes_succeed_while_scan_is_running() {
         if !done.load(Ordering::SeqCst) {
             during += 1;
         }
-        // A waiting write must get in well inside the 3 s busy timeout.
+        // A waiting write must get in well inside the busy timeout. By design it can wait
+        // a 500 ms batch, a mid-scan group rebuild (up to 600 ms) and one busy-retry sleep,
+        // about 1.2 s, and more on a loaded machine; a scan that held the writer for its
+        // whole walk would make writes fail outright.
+        let limit = crate::sqlite::BUSY_TIMEOUT * 2 / 3;
         if let Err(e) = write {
             failures.push(e.to_string());
-        } else if started.elapsed() > std::time::Duration::from_secs(1) {
+        } else if started.elapsed() > limit {
             failures.push(format!("write waited {:?}", started.elapsed()));
         }
         std::thread::sleep(std::time::Duration::from_millis(20));
