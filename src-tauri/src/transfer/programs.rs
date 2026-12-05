@@ -667,8 +667,13 @@ impl Service {
             Ok((code, sources, working)) => {
                 let count = sources.len();
                 let crashed = code != 0;
+                // The first attempt's baseline stays, so a finished run can be retried to
+                // fetch what the program missed; importing its output ends that.
+                let retryable = self
+                    .data()
+                    .map(|d| d.retries.contains_key(&id))
+                    .unwrap_or(false);
                 if let Ok(mut d) = self.data() {
-                    d.retries.remove(&id);
                     if count > 0 {
                         d.chain = Some(id);
                         d.outputs.insert(id, sources);
@@ -678,7 +683,7 @@ impl Service {
                     }
                 }
                 self.update(id, |j| {
-                    j.retryable = false;
+                    j.retryable = retryable;
                     j.output_count = count;
                     j.state = if count > 0 {
                         "awaitingReview"
@@ -732,16 +737,31 @@ impl Service {
             .iter()
             .any(|j| j.id == id && j.kind == "program"))
     }
-    /// Re-queues a stopped or failed program run under the same entry and log.
+    /// Re-queues a finished, stopped or failed program run under the same entry and log. Its
+    /// output is collected again from the first attempt's baseline, so files from every attempt
+    /// import together; output held for review is dropped in favour of the new attempt's.
     pub fn retry_run(&self, id: u64) -> Result<()> {
         let mut d = self.data()?;
         let job = d.jobs.iter().find(|j| j.id == id).ok_or("Unknown job")?;
-        if job.kind != "program" || !["failed", "cancelled"].contains(&job.state.as_str()) {
-            return Err("Only a stopped or failed program run can be retried".into());
+        if job.kind != "program"
+            || !["failed", "cancelled", "complete", "awaitingReview"].contains(&job.state.as_str())
+        {
+            return Err("Only a finished, stopped or failed program run can be retried".into());
         }
         if d.queue.len() >= 32 {
             return Err("Activity queue is full".into());
         }
+        if !d.retries.contains_key(&id) {
+            return Err("This run cannot be retried".into());
+        }
+        if d.chain == Some(id) {
+            d.chain = None;
+        }
+        if d.review.as_ref().is_some_and(|r| r.from_run == Some(id)) {
+            d.review = None;
+        }
+        d.outputs.remove(&id);
+        d.working.remove(&id);
         let retry = d.retries.get_mut(&id).ok_or("This run cannot be retried")?;
         retry.attempt += 1;
         let (attempt, task) = (

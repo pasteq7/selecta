@@ -515,7 +515,12 @@ impl Service {
             return Err(error);
         }
         let mut d = self.data()?;
-        if record.review.from_run.is_some() {
+        if let Some(run) = record.review.from_run {
+            // Once its output is imported, a rerun would import those tracks a second time.
+            d.retries.remove(&run);
+            if let Some(job) = d.jobs.iter_mut().find(|j| j.id == run) {
+                job.retryable = false;
+            }
             d.queue.push_front(Task::Import(Box::new(record)));
         } else {
             d.queue.push_back(Task::Import(Box::new(record)));

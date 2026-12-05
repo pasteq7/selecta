@@ -977,8 +977,10 @@ fn failed_program_run_retries_in_place_with_first_baseline() {
     );
     let job = wait(&service, id);
     assert_eq!(job.state, "awaitingReview", "{:?}", job.error);
-    assert!(!job.retryable && job.exit_code.is_some_and(|c| c != 0));
-    assert!(!service.data().unwrap().retries.contains_key(&id));
+    assert!(job.exit_code.is_some_and(|c| c != 0));
+    // Finished with output, it can still be retried until the output is imported.
+    assert!(job.retryable);
+    assert!(service.data().unwrap().retries.contains_key(&id));
     assert!(baseline.is_empty());
     assert!(service.log(id).unwrap().contains("--- Retry 1 ---"));
     assert!(lib
@@ -987,6 +989,31 @@ fn failed_program_run_retries_in_place_with_first_baseline() {
             "program-output/{id}-retry1/Program output/partial.wav"
         ))
         .exists());
+    // Retrying a run held for review drops that handoff and collects every attempt's files.
+    service.handoff(id).unwrap();
+    wave(&cwd.join("missing.wav"));
+    service.retry_run(id).unwrap();
+    {
+        let d = service.data().unwrap();
+        assert!(d.chain.is_none() && d.review.is_none() && !d.outputs.contains_key(&id));
+    }
+    let job = wait(&service, id);
+    assert_eq!(job.state, "awaitingReview", "{:?}", job.error);
+    let second = lib
+        .profile
+        .join(format!("program-output/{id}-retry2/Program output"));
+    assert!(second.join("partial.wav").exists() && second.join("missing.wav").exists());
     assert_eq!(service.overview().unwrap().jobs.len(), 1);
+    // Importing the output ends retries: a rerun would import the same tracks twice.
+    let root = lib.profile.join("generated/Library");
+    disk::create_dir_all(root.join("Ambient")).unwrap();
+    let root_id = lib.add_root(&root).unwrap().id;
+    let review = service.handoff(id).unwrap();
+    let import = service.import(options(&review, root_id, false)).unwrap();
+    assert!(!service.data().unwrap().retries.contains_key(&id));
+    wait(&service, import);
+    let job = wait(&service, id);
+    assert!(!job.retryable && job.state == "complete");
+    assert!(service.retry_run(id).is_err());
     service.shutdown();
 }

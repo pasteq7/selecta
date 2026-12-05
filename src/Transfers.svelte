@@ -565,9 +565,9 @@
                       >
                         {current.kind === 'program' ? 'Stop' : 'Cancel'}
                       </button>{:else if current.kind === 'program' && current.retryable}<button
-                        class="primary"
+                        class:primary={['failed', 'cancelled'].includes(current.state)}
                         disabled={pending}
-                        title="Run the same command again in the same folder; output from both attempts is collected"
+                        title="Run the same command again in the same folder, before importing: files from every attempt import together as one album"
                         onclick={() => run('retry', { id: current!.id })}
                       >
                         Retry

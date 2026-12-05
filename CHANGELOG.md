@@ -7,11 +7,12 @@ Test commands, verification notes and the reasoning behind a change belong in th
 
 ## [Unreleased]
 
+- Activity › Runs can Retry a finished run until you import it, so the program fetches missing tracks and the whole album imports at once.
 - Seek bars glide smoothly at a steady speed instead of jumping twice a second, and the playhead dot no longer seems to pulse as it moves. Settings › Appearance › Seek bar motion switches back to Step.
 
 ## [0.2.0] - 2026-12-04
 
-- Importing a program's output can delete that output from the program's working folder once the import is verified; only files the run created and that are unchanged are deleted. Import review options are remembered between imports.
+- After a verified import, Selecta can delete a program's output from its working folder (only unchanged files the run created). Import review options are remembered.
 - Discover's release panel lets you switch the preview source (Deezer, Apple Music, Bandcamp, YouTube) and pick a store link beyond Amazon Music, showing which ones have a clip or an exact release page.
 - Discover's release panel is redesigned: Play, Save and Open sit in a fixed header, tracks scroll beside the grid, and Send to program folds away. Fixes misplaced clicks and stuck scrolling; Esc closes it.
 - yt-dlp auto-install detects the installed package without restarting Selecta, and failures show the installer's error and an exact manual command.
@@ -20,11 +21,11 @@ Test commands, verification notes and the reasoning behind a change belong in th
 - An open album shows each track's artist dimmed beside its title on compilations, and on any track whose artist differs from the album's ("feat. X" for guests).
 - Albums copied into a music folder outside Selecta now appear in the library within seconds, without a rescan.
 - While a Discover preview plays, the player bar is tinted and shows a "Discovery preview" tag; its × returns you to your music.
-- A Discover card's ⋯ menu stays inside the window instead of running off its edge, and opens upward when there's no room below.
+- A Discover card's ⋯ menu stays inside the window, opening upward when there's no room below.
 
 ## [0.1.9] - 2026-12-04
 
-- Discover's YouTube fallback can install yt-dlp for you: switch it on, confirm, and the app installs it with winget, with no admin prompt. If it can't, the option shows why and the manual command.
+- Discover's YouTube fallback can install yt-dlp with winget (no admin prompt), or show why it can't and the manual command.
 - Settings > External programs has a yt-dlp section: see the installed version, update it, or install or uninstall it with winget (each asks first).
 - More AI providers for Discover: Anthropic, OpenRouter, Mistral, Groq, DeepSeek and xAI with your own key, and LM Studio running locally.
 - An album opened on the Recent page now stays current: likes and track edits show straight away, and it closes cleanly if the album is renamed.
@@ -32,17 +33,17 @@ Test commands, verification notes and the reasoning behind a change belong in th
 - Theater settings have Cover size, Text size and Spectrum height sliders; text size also scales the lyrics.
 - Theater's spectrum has three styles: Mirrored, From bottom and Wave. While you adjust it in Theater settings, it shows live in place of the controls.
 - Theater settings fold into sections that show the current choice; open the ones you use and they stay open.
-- Settings > Updates is clearer: one card says where Selecta stands with the one button to press next, and a normal progress bar shows the download in megabytes and percent.
+- Settings > Updates is clearer: one card with the next button to press, and a download progress bar in megabytes and percent.
 - The empty library screen just asks for your music folder; the generated test fixtures and the Diagnostics screen are gone.
 
 ## [0.1.8] - 2026-12-04
 
 - A quieter sidebar: a thin accent mark on the selected row, soft fades at the scroll edges, and the active filter in the heading with × to clear it (replacing the "All …" row). Play loading rings no longer wobble.
-- Clicked buttons and tabs no longer grow a focus border when you press a key afterwards (Space to play, a shortcut, switching back to the app); the border shows only while you move around with Tab or the arrow keys.
-- In Discover's From my library, changing Familiar / Further / Wild, Any / Albums / Tracks, Liked only, the direction or the record count no longer clears the page: finds and the album review stay put while the request updates.
+- Focus borders show only while you move with Tab or the arrow keys, not on a clicked button after a later key press.
+- In Discover's From my library, changing an option no longer clears the page: finds and the album review stay while the request updates.
 - Discover picks how to discover from one switch: Search, Describe (AI) or From my library (AI), with a line saying what each does. Its genre, playlist and folder list now always fits above the player bar.
-- The library reopens where you left it after restarting the app: same filters, view, sort, scroll position and open album. Leaving a playlist fades straight back to that spot, with the album still open.
-- The Playlists tab comes back to the playlist you had open, at the same scroll position, after visiting other tabs or restarting the app; each playlist and the playlist grid keep their scroll position.
+- The library reopens where you left it after a restart (filters, view, sort, scroll and open album); leaving a playlist fades back to that spot.
+- The Playlists tab reopens the playlist you had open, and each playlist and the grid keep their scroll position, across tabs and restarts.
 - Discover's default AI prompts are shorter and no longer steer away from well-known records: famous classics and deep cuts are judged on fit alone.
 - Settings > Appearance is laid out like Playback: grouped into Theme, Text and Player bar, with each control lined up on the right and a larger font preview.
 - Imports tag genre from the folder name and remove comment tags from copies by default.
