@@ -36,29 +36,36 @@ export async function like(id: number, liked: boolean) {
   }
 }
 
+let playRequest = 0;
+
+/** Like `play`, this doesn't lock the UI: a clicked track becomes current at once and the newest request wins. */
 export async function playFilter(
   patch: Partial<Filter>,
   label: string,
   options: { shuffle?: boolean; startId?: number | null } = {}
 ) {
   if (lib.busy) return;
-  lib.busy = 'Preparing playback';
+  const mine = ++playRequest;
+  const previous = lib.currentId;
+  const startId = options.startId ?? null;
   lib.error = '';
+  if (startId !== null) lib.currentId = startId;
   try {
     const result = await invoke<Session>('play_library', {
       request: libRequest(patch),
       shuffle: options.shuffle ?? false,
-      startId: options.startId ?? null,
+      startId,
     });
+    if (mine !== playRequest) return;
     lib.currentId = result.current?.id ?? null;
     lib.playerModes = { shuffled: result.shuffled, repeat: result.repeat };
     lib.playerToken++;
     lib.notice = `${label} · ${result.selectionCount.toLocaleString()} ${result.selectionCount === 1 ? 'track' : 'tracks'}${result.shuffled ? ' · shuffled' : ''}.`;
   } catch (e) {
+    if (mine !== playRequest) return;
+    if (startId !== null) lib.currentId = previous;
     lib.error = message(e);
     lib.playerToken++;
-  } finally {
-    lib.busy = '';
   }
 }
 
@@ -102,8 +109,6 @@ export async function enqueue(id: number | null = null, group: GroupFilter | nul
     lib.error = message(e);
   }
 }
-
-let playRequest = 0;
 
 /** Starts playback without blocking the UI: the clicked track becomes current at once and the native side catches up. */
 export async function play(shuffle = false, startId: number | null = null, group: GroupFilter | null = null) {

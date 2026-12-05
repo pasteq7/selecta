@@ -11,6 +11,7 @@ Older releases are archived by minor version: [0.1.x](docs/changelog/0.1.md).
 - Appearance has an Open album colour setting: keep an opened album's band in the theme's colours instead of tinting it from the cover.
 - A release sent from Discover to a program, or a Deezer or Apple Music album link in Run a URL, shows how many tracks to expect ("3 of 12 ready") and how many are missing when the run ends.
 - MP3s whose audio starts with stray bytes are no longer shown as Unknown genre and Unknown artist; the next scan re-reads the library once to recover them.
+- Playing a track from Recent, Stats or a recap, or an album, artist or playlist, no longer greys out the whole app for a moment while playback starts.
 
 ## [0.2.1] - 2026-12-05
 
