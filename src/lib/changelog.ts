@@ -1,7 +1,13 @@
 import source from '../../CHANGELOG.md?raw';
 
-// Release notes for the Updates panel: the CHANGELOG bundled with this build, plus the plain-text notes the
-// update server sends for a newer version. Parsed into plain pieces so nothing is ever rendered as HTML.
+// Release notes for the Updates panel: the CHANGELOG bundled with this build (plus its per-minor archives in
+// docs/changelog), and the plain-text notes the update server sends for a newer version. Parsed into plain
+// pieces so nothing is ever rendered as HTML.
+const archives = import.meta.glob<string>('../../docs/changelog/*.md', {
+  query: '?raw',
+  import: 'default',
+  eager: true,
+});
 
 export type Inline = { text: string; strong?: boolean; code?: boolean };
 export type Block = { kind: 'item' | 'text'; parts: Inline[] } | { kind: 'heading'; text: string };
@@ -88,4 +94,6 @@ export function compareVersions(a: string, b: string): number {
   return x.pre < y.pre ? -1 : 1;
 }
 
-export const bundledReleases: Release[] = parseChangelog(source);
+export const bundledReleases: Release[] = [source, ...Object.values(archives)]
+  .flatMap(parseChangelog)
+  .sort((a, b) => compareVersions(b.version, a.version));
