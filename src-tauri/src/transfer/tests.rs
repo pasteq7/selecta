@@ -236,12 +236,14 @@ fn working_output_removal_deletes_only_unchanged_new_items() {
     // Changed file + its folder, Grown folder, Published file + folder.
     assert_eq!(kept, 5);
 }
+/// Copies an import no longer needs are deleted on a background thread after the job
+/// completes, so wait for them to go instead of checking once.
 fn gone(path: &Path) {
     let until = Instant::now() + Duration::from_secs(10);
     while path.exists() && Instant::now() < until {
         std::thread::sleep(Duration::from_millis(50));
     }
-    assert!(!path.exists(), "published program output should be freed");
+    assert!(!path.exists(), "{} should be freed", path.display());
 }
 fn wait(s: &Service, id: u64) -> Job {
     let until = Instant::now() + Duration::from_secs(45);
@@ -357,10 +359,8 @@ fn import_refresh_is_scoped_and_clearing_preserves_output() {
     assert!(service.overview().unwrap().jobs.is_empty());
     assert!(source.join("音.wav").exists());
     assert!(root.join("Ambient/New compilation/音.wav").exists());
-    assert!(
-        !job.stage.unwrap().exists(),
-        "A clean, verified import frees its recovery copies"
-    );
+    // A clean, verified import frees its recovery copies.
+    gone(&job.stage.unwrap());
     assert!(unrelated.exists());
     service.shutdown();
 }
@@ -426,10 +426,8 @@ fn m3_folder_zip_no_overwrite_cleanup_fallback_and_recovery() {
         disk::read(dest.join("Ambient/Album 東京/cover.txt")).unwrap(),
         b"all sidecars stay"
     );
-    assert!(
-        !job.stage.unwrap().exists(),
-        "Recovery copies are freed once publication and source removal both verified"
-    );
+    // Recovery copies are freed once publication and source removal both verified.
+    gone(&job.stage.unwrap());
     assert_eq!(
         fs::hash(&dest.join("Ambient/Album 東京/音.wav")).unwrap(),
         before

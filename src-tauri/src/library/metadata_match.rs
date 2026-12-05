@@ -766,7 +766,11 @@ mod tests {
             .parent()
             .unwrap()
             .join(".local/tests")
-            .join(format!("match-{}", std::process::id()));
+            .join(format!(
+                "match-{}-{}",
+                std::process::id(),
+                crate::library::now()
+            ));
         let lib = Library::new(&base).unwrap();
         let music = base.with_extension("generated-music");
         for (name, title, seconds) in [("1.wav", "Track 1", 1.0), ("2.wav", "Track 2", 3.0)] {

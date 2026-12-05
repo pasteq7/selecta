@@ -131,7 +131,11 @@ mod tests {
             .parent()
             .unwrap()
             .join(".local/tests")
-            .join(format!("duplicates-{}", std::process::id()));
+            .join(format!(
+                "duplicates-{}-{}",
+                std::process::id(),
+                crate::library::now()
+            ));
         let lib = Library::new(&base).unwrap();
         let music = base.with_extension("generated-music");
         let tagged = |path: &Path, seconds: f64, title: &str, artist: &str, album: &str| {

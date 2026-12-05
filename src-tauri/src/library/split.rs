@@ -295,7 +295,11 @@ mod tests {
             .parent()
             .unwrap()
             .join(".local/tests")
-            .join(format!("split-{}", std::process::id()));
+            .join(format!(
+                "split-{}-{}",
+                std::process::id(),
+                crate::library::now()
+            ));
         let lib = Library::new(&base).unwrap();
         let music = base.with_extension("generated-music");
         let tagged = |name: &str, title: &str| {

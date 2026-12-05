@@ -101,7 +101,7 @@ fn cue_image_is_split_into_tracks_and_follows_its_sheet() {
         .parent()
         .unwrap()
         .join(".local/tests")
-        .join(format!("cue-scan-{}", std::process::id()));
+        .join(format!("cue-scan-{}-{}", std::process::id(), super::now()));
     let lib = Library::new(&base).unwrap();
     let music = base.with_extension("generated-music");
     let dir = music.join("Generated Album");
@@ -298,7 +298,7 @@ fn dsd_files_are_indexed_with_their_tags_and_play_as_pcm() {
         .parent()
         .unwrap()
         .join(".local/tests")
-        .join(format!("dsd-scan-{}", std::process::id()));
+        .join(format!("dsd-scan-{}-{}", std::process::id(), super::now()));
     let lib = Library::new(&base).unwrap();
     let music = base.with_extension("generated-music");
     let dir = music.join("Generated DSD");
@@ -385,7 +385,11 @@ fn classical_tags_are_indexed_searchable_and_browsable() {
         .parent()
         .unwrap()
         .join(".local/tests")
-        .join(format!("composer-scan-{}", std::process::id()));
+        .join(format!(
+            "composer-scan-{}-{}",
+            std::process::id(),
+            super::now()
+        ));
     let lib = Library::new(&base).unwrap();
     let music = base.with_extension("generated-music");
     let dir = music.join("Generated Symphony");
@@ -536,7 +540,11 @@ fn rip_logs_mark_their_folder_and_follow_changes() {
         .parent()
         .unwrap()
         .join(".local/tests")
-        .join(format!("riplog-scan-{}", std::process::id()));
+        .join(format!(
+            "riplog-scan-{}-{}",
+            std::process::id(),
+            super::now()
+        ));
     let lib = Library::new(&base).unwrap();
     let music = base.with_extension("generated-music");
     let dir = music.join("Generated Rip");
