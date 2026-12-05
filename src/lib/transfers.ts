@@ -36,6 +36,8 @@ export type TransferJob = {
   origin: RunOrigin | null;
   startedAt: number | null;
   retryable: boolean;
+  /** The release's track count, when Discover sent it and the catalog listing is known. */
+  expectedTracks: number | null;
 };
 export type Program = {
   id: number;

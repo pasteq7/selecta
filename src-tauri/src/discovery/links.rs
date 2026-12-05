@@ -500,7 +500,7 @@ impl Service {
         let s = self.clone();
         tauri::async_runtime::spawn(async move {
             let began = Instant::now();
-            let result=async{tokio::select!{_=tokio::time::sleep(Duration::from_millis(80))=>(),_=s.interrupted(&cancel)=>return Err("Cancelled".into())}let link=s.resolve_music(&id,&cancel).await?;s.cancelled(&cancel)?;let run=transfers.enqueue_run(program,link.url.clone(),root)?;Ok::<_,String>(format!("{}; queued external run {run}; URL: {}",link.label,link.url))}.await;
+            let result=async{tokio::select!{_=tokio::time::sleep(Duration::from_millis(80))=>(),_=s.interrupted(&cancel)=>return Err("Cancelled".into())}let link=s.resolve_music(&id,&cancel).await?;s.cancelled(&cancel)?;let run=transfers.enqueue_run(program,link.url.clone(),root)?;s.count_run_tracks(transfers.clone(),id.clone(),run);Ok::<_,String>(format!("{}; queued external run {run}; URL: {}",link.label,link.url))}.await;
             s.update(job, |j| {
                 j.elapsed_ms = began.elapsed().as_secs_f64() * 1000.;
                 j.attempts = 1;

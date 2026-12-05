@@ -87,6 +87,12 @@
         .sort((a, b) => trackOrder.compare(a.folder, b.folder) || trackOrder.compare(a.name, b.name))
     ),
     writing = $derived(music.filter((f) => f.status !== 'complete').length),
+    // A release sent from Discover knows its track count, so "3 of 12" counts toward the whole album.
+    expected = $derived(current?.kind === 'program' ? (current.expectedTracks ?? 0) : 0),
+    trackTotal = $derived(Math.max(expected, music.length)),
+    missing = $derived(
+      current && !['queued', 'running'].includes(current.state) && music.length ? expected - music.length : 0
+    ),
     lastLine = $derived(
       tidyLogLine(
         log
@@ -102,8 +108,8 @@
     ),
     share = $derived(
       current?.kind === 'program'
-        ? music.length
-          ? (watch?.complete ?? 0) / music.length
+        ? trackTotal
+          ? (watch?.complete ?? 0) / trackTotal
           : 0
         : current?.total
           ? Math.min(current.progress, current.total) / current.total
@@ -597,8 +603,12 @@
                     </div>{:else}<div class="zen">
                       {#if current.kind === 'program' || current.total}<div class="progress-row" role="status">
                           <span class="count">
-                            {#if current.kind === 'program'}{#if music.length}<strong>{watch?.complete ?? 0}</strong> of {music.length}
-                                ready{:else if current.state === 'running'}Waiting for tracks{:else}No new tracks{/if}{:else}<strong>
+                            {#if current.kind === 'program'}{#if music.length}<strong>{watch?.complete ?? 0}</strong> of {trackTotal}
+                                ready{#if missing > 0}<span class="missing">
+                                    · {missing} missing
+                                  </span>{/if}{:else if current.state === 'running'}Waiting for {expected
+                                  ? `${expected} tracks`
+                                  : 'tracks'}{:else}No new tracks{/if}{:else}<strong>
                                 {current.progress}
                               </strong>
                               of {current.total} files{/if}
@@ -1001,6 +1011,10 @@
     font-weight: 600;
     color: var(--ink);
     font-variant-numeric: tabular-nums;
+  }
+  /* Quiet but legible: a nudge to Retry, not an error. */
+  .count .missing {
+    color: var(--ink);
   }
   .progress-row .whisper {
     flex: 1;

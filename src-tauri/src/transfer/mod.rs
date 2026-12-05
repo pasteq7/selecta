@@ -101,6 +101,9 @@ pub struct Job {
     pub started_at: Option<u64>,
     #[serde(default)]
     pub retryable: bool,
+    /// How many tracks the release has, when Discover sent it and its catalog listing is known.
+    #[serde(default)]
+    pub expected_tracks: Option<u32>,
 }
 #[derive(Clone, Serialize, Deserialize)]
 struct ImportRecord {
@@ -271,6 +274,14 @@ impl Service {
             }
             d.revision += 1;
         }
+    }
+    /// Discover fills this in once it has the release's track listing, after the run is queued.
+    pub fn set_expected_tracks(&self, id: u64, count: u32) {
+        self.update(id, |j| {
+            if j.kind == "program" {
+                j.expected_tracks = Some(count);
+            }
+        });
     }
     fn journal(&self, record: &mut ImportRecord) -> Result<()> {
         // Serialize the final checkpoint with history clearing. A terminal state

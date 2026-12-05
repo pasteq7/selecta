@@ -318,6 +318,33 @@ impl Service {
             .map_err(err)?;
         Ok(cache)
     }
+    /// How many tracks a record's release has, from the same listing the release panel shows
+    /// (cached for an hour). None for single tracks, partial listings or a failed lookup.
+    async fn expected_tracks(&self, id: &str) -> Option<u32> {
+        if self.record(id).ok()?.candidate.kind == "track" {
+            return None;
+        }
+        let cache = self
+            .release_cache(id, false, &AtomicBool::new(false))
+            .await
+            .ok()?;
+        (!cache.truncated && !cache.tracks.is_empty()).then_some(cache.tracks.len() as u32)
+    }
+    /// Gives a program run sent from Discover its expected track count once it is known, without
+    /// holding up the send itself.
+    pub fn count_run_tracks(
+        self: &Arc<Self>,
+        transfers: Arc<crate::transfer::Service>,
+        id: String,
+        run: u64,
+    ) {
+        let s = self.clone();
+        tauri::async_runtime::spawn(async move {
+            if let Some(count) = s.expected_tracks(&id).await {
+                transfers.set_expected_tracks(run, count);
+            }
+        });
+    }
     pub async fn release_tracks(
         &self,
         id: &str,

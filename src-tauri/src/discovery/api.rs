@@ -412,7 +412,11 @@ pub async fn discovery_action(
                 program_id,
                 root_id,
                 destination,
-            } => json!(s.send_record(&transfers, &id, program_id, root_id, &destination)?),
+            } => {
+                let run = s.send_record(&transfers, &id, program_id, root_id, &destination)?;
+                s.count_run_tracks(transfers, id, run);
+                json!(run)
+            }
             Action::Preview { .. }
             | Action::PreviewSources { .. }
             | Action::ChoosePreview { .. }
