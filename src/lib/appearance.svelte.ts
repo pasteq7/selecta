@@ -1,7 +1,7 @@
 // Theme, text size, font and custom-colour state shared by the Settings dialog and the app shell.
 // The saved values live in Rust (the `appearance` discovery action); this module applies them to the document.
 import { invoke } from '@tauri-apps/api/core';
-import { readAlbumMode } from './albumTheme';
+import { readAlbumBandColor, readAlbumMode } from './albumTheme';
 
 export const THEMES = [
   'kanagawa',
@@ -52,6 +52,7 @@ export type SavedAppearance = { theme: string; scale: number; font?: string; cus
 export const appearance = $state({
   theme: 'kanagawa',
   albumMode: readAlbumMode(),
+  albumBandColor: readAlbumBandColor(),
   scale: 100,
   font: 'system',
   customFontName: null as string | null,

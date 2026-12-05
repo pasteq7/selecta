@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { saveAlbumMode } from './lib/albumTheme';
+  import { saveAlbumBandColor, saveAlbumMode } from './lib/albumTheme';
   import { seekView, setSeekMotion, setSeekStyle, type SeekMotion, type SeekStyle } from './lib/seekStyle.svelte';
   import {
     appearance,
@@ -59,6 +59,22 @@
         </label>
       </div>
     {/if}
+
+    <label class="row">
+      <span class="text">
+        <b>Open album colour</b><small>
+          The band under an opened album, tinted from its cover or kept in the theme's colours.
+        </small>
+      </span>
+      <select
+        aria-label="Open album colour"
+        bind:value={appearance.albumBandColor}
+        onchange={() => saveAlbumBandColor(appearance.albumBandColor)}
+      >
+        <option value="artwork">Match the cover · Default</option>
+        <option value="theme">Theme colours</option>
+      </select>
+    </label>
 
     {#if appearance.theme === 'custom'}
       <div class="sub">

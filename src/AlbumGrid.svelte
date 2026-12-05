@@ -7,6 +7,7 @@
   import { albumMorph } from './lib/albumMorph';
   import { largestCachedArtwork } from './lib/thumbnails';
   import { invoke } from '@tauri-apps/api/core';
+  import { appearance } from './lib/appearance.svelte';
   import { albumDr, duration, suspectLabels, type Group, type Page, type DiscBoundary } from './lib/types';
   let {
     movingWindow = false,
@@ -104,8 +105,9 @@
     const lum = 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b);
     return { light: lum > 0.179 };
   });
+  // With the band set to theme colours the cover's colour is never fetched, so the band falls back to the theme's panel.
   $effect(() => {
-    const key = selectedArtKey;
+    const key = appearance.albumBandColor === 'theme' ? null : selectedArtKey;
     let alive = true;
     if (!key) palette = null;
     else
@@ -508,7 +510,9 @@
       data-palette={palette}
       aria-label={`${album.label} tracks`}
     >
-      <div class="band-glow" aria-hidden="true"><Thumbnail artKey={album.artKey} label={album.label} /></div>
+      {#if appearance.albumBandColor !== 'theme'}
+        <div class="band-glow" aria-hidden="true"><Thumbnail artKey={album.artKey} label={album.label} /></div>
+      {/if}
       <div class="album-summary">
         <div class="expanded-art">
           <Thumbnail artKey={album.artKey} label={album.label} seed={seed?.key === album.key ? seed.url : null} />

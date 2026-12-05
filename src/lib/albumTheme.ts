@@ -21,6 +21,26 @@ export function saveAlbumMode(mode: AlbumMode) {
   window.dispatchEvent(new Event('selecta-album-theme'));
 }
 
+// Whether an open album's band takes its colour from the cover ('artwork', the default) or from the theme.
+export type AlbumBandColor = 'artwork' | 'theme';
+const bandKey = 'selecta.albumBandColor';
+
+export function readAlbumBandColor(): AlbumBandColor {
+  try {
+    return localStorage.getItem(bandKey) === 'theme' ? 'theme' : 'artwork';
+  } catch {
+    return 'artwork';
+  }
+}
+
+export function saveAlbumBandColor(choice: AlbumBandColor) {
+  try {
+    localStorage.setItem(bandKey, choice);
+  } catch {
+    /* preference only */
+  }
+}
+
 function paint(bg: string, text: string, accent: string, onAccent: string, light: boolean) {
   const root = document.documentElement;
   root.style.setProperty('--c-bg', bg);
