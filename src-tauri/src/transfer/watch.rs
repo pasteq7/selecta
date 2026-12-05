@@ -3,7 +3,9 @@
 //! The run itself decides what is imported (see `run_program`); this only lists
 //! files that were not in the run's baseline so the Activity overview can show
 //! progress while the program works. Folders whose timestamp has not changed are
-//! not read again, so polling a large music root stays cheap.
+//! not read again, so polling a large music root stays cheap. Folder timestamps
+//! are coarse or lazy on some filesystems, so a folder changed shortly before it
+//! was read is read again, and every folder is re-read now and then regardless.
 use super::*;
 use std::{collections::HashSet, os::windows::fs::MetadataExt, time::SystemTime};
 
@@ -13,6 +15,12 @@ const SETTLE_MS: u64 = 2500;
 const MAX_DIRS: usize = 20000;
 const MAX_FILES: usize = 2000;
 const SHOWN: usize = 300;
+/// A folder whose timestamp is this close to when it was read may change again
+/// without its timestamp moving (FAT keeps 2 s, NTFS can lag), so it is read again.
+const RACY_MS: u64 = 3000;
+/// Every folder is read again after this long, for filesystems that never move
+/// folder timestamps (some network shares).
+const REFRESH_MS: u64 = 30000;
 /// Suffixes downloaders use for files that are still being written.
 const PARTIAL: &[&str] = &[
     "part",
@@ -28,6 +36,7 @@ const PARTIAL: &[&str] = &[
 
 struct Folder {
     modified: Option<SystemTime>,
+    read_at: u64,
     dirs: Vec<PathBuf>,
     files: Vec<PathBuf>,
 }
@@ -84,6 +93,14 @@ fn status(path: &Path, bytes: u64, age: u64, live: bool) -> &'static str {
     }
 }
 
+/// Whether a folder read earlier must be read again.
+fn stale(folder: &Folder, modified: Option<SystemTime>, now: u64) -> bool {
+    let Some(stamp) = folder.modified.filter(|_| folder.modified == modified) else {
+        return true;
+    };
+    millis(stamp) + RACY_MS > folder.read_at || now.saturating_sub(folder.read_at) >= REFRESH_MS
+}
+
 impl Tracker {
     fn new(root: PathBuf, known: HashSet<String>) -> Self {
         Self {
@@ -112,10 +129,15 @@ impl Tracker {
             }
             seen.insert(dir.clone());
             let modified = std::fs::metadata(&dir).and_then(|m| m.modified()).ok();
-            let fresh = !matches!(self.folders.get(&dir), Some(f) if f.modified.is_some() && f.modified == modified);
-            if fresh {
+            let now = millis(SystemTime::now());
+            if self
+                .folders
+                .get(&dir)
+                .is_none_or(|f| stale(f, modified, now))
+            {
                 let mut folder = Folder {
                     modified,
+                    read_at: now,
                     dirs: vec![],
                     files: vec![],
                 };
@@ -276,5 +298,26 @@ mod tests {
         found.sort();
         assert_eq!(found, ["new/b.flac", "old/c.flac"]);
         std::fs::remove_dir_all(&root).unwrap();
+    }
+    #[test]
+    fn folders_are_read_again_when_their_timestamp_cannot_be_trusted() {
+        let at = |ms: u64| std::time::UNIX_EPOCH + std::time::Duration::from_millis(ms);
+        let folder = |modified: u64, read_at: u64| Folder {
+            modified: Some(at(modified)),
+            read_at,
+            dirs: vec![],
+            files: vec![],
+        };
+        let settled = folder(100_000, 110_000);
+        assert!(!stale(&settled, Some(at(100_000)), 111_000));
+        assert!(stale(&settled, Some(at(105_000)), 111_000));
+        assert!(stale(&settled, None, 111_000));
+        assert!(stale(&settled, Some(at(100_000)), 140_000));
+        assert!(stale(&folder(100_000, 101_000), Some(at(100_000)), 101_500));
+        let unknown = Folder {
+            modified: None,
+            ..folder(0, 110_000)
+        };
+        assert!(stale(&unknown, None, 111_000));
     }
 }

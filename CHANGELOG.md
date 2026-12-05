@@ -12,6 +12,7 @@ Older releases are archived by minor version: [0.1.x](docs/changelog/0.1.md).
 - Discover's Familiar / Further / Wild give clearly different picks; Albums or Tracks is on the Find button.
 - Finding previews shows which find is being looked up and where, so a slow store is visible.
 - Seek bars glide smoothly instead of jumping twice a second, and the playhead dot no longer pulses. Settings › Appearance › Seek bar motion switches back to Step.
+- Activity › Runs' Overview no longer misses new files in working folders on network shares or USB drives.
 
 ## [0.2.0] - 2026-12-04
 
