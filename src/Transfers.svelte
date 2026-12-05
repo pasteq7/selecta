@@ -86,7 +86,6 @@
         .filter((f) => f.status !== 'other')
         .sort((a, b) => trackOrder.compare(a.folder, b.folder) || trackOrder.compare(a.name, b.name))
     ),
-    others = $derived((watch?.files.length ?? 0) - music.length),
     writing = $derived(music.filter((f) => f.status !== 'complete').length),
     lastLine = $derived(
       tidyLogLine(
@@ -666,26 +665,9 @@
                           Remove entry
                         </button>{/if}
                     </div>{/if}
-                  {#if current.origin || watch?.folder || current.stage || current.published.length}<details
-                      class="recovery"
-                    >
+                  {#if watch?.folder}<details class="recovery">
                       <summary>Details</summary>
-                      {#if current.origin}<p>
-                          {current.kind === 'import' ? 'Discovery destination' : 'Import destination'}: {current.origin
-                            .destination.label} · From {current.origin.scopeLabel}
-                        </p>{/if}{#if watch?.folder}<p>
-                          Working folder: {watch.folder}
-                        </p>{/if}{#if others || watch?.truncated}<p>
-                          {others ? `${others} other new ${others === 1 ? 'file' : 'files'}` : ''}{watch?.truncated
-                            ? ' · list shows the newest files only'
-                            : ''}
-                        </p>{/if}{#if current.stage}<p>
-                          {current.stage}
-                        </p>{/if}{#if current.publicationStage}<p>
-                          {current.publicationStage}
-                        </p>{/if}{#each current.published as path}<p>{path}</p>{/each}{#each current.planned as path}<p>
-                          {path}
-                        </p>{/each}
+                      <p>Working folder: {watch.folder}</p>
                     </details>{/if}
                 </section>
               {:else}<div class="zen empty-state">
