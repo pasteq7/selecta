@@ -8,6 +8,8 @@ Older releases are archived by minor version: [0.1.x](docs/changelog/0.1.md).
 
 ## [Unreleased]
 
+## [0.2.1] - 2026-12-05
+
 - Activity › Runs can Retry a finished run until you import it, so the program fetches missing tracks and the whole album imports at once.
 - Discover's Familiar / Further / Wild give clearly different picks; Albums or Tracks is on the Find button.
 - Finding previews shows which find is being looked up and where, so a slow store is visible.
@@ -27,5 +29,6 @@ Older releases are archived by minor version: [0.1.x](docs/changelog/0.1.md).
 - While a Discover preview plays, the player bar is tinted and shows a "Discovery preview" tag; its × returns you to your music.
 - A Discover card's ⋯ menu stays inside the window, opening upward when there's no room below.
 
-[Unreleased]: https://github.com/pasteq7/selecta/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/pasteq7/selecta/compare/v0.2.1...HEAD
+[0.2.1]: https://github.com/pasteq7/selecta/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/pasteq7/selecta/compare/v0.1.9...v0.2.0
