@@ -114,37 +114,74 @@ export function slideHighlight(from: Element | null, to: Element | null) {
   );
 }
 
-// Far jumps fade the list out, move it while invisible, and fade it back in drifting from the travel direction,
-// so the eye never sees rows race past or windows being replaced.
+// A still copy of the list laid exactly over it, for the old view to stay up while the real list moves underneath.
+// It loses the `results` class and ids so nothing that looks up the live list or its rows ever finds the copy.
+function freeze(scroller: HTMLElement) {
+  const copy = scroller.cloneNode(true) as HTMLElement;
+  copy.classList.remove('results', 'loading');
+  copy.removeAttribute('id');
+  copy.querySelectorAll('[id]').forEach((node) => node.removeAttribute('id'));
+  copy.inert = true;
+  copy.setAttribute('aria-hidden', 'true');
+  Object.assign(copy.style, {
+    position: 'absolute',
+    top: `${scroller.offsetTop}px`,
+    left: `${scroller.offsetLeft}px`,
+    width: `${scroller.offsetWidth}px`,
+    height: `${scroller.offsetHeight}px`,
+    margin: '0',
+    overflow: 'hidden',
+    scrollbarGutter: 'stable',
+    pointerEvents: 'none',
+    transition: 'none',
+  });
+  scroller.after(copy);
+  copy.scrollTop = scroller.scrollTop;
+  copy.scrollLeft = scroller.scrollLeft;
+  return copy;
+}
+
+let crossing = 0;
+let cover: HTMLElement | null = null;
+// Far jumps keep the old view up while the list moves behind it, then cross-fade straight to the new place,
+// each drifting along the travel direction, so the eye never sees rows race past, windows being replaced, or an empty list.
 export async function fadeThrough(scroller: HTMLElement | null, down: boolean, move: () => Promise<void>) {
   if (!scroller || reducedMotion()) return move();
+  const run = ++crossing;
   const drift = down ? 10 : -10;
-  const out = scroller.animate(
-    [
-      { opacity: 1, transform: 'none' },
-      { opacity: 0, transform: `translateY(${-drift}px)` },
-    ],
-    {
-      duration: 130,
-      easing: 'ease-in',
-      fill: 'forwards',
-    }
-  );
+  // A newer jump replaces an older one still in flight: its copy goes, and only the newest one fades in.
+  cover?.remove();
+  const still = (cover = freeze(scroller));
+  const hide = scroller.animate([{ opacity: 0 }, { opacity: 0 }], { duration: 1, fill: 'forwards' });
   try {
-    await out.finished.catch(() => {});
     await move();
   } finally {
-    scroller.animate(
-      [
-        { opacity: 0, transform: `translateY(${drift}px)` },
-        { opacity: 1, transform: 'none' },
-      ],
-      {
-        duration: 220,
-        easing: 'cubic-bezier(0.2, 0.8, 0.2, 1)',
-      }
-    );
-    out.cancel();
+    if (run === crossing) {
+      scroller.animate(
+        [
+          { opacity: 0, transform: `translateY(${drift}px)` },
+          { opacity: 1, transform: 'none' },
+        ],
+        {
+          duration: 240,
+          easing: 'cubic-bezier(0.2, 0.8, 0.2, 1)',
+        }
+      );
+      const out = still.animate(
+        [
+          { opacity: 1, transform: 'none' },
+          { opacity: 0, transform: `translateY(${-drift}px)` },
+        ],
+        { duration: 200, easing: 'ease-in', fill: 'forwards' }
+      );
+      void out.finished
+        .catch(() => {})
+        .then(() => {
+          still.remove();
+          if (cover === still) cover = null;
+        });
+    }
+    hide.cancel();
   }
 }
 import type { DiscBoundary } from './types';

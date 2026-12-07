@@ -18,6 +18,7 @@ Older releases are archived by minor version: [0.1.x](docs/changelog/0.1.md).
 - Stats genres and Recap cards (top artist, tracks, albums, genres) have right-click menus too, with Show genre; choosing Show artist or Show album from a Recap closes it on the way.
 - The sidebar heading's × now also clears a filter set from elsewhere, such as Show artist while the sidebar lists genres.
 - Recent has a Liked view: your liked tracks, most recently liked first, with a ♥ to unlike. Tracks liked before this update are listed under Earlier.
+- When the Library follows playback to a far-off album, the old view cross-fades straight into the new one instead of passing through an empty list.
 - Edit album metadata shows the genres already in your library under the Genre field: click one to use it, or type to narrow the list.
 - Discover previews start sooner: a clip heard before plays at once, a click while one loads switches to the new one, and background lookups no longer delay it. The clip cache keeps three days, up to 150 MB.
 - Discover from your library no longer suggests albums you own, or their tracks, as new finds.
