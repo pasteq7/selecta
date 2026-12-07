@@ -347,6 +347,7 @@
 <TitleBar
   bind:screen={lib.screen}
   bind:discoveryTab={lib.discoveryTab}
+  followNew={lib.discoveryFollowNew}
   bind:search={lib.search}
   bind:activityOpen={lib.activityOpen}
   bind:librarySearch={lib.librarySearch}
@@ -610,6 +611,8 @@
         libraryVersion={lib.discoveryVersion}
         bind:reference={lib.discoveryReference}
         bind:artist={lib.discoveryArtist}
+        bind:followNew={lib.discoveryFollowNew}
+        shown={lib.screen === 'discovery'}
         bind:tab={lib.discoveryTab}
         bind:settingsOpen={lib.settingsOpen}
         bind:settingsSection={lib.settingsSection}

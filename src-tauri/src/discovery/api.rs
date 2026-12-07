@@ -153,6 +153,10 @@ pub enum Action {
         id: i64,
     },
     Following {},
+    FollowingFeed {
+        #[serde(default)]
+        check: bool,
+    },
     Send {
         id: String,
         program_id: u64,
@@ -174,7 +178,7 @@ pub async fn discovery_status(
     caller(&window)?;
     let s = state.inner().clone();
     tauri::async_runtime::spawn_blocking(move || -> Result<Value> {
-        Ok(json!({"providers":s.configurations()?,"activeProvider":s.active_provider()?,"jobs":s.jobs()?,"generation":s.current_generation()?,"appearance":s.appearance()?,"discoveryPreferences":s.discovery_preferences()?,"youtubeReady":super::fallback::youtube_ready()}))
+        Ok(json!({"providers":s.configurations()?,"activeProvider":s.active_provider()?,"jobs":s.jobs()?,"generation":s.current_generation()?,"appearance":s.appearance()?,"discoveryPreferences":s.discovery_preferences()?,"youtubeReady":super::fallback::youtube_ready(),"followNew":s.following_new()?}))
     })
     .await
     .map_err(|e| Fault::from(e.to_string()))?
@@ -281,6 +285,21 @@ pub async fn discovery_action(
         return s
             .artist_albums(*id, name, release_type.as_deref())
             .await
+            .and_then(|v| serde_json::to_value(v).map_err(err))
+            .map_err(Into::into);
+    }
+    if let Action::FollowingFeed { check } = action {
+        return s
+            .following_feed(check)
+            .await
+            .and_then(|v| serde_json::to_value(v).map_err(err))
+            .map_err(Into::into);
+    }
+    if let Action::Follow { id, name } = &action {
+        s.follow(*id, name).map_err(Fault::from)?;
+        s.baseline_followed();
+        return s
+            .following()
             .and_then(|v| serde_json::to_value(v).map_err(err))
             .map_err(Into::into);
     }
@@ -433,12 +452,10 @@ pub async fn discovery_action(
             | Action::YtDlpUpdateAvailable {}
             | Action::ReleaseTracks { .. }
             | Action::SearchCatalog { .. }
-            | Action::ArtistAlbums { .. } => unreachable!(),
+            | Action::ArtistAlbums { .. }
+            | Action::Follow { .. }
+            | Action::FollowingFeed { .. } => unreachable!(),
             Action::Export { csv } => export_wishlist(&s, &window, csv)?,
-            Action::Follow { id, name } => {
-                s.follow(id, &name)?;
-                serde_json::to_value(s.following()?).map_err(err)?
-            }
             Action::Unfollow { id } => {
                 s.unfollow(id)?;
                 serde_json::to_value(s.following()?).map_err(err)?

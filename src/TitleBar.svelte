@@ -11,6 +11,7 @@
     librarySearch = $bindable(),
     playlistOpen,
     activities,
+    followNew = 0,
     onsearch,
     onsettings,
     onmini,
@@ -26,6 +27,8 @@
     librarySearch: HTMLInputElement | undefined;
     playlistOpen: boolean;
     activities: number;
+    /** New releases from followed artists, shown on the Discover tab. */
+    followNew?: number;
     onsearch: () => void;
     onsettings: () => void;
     onmini: () => void;
@@ -92,7 +95,12 @@
           discoveryTab = key as DiscoveryTab;
         }}
       >
-        {label}
+        {label}{#if key === 'discover' && followNew}<span
+            class="tab-count"
+            title={`${followNew} new ${followNew === 1 ? 'release' : 'releases'} from artists you follow`}
+          >
+            {followNew > 99 ? '99+' : followNew}
+          </span>{/if}
       </button>{/each}
   </nav>
 
@@ -175,6 +183,18 @@
     border: 1px solid transparent;
     font-size: 13px;
     padding: 11px;
+  }
+  .tab-count {
+    margin-left: -6px;
+    min-width: 16px;
+    padding: 1px 5px;
+    border-radius: 999px;
+    font-size: 10px;
+    font-weight: 600;
+    line-height: 14px;
+    text-align: center;
+    color: var(--on-accent);
+    background: var(--accent);
   }
   nav button.selected {
     background: var(--panel);

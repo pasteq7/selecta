@@ -230,6 +230,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     player::prewarm(&binary);
     let transfers = transfer::Service::new(runtime.lib.clone())?;
     let discoveries = discovery::Service::new(runtime.lib.clone())?;
+    discoveries.watch_followed();
     let shared = Arc::new(Mutex::new(Backend { profile }));
     let window_store = Arc::new(window_state::Store::open(&profile_root));
     let (track_store, setup_store, exit_store) =

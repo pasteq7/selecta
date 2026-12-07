@@ -7,30 +7,42 @@
 
   // The way-to-discover switch, the search box (catalog search or "describe it" AI request) and the artist picker.
   // The library lane has its own controls (DiscoveryTuning), so it shows no search box.
-  const LANES: { mode: DiscoverMode; icon: 'search' | 'sparkle' | 'box'; label: string; ai: boolean; hint: string }[] =
-    [
-      {
-        mode: 'catalog',
-        icon: 'search',
-        label: 'Search',
-        ai: false,
-        hint: 'Look up any artist or album in the online catalog.',
-      },
-      {
-        mode: 'ask',
-        icon: 'sparkle',
-        label: 'Describe',
-        ai: true,
-        hint: 'Describe a scene, mood or memory, and AI finds tracks that fit.',
-      },
-      {
-        mode: 'taste',
-        icon: 'box',
-        label: 'From my library',
-        ai: true,
-        hint: 'Pick a genre, playlist or folder you own, and AI suggests new records in that spirit.',
-      },
-    ];
+  const LANES: {
+    mode: DiscoverMode;
+    icon: 'search' | 'sparkle' | 'box' | 'plus';
+    label: string;
+    ai: boolean;
+    hint: string;
+  }[] = [
+    {
+      mode: 'catalog',
+      icon: 'search',
+      label: 'Search',
+      ai: false,
+      hint: 'Look up any artist or album in the online catalog.',
+    },
+    {
+      mode: 'following',
+      icon: 'plus',
+      label: 'Following',
+      ai: false,
+      hint: 'New albums and EPs from the artists you follow.',
+    },
+    {
+      mode: 'ask',
+      icon: 'sparkle',
+      label: 'Describe',
+      ai: true,
+      hint: 'Describe a scene, mood or memory, and AI finds tracks that fit.',
+    },
+    {
+      mode: 'taste',
+      icon: 'box',
+      label: 'From my library',
+      ai: true,
+      hint: 'Pick a genre, playlist or folder you own, and AI suggests new records in that spirit.',
+    },
+  ];
   let {
     mode,
     memory = $bindable(''),
@@ -59,6 +71,7 @@
     onartist,
     onalbums,
     followed = [],
+    followNew = 0,
     onfollow,
     motion = 1,
   }: {
@@ -90,6 +103,8 @@
     onalbums: () => void;
     /** Catalog ids of the artists the listener follows. */
     followed?: number[];
+    /** New releases from followed artists not seen yet, shown on the Following lane. */
+    followNew?: number;
     onfollow: (id: number, name: string, follow: boolean) => void;
     motion?: number;
   } = $props();
@@ -108,14 +123,17 @@
         title={lane.hint}
         onclick={() => onsource(lane.mode)}
       >
-        <Icon name={lane.icon} size={13} />{lane.label}{#if lane.ai}<span class="ai-tag" aria-label="uses AI">
-            AI
-          </span>{/if}
+        <Icon name={lane.icon} size={13} />{lane.label}{#if lane.mode === 'following' && followNew}<span
+            class="new-count"
+            aria-label={`${followNew} new`}
+          >
+            {followNew}
+          </span>{/if}{#if lane.ai}<span class="ai-tag" aria-label="uses AI"> AI </span>{/if}
       </button>{/each}
   </div>
   {#key mode}<p class="lane-hint" in:fade={{ duration: 180 * motion }}>{current.hint}</p>{/key}
 </div>
-{#if mode !== 'taste'}<form
+{#if mode === 'catalog' || mode === 'ask'}<form
     class="search-row dsc"
     role="search"
     class:ask={mode === 'ask'}
@@ -173,7 +191,7 @@
       {mode === 'ask' ? 'Find tracks' : 'Search'}
     </button>
   </form>{/if}
-{#if searchMode}<div class="search-line dsc">
+{#if searchMode && mode === 'catalog'}<div class="search-line dsc">
     <details class="pick-menu" use:dismissible>
       <summary>{pickLabel}<span aria-hidden="true">▾</span></summary>
       <div class="pick-list">
@@ -311,6 +329,17 @@
     letter-spacing: 0.6px;
     color: var(--accent);
     background: color-mix(in srgb, var(--accent) 14%, transparent);
+  }
+  .new-count {
+    margin-left: 2px;
+    min-width: 16px;
+    padding: 1px 5px;
+    border-radius: 999px;
+    font-size: 10px;
+    font-weight: 600;
+    text-align: center;
+    color: var(--on-accent);
+    background: var(--accent);
   }
   .lane-switch button:not(.on) .ai-tag {
     opacity: 0.7;

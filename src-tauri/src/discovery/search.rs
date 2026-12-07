@@ -30,14 +30,14 @@ pub struct Found {
     pub kind: String,
 }
 pub struct Release {
-    candidate: Candidate,
+    pub(super) candidate: Candidate,
     cover: Option<String>,
-    deezer: Option<i64>,
+    pub(super) deezer: Option<i64>,
     kind: &'static str,
 }
 
 /// Releases from a Deezer album list: duplicate editions and remixes collapsed, newest first.
-fn releases(data: &Value, artist: Option<&str>, limit: usize) -> Vec<Release> {
+pub(super) fn releases(data: &Value, artist: Option<&str>, limit: usize) -> Vec<Release> {
     let mut seen = std::collections::HashSet::new();
     let mut out = vec![];
     for a in data["data"].as_array().into_iter().flatten() {
@@ -92,12 +92,13 @@ fn releases(data: &Value, artist: Option<&str>, limit: usize) -> Vec<Release> {
 }
 
 impl Service {
-    async fn stage(
+    pub(super) async fn stage(
         self: &Arc<Self>,
         found: Vec<Release>,
         artists: Vec<ArtistHit>,
         counts: Counts,
         kind: &str,
+        label: &str,
     ) -> Result<Found> {
         let provider = self.active_provider()?;
         let model = self.config(provider)?.model;
@@ -109,7 +110,7 @@ impl Service {
             self.store_record(&Record {
                 id: id.clone(),
                 candidate: release.candidate,
-                scope_label: "Search".into(),
+                scope_label: label.into(),
                 origin: None,
                 context_hash: "search".into(),
                 provider,
@@ -204,8 +205,14 @@ impl Service {
         // Deezer's order is not by popularity: an exact name match with the most fans is the artist meant.
         let wanted = norm(q);
         hits.sort_by_key(|h| std::cmp::Reverse((norm(&h.name) == wanted, h.fans)));
-        self.stage(releases(&albums, None, 24), hits, Counts::default(), "")
-            .await
+        self.stage(
+            releases(&albums, None, 24),
+            hits,
+            Counts::default(),
+            "",
+            "Search",
+        )
+        .await
     }
     /// Albums, EPs or singles the catalog lists for one artist (`kind` none = pick a sensible default).
     pub async fn artist_albums(
@@ -241,7 +248,7 @@ impl Service {
         };
         all.retain(|r| kind == "all" || r.kind == kind);
         all.truncate(48);
-        self.stage(all, vec![], counts, kind).await
+        self.stage(all, vec![], counts, kind, "Search").await
     }
 }
 

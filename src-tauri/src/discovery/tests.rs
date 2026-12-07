@@ -935,3 +935,63 @@ fn following_keeps_one_row_per_artist_and_its_first_date() {
         .collect();
     assert_eq!(left, [9]);
 }
+#[test]
+fn following_announces_only_releases_listed_after_the_first_check() {
+    let lib = isolated("follow-releases");
+    let path = lib.profile.join("test-tone.wav");
+    library::fixtures::create_wav(&path, 1.).unwrap();
+    let stub = scenario::Stub::start(std::fs::read(path).unwrap()).unwrap();
+    let service = Service::with_test_base(lib.clone(), Some(stub.base.clone())).unwrap();
+    service.follow(77, "Stub Band").unwrap();
+    tauri::async_runtime::block_on(async {
+        service.check_followed(follow::CHECK_EVERY).await.unwrap();
+        assert_eq!(
+            service.following_new().unwrap(),
+            0,
+            "The first check is the baseline"
+        );
+        assert!(service.following().unwrap()[0].checked.is_some());
+        assert_eq!(
+            service.check_followed(follow::CHECK_EVERY).await.unwrap(),
+            0,
+            "An artist checked recently is not asked again"
+        );
+        stub.mode.store(7, Ordering::Relaxed);
+        lib.connect()
+            .unwrap()
+            .execute("UPDATE followed_artists SET checked=1", [])
+            .unwrap();
+        assert_eq!(
+            service.check_followed(follow::CHECK_EVERY).await.unwrap(),
+            1
+        );
+        assert_eq!(service.following_new().unwrap(), 1);
+        let feed = service.following_feed(false).await.unwrap();
+        let titles: Vec<_> = feed
+            .records
+            .iter()
+            .map(|r| r.candidate.title.as_str())
+            .collect();
+        assert_eq!(
+            titles,
+            ["New Album"],
+            "Old reissues, singles and new editions are not announced"
+        );
+        assert_eq!(feed.fresh, [feed.records[0].id.clone()]);
+        assert_eq!(
+            service.following_new().unwrap(),
+            0,
+            "Opening the feed marks it seen"
+        );
+        let again = service.following_feed(false).await.unwrap();
+        assert_eq!(again.records.len(), 1);
+        assert!(again.fresh.is_empty());
+        service.unfollow(77).unwrap();
+        assert!(service
+            .following_feed(false)
+            .await
+            .unwrap()
+            .records
+            .is_empty());
+    });
+}

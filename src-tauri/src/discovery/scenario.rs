@@ -213,6 +213,23 @@ fn respond(
             {"artistName":"Stub Ensemble","collectionName":"Northern Lights","trackName":"Quiet End","trackId":1233,"trackNumber":3,"collectionId":123},
             {"artistName":"Stub Ensemble","collectionName":"Northern Lights (Deluxe)","trackName":"Wrong edition","trackId":1234,"collectionId":123,"previewUrl":format!("{base}/preview/125")}
         ]});
+    } else if path.starts_with("/deezer/artist/77/albums") {
+        // A followed artist: later checks (mode 7) list a new album, an old reissue, a new single
+        // and a new edition of an album already known.
+        let today = super::follow::civil(super::timestamp() as i64 / 86_400);
+        let mut data = vec![
+            json!({"id":7701,"title":"Old Album","record_type":"album","release_date":"2001-03-01"}),
+            json!({"id":7702,"title":"Old Single","record_type":"single","release_date":"2003-03-01"}),
+        ];
+        if mode.load(Ordering::Relaxed) == 7 {
+            data.extend([
+                json!({"id":7703,"title":"New Album","record_type":"album","release_date":today}),
+                json!({"id":7704,"title":"Lost Tapes","record_type":"album","release_date":"1998-01-01"}),
+                json!({"id":7705,"title":"New Single","record_type":"single","release_date":today}),
+                json!({"id":7706,"title":"Old Album (Deluxe Edition)","record_type":"album","release_date":today}),
+            ]);
+        }
+        response = json!({ "data": data });
     } else if path.starts_with("/deezer/track/9001") {
         response = json!({"id":9001,"title":"Real Track","artist":{"name":"Stub Ensemble"},"album":{"id":9000,"title":"Deezer Only"},"preview":format!("{base}/preview/9001")});
     } else if path.starts_with("/deezer/album/9000/tracks") {

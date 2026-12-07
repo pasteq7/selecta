@@ -16,6 +16,7 @@
     playing = false,
     pending = false,
     owned = false,
+    fresh = false,
     playable,
     checking = false,
     lookup = null,
@@ -41,6 +42,8 @@
     playing?: boolean;
     pending?: boolean;
     owned?: boolean;
+    /** A followed artist's release that arrived since the last visit. */
+    fresh?: boolean;
     playable: boolean;
     /** The catalog lookup for this record is still running. */
     checking?: boolean;
@@ -143,7 +146,12 @@
                   : 'No clip'}
       </span>
     </button>
-    {#if owned}<span class="owned-badge" title="Already in your library">✓ In library</span>{/if}
+    {#if owned}<span class="owned-badge" title="Already in your library">✓ In library</span>{:else if fresh}<span
+        class="owned-badge fresh-badge"
+        title="New since your last visit"
+      >
+        New
+      </span>{/if}
     {#if playing}<span class="eq" aria-hidden="true" transition:fade={{ duration: 150 * motion }}>
         <i></i><i></i><i></i>
       </span>{/if}
@@ -310,6 +318,11 @@
     color: #fff;
     backdrop-filter: blur(6px);
     pointer-events: none;
+  }
+  .fresh-badge {
+    background: var(--accent);
+    color: var(--on-accent);
+    font-weight: 600;
   }
   .owned .discovery-art {
     filter: saturate(0.45) brightness(0.72);

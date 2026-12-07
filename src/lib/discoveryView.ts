@@ -63,7 +63,13 @@ export type Found = {
 };
 
 /** Where suggestions come from: the online catalog, a free-text "describe it" AI request, or the user's taste. */
-export type DiscoverMode = 'catalog' | 'ask' | 'taste';
+export type DiscoverMode = 'catalog' | 'following' | 'ask' | 'taste';
+
+/** An artist the listener follows; `checked` is null until their releases are first recorded. */
+export type FollowedArtist = { id: number; name: string; added: number; checked: number | null };
+
+/** The Following feed: followed artists and their new releases (`fresh`: arrived since the last visit). */
+export type FollowingFeed = { artists: FollowedArtist[]; records: DiscoveryRecord[]; fresh: string[] };
 
 /** Which empty-state card (if any) the discover tab shows. */
 export type EmptyKind = 'scope' | 'press' | 'ask' | 'search' | null;

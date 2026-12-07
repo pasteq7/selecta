@@ -8,6 +8,7 @@
   import DiscoverySearch from './DiscoverySearch.svelte';
   import DiscoveryTuning from './DiscoveryTuning.svelte';
   import ErrorBanner from './ErrorBanner.svelte';
+  import FollowingPanel from './FollowingPanel.svelte';
   import ListenBar from './ListenBar.svelte';
   import ProviderGate from './ProviderGate.svelte';
   import ProviderSettings from './ProviderSettings.svelte';
@@ -35,6 +36,8 @@
     type ContextPage,
     type DiscoverMode,
     type EmptyKind,
+    type FollowedArtist,
+    type FollowingFeed,
     type Found,
     type LookupState,
     type Preferences,
@@ -47,6 +50,8 @@
   let {
     reference = $bindable(null),
     artist = $bindable(null),
+    followNew = $bindable(0),
+    shown = true,
     tab = $bindable(),
     settingsOpen = $bindable(false),
     settingsSection = $bindable('library'),
@@ -62,6 +67,10 @@
     reference?: DiscoveryReference | null;
     /** A library artist whose catalog discography to open; cleared once taken. */
     artist?: string | null;
+    /** New releases from followed artists not seen yet (the Discover tab's badge). */
+    followNew?: number;
+    /** Whether the Discover screen is on screen (it stays mounted behind other screens). */
+    shown?: boolean;
     tab: 'discover' | 'wishlist';
     settingsOpen?: boolean;
     settingsSection?: string;
@@ -198,6 +207,11 @@
     counts = $state({ album: 0, ep: 0, single: 0 }),
     kind = $state(''),
     followed = $state<number[]>([]),
+    feedArtists = $state<FollowedArtist[]>([]),
+    feedFresh = $state<string[]>([]),
+    feedLoaded = $state(false),
+    feedChecking = $state(false),
+    lastAutoFeed = 0,
     searchEpoch = 0;
   const pickLabel = $derived(
     typeof pick === 'number'
@@ -230,9 +244,11 @@
     if (listening || previewId || previewBusy) void stopListen();
     records = discoveryRecords;
   }
-  let lane = $state<'ai' | 'search'>('search');
-  function setLane(next: 'ai' | 'search') {
+  type Lane = 'ai' | 'search' | 'following';
+  let lane = $state<Lane>('search');
+  function setLane(next: Lane) {
     if (next === lane) return;
+    const from = lane;
     lane = next;
     inspectId = null;
     focusId = null;
@@ -241,8 +257,45 @@
       query = '';
       records = discoveryRecords;
     } else {
+      // Search results and the Following feed share the grid; neither carries over to the other.
+      if (from !== 'ai') leaveSearch();
       records = [];
+      if (next === 'following') void loadFeed();
     }
+  }
+  /** Loads the Following feed; `check` first asks the catalog about artists not checked in the last minutes. */
+  async function loadFeed(check = false) {
+    const token = ++searchEpoch;
+    if (check) feedChecking = true;
+    else searchBusy = true;
+    error = '';
+    try {
+      const f = await act<FollowingFeed>('followingFeed', { check });
+      if (token !== searchEpoch || lane !== 'following') return;
+      searchMode = true;
+      feedArtists = f.artists;
+      followed = f.artists.map((a) => a.id);
+      feedFresh = check ? [...new Set([...feedFresh, ...f.fresh])] : f.fresh;
+      followNew = 0;
+      showFound({ artists: [], records: f.records, owned: [], counts: { album: 0, ep: 0, single: 0 }, kind: '' });
+    } catch (e) {
+      if (token === searchEpoch) failure(e);
+    } finally {
+      if (token === searchEpoch) {
+        searchBusy = false;
+        feedChecking = false;
+        feedLoaded = true;
+      }
+    }
+  }
+  /** A followed artist's chip opens their discography in Search. */
+  function openFollowed(a: FollowedArtist) {
+    setLane('search');
+    searchMode = true;
+    query = a.name;
+    hits = [{ id: a.id, name: a.name, fans: 0 }];
+    albumMatches = [];
+    void openArtist(a.id);
   }
   function clearSearch() {
     if (searchMode) leaveSearch();
@@ -281,7 +334,6 @@
     kind = '';
     showFound({ artists: [], records: albumMatches, owned: [], counts, kind });
   }
-  type FollowedArtist = { id: number; name: string; added: number };
   async function loadFollowing() {
     try {
       followed = (await act<FollowedArtist[]>('following')).map((a) => a.id);
@@ -294,6 +346,7 @@
       const list = await act<FollowedArtist[]>(follow ? 'follow' : 'unfollow', follow ? { id, name } : { id });
       followed = list.map((a) => a.id);
       notice = follow ? `Following ${name}.` : `Stopped following ${name}.`;
+      if (lane === 'following') void loadFeed();
     } catch (e) {
       failure(e);
     }
@@ -509,9 +562,16 @@
         activeProvider: Provider;
         discoveryPreferences: Preferences;
         youtubeReady: boolean;
+        followNew: number;
       }>('discovery_status');
       if (!active) return;
       youtubeReady = s.youtubeReady;
+      followNew = s.followNew;
+      // New releases arriving while the feed is on screen show at once (once per count, so a failure does not loop).
+      if (s.followNew && s.followNew !== lastAutoFeed && shown && tab === 'discover' && lane === 'following') {
+        lastAutoFeed = s.followNew;
+        if (!searchBusy && !feedChecking) void loadFeed();
+      }
       generationSnapshot = s.generation;
       jobs = s.jobs;
       onjobs(s.jobs);
@@ -793,7 +853,9 @@
       if (epoch === contextEpoch) preparing = false;
     }
   }
-  const mode = $derived<DiscoverMode>(lane === 'search' ? 'catalog' : aiMode === 'memory' ? 'ask' : 'taste');
+  const mode = $derived<DiscoverMode>(
+    lane === 'search' ? 'catalog' : lane === 'following' ? 'following' : aiMode === 'memory' ? 'ask' : 'taste'
+  );
   /**
    * Tracks-only finds read as a list rather than a cover grid. The finds decide, not the Find menu, so
    * switching to Tracks does not re-lay out albums already on screen; before any arrive, the menu does.
@@ -850,6 +912,7 @@
   function setSource(next: DiscoverMode) {
     if (next === mode) return;
     if (next === 'catalog') setLane('search');
+    else if (next === 'following') setLane('following');
     else {
       setLane('ai');
       setAiMode(next === 'ask' ? 'memory' : 'taste');
@@ -1173,6 +1236,7 @@
         void shelf();
       } else if (tab === 'discover') {
         records = discoveryRecords;
+        if (lane === 'following') void loadFeed();
         if (scopeChosen) void prepare();
       }
       if (tab !== 'discover' && tab !== 'wishlist' && (listening || previewId)) void stopListen();
@@ -1252,9 +1316,22 @@
           onartist={(id, type) => openArtist(id, undefined, type)}
           onalbums={openAlbums}
           {followed}
+          {followNew}
           onfollow={setFollow}
           {motion}
         />
+        {#if mode === 'following'}<FollowingPanel
+            artists={feedArtists}
+            loaded={feedLoaded}
+            busy={searchBusy}
+            checking={feedChecking}
+            releases={records.length}
+            fresh={feedFresh.length}
+            {motion}
+            oncheck={() => loadFeed(true)}
+            onartist={openFollowed}
+            onunfollow={(a) => setFollow(a.id, a.name, false)}
+          />{/if}
         {#if mode === 'taste'}
           <DiscoveryTuning
             {reference}
@@ -1299,7 +1376,13 @@
             {onactivity}
           />
         {/if}
-        <ProviderGate show={mode !== 'catalog'} {configReady} {providerReady} {motion} onsetup={configure} />
+        <ProviderGate
+          show={mode === 'ask' || mode === 'taste'}
+          {configReady}
+          {providerReady}
+          {motion}
+          onsetup={configure}
+        />
         {#if mode === 'taste' && review && contextPage}
           <AlbumContext
             {review}
@@ -1403,6 +1486,7 @@
                   playing={previewId === r.id}
                   pending={pendingId === r.id}
                   owned={isOwned(r)}
+                  fresh={mode === 'following' && feedFresh.includes(r.id)}
                   playable={playable(r)}
                   checking={checkingNow(r)}
                   lookup={lookupState(r)}
@@ -1423,7 +1507,7 @@
             {/each}
           </div>{/if}
       </div>
-      {#if !visible.length && (tab === 'wishlist' || records.length > 0 || (searchMode && !searchBusy) || generationJob?.state === 'success')}<p
+      {#if !visible.length && !(mode === 'following' && !records.length) && (tab === 'wishlist' || records.length > 0 || (searchMode && !searchBusy) || generationJob?.state === 'success')}<p
           class="empty"
           in:fade={{ duration: 200 * motion }}
         >

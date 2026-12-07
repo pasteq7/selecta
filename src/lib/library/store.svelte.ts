@@ -117,6 +117,7 @@ class LibraryStore {
   context = $state<{ x: number; y: number; title: string; actions: MenuItem[]; origin: HTMLElement } | null>(null);
   discoveryReference = $state<DiscoveryReference | null>(null);
   discoveryArtist = $state<string | null>(null);
+  discoveryFollowNew = $state(0);
   artworkAlbum = $state<Group | null>(null);
   missingArtwork = $state(false);
   quality = $state('');
