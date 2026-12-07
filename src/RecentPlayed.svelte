@@ -171,6 +171,11 @@
     class:gone={!row.albumKey}
     disabled={disabled || !row.albumKey}
     title={row.albumKey ? `Play ${row.title}` : 'No longer in your library'}
+    data-track-id={row.albumKey ? row.trackId : undefined}
+    data-title={row.title}
+    data-artist={row.artist}
+    data-album={row.album}
+    data-album-key={row.albumKey ?? undefined}
     onclick={() => onplaytrack({ id: row.trackId, title: row.title, albumKey: row.albumKey })}
   >
     {#if thumb}<span class="thumb">
@@ -218,6 +223,10 @@
                 class:playing={entry.rows.some((r) => r.trackId === currentId)}
                 aria-expanded={expanded}
                 title={expanded ? 'Hide tracks' : 'Show tracks'}
+                data-side="album"
+                data-key={entry.key}
+                data-label={entry.album}
+                data-artist={entry.artist}
                 onclick={() => toggle(entry.id)}
               >
                 <span class="thumb stack"><Thumbnail artKey={entry.artKey} label={entry.album} small /></span>

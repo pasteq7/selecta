@@ -143,6 +143,12 @@
             class:playing={like.id === currentId}
             {disabled}
             title={`Play ${like.title}`}
+            data-track-id={like.id}
+            data-title={like.title}
+            data-liked="true"
+            data-artist={like.artist}
+            data-album={like.album}
+            data-album-key={like.albumKey ?? undefined}
             onclick={() => onplaytrack({ id: like.id, title: like.title, albumKey: like.albumKey })}
           >
             <span class="thumb">

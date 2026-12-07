@@ -30,6 +30,8 @@
         <button
           class="item"
           title={`${artist.name} · ${plural(artist.plays, 'play')} · ${hours(artist.heardMs)}`}
+          data-side="artist"
+          data-label={artist.name}
           onclick={() => onartist(artist.name)}
         >
           <span class="round"><Thumbnail artKey={artist.artKey} label={artist.name} /></span>
@@ -57,6 +59,10 @@
           title={album.albumKey
             ? `${album.label} · ${plural(album.plays, 'play')} · ${hours(album.heardMs)}`
             : `${album.label} is no longer in your library`}
+          data-side={album.albumKey ? 'album' : undefined}
+          data-key={album.albumKey ?? undefined}
+          data-label={album.label}
+          data-artist={album.artist}
           onclick={() => album.albumKey && onalbum(album.albumKey, album.label)}
         >
           <Thumbnail artKey={album.artKey} label={album.label} />

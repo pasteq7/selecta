@@ -60,6 +60,11 @@
             class="track"
             disabled={disabled || !track.albumKey}
             title={track.albumKey ? `Play ${track.title} from ${track.album}` : 'No longer in your library'}
+            data-track-id={track.albumKey ? track.id : undefined}
+            data-title={track.title}
+            data-artist={track.artist}
+            data-album={track.album}
+            data-album-key={track.albumKey ?? undefined}
             onclick={() => onplaytrack(track)}
           >
             <strong>{track.title}</strong><small>{track.artist} · {track.album}</small>

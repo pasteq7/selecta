@@ -181,6 +181,13 @@
             class="queue-title"
             title={row.track ? `Play ${row.track.title}` : undefined}
             disabled={busy || session?.preview}
+            data-track-id={row.track?.id}
+            data-origin="queue"
+            data-title={row.track?.title}
+            data-liked={row.track?.favorite}
+            data-artist={row.track?.artist}
+            data-album={row.track?.album}
+            data-album-key={row.track?.albumKey}
             onclick={() => onedit('jump', { position: row.position })}
           >
             <span class="n">

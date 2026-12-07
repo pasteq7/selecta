@@ -216,14 +216,24 @@ export function openContext(event: MouseEvent) {
     const artist = track?.artist ?? origin.dataset.artist;
     const albumKey = track?.albumKey ?? origin.dataset.albumKey;
     const albumName = track?.album ?? origin.dataset.album ?? '';
+    // Rows outside the library (Recent, Stats, Queue) say what they know in data-* attributes.
+    const liked = track?.favorite ?? (origin.dataset.liked === undefined ? undefined : origin.dataset.liked === 'true');
+    const queued = origin.dataset.origin === 'queue';
+    // A library row plays within the library's current selection; any other row plays its album from it.
+    const playTrack = () =>
+      track || !albumKey
+        ? void play(false, id)
+        : void playFilter({ group: { kind: 'album', key: albumKey } }, albumName || title, { startId: id });
+    const inCollection = lib.screen === 'library' && !!lib.page?.tracks.some((t) => t.id === id);
     actions = [
-      { label: 'Play track', run: () => void play(false, id) },
+      // A queue row plays with a click; playing it from the library here would replace the queue.
+      ...(queued ? [] : [{ label: 'Play track', run: playTrack }]),
       { label: 'Add to queue', run: () => void enqueue(id) },
       { label: 'Add to playlist', submenu: playlistMenu({ ids: [id] }) },
-      {
-        label: (track?.favorite ?? origin.dataset.liked === 'true') ? 'Unlike track' : 'Like track',
-        run: () => void like(id, !(track?.favorite ?? origin.dataset.liked === 'true')),
-      },
+      // Like / Unlike only when the row knows whether the track is liked.
+      ...(liked === undefined
+        ? []
+        : [{ label: liked ? 'Unlike track' : 'Like track', run: () => void like(id, !liked) }]),
       ...(albumKey
         ? [
             {
@@ -252,7 +262,7 @@ export function openContext(event: MouseEvent) {
         ? [{ label: `Show conductor: ${track.conductor}`, run: () => void selectConductor(track.conductor) }]
         : []),
       { label: 'Open containing folder', run: () => void revealFolder(id) },
-      ...(lib.playlistId !== null && !lib.openPlaylistRecord?.smart
+      ...(lib.playlistId !== null && !lib.openPlaylistRecord?.smart && inCollection
         ? [
             ...moveItems(id),
             { label: 'Remove from playlist', danger: true, separated: true, run: () => void removeFromPlaylist(id) },
@@ -300,6 +310,7 @@ export function sideActions(origin: HTMLElement): MenuItem[] {
       { label: 'Add to queue', run: () => void enqueueFilter(patch) },
       { label: 'Add to playlist', submenu: playlistMenu({ request: libRequest(patch) }) },
       { label: 'Show album', separated: true, run: () => void selectAlbum(key, label) },
+      ...artistEntry(origin.dataset.artist),
       { label: 'Use as Discovery Reference', run: () => useReference({ kind: 'album', key, label }) },
     ];
   }
