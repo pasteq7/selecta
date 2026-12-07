@@ -8,6 +8,7 @@ Older releases are archived by minor version: [0.1.x](docs/changelog/0.1.md).
 
 ## [Unreleased]
 
+- Edit album metadata shows the genres already in your library under the Genre field: click one to use it, or type to narrow the list.
 - Discover previews start sooner: a clip heard before plays at once, a click while one loads switches to the new one, and background lookups no longer delay it. The clip cache keeps three days, up to 150 MB.
 - Discover from your library no longer suggests albums you own, or their tracks, as new finds.
 - Discover sends the AI far less: album names for a genre, folder or artist; just the tracks for Liked only and playlists. The panel below Find says what is sent.

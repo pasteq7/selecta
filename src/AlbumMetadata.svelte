@@ -25,6 +25,26 @@
   let error = $state('');
   let notice = $state('');
   let writeTags = $state(true);
+  // Genres already in the library, to pick instead of retyping. What is typed narrows them;
+  // picking one shows them all again.
+  let genres = $state<string[]>([]);
+  let narrow = $state('');
+  const fold = (s: string) => s.trim().toLocaleLowerCase();
+  let facetToken = 0;
+  $effect(() => {
+    const prefix = narrow.trim();
+    const token = ++facetToken;
+    void invoke<string[]>('library_facets', { request: { kind: 'genre', prefix, offset: 0 } })
+      .then((list) => {
+        if (active && token === facetToken) genres = list.filter((g) => g.trim()).slice(0, 24);
+      })
+      .catch(() => {});
+  });
+  function pickGenre(name: string) {
+    values.genre = name;
+    changed.genre = true;
+    narrow = '';
+  }
   // Tag writing is set in Settings; read it here so the hint matches.
   void invoke<{ writeTags: boolean }>('collection_action', { action: { kind: 'settings' } })
     .then((info) => (writeTags = info.writeTags))
@@ -119,7 +139,7 @@
     >
       <div class="fields">
         {#each fields as field}
-          <div class="field" class:on={changed[field]}>
+          <div class="field" class:on={changed[field]} class:wide={field === 'genre'}>
             <div class="label-row">
               <label for={`album-${field}`}>
                 {labels[field]}{#if summary.fields[field].mixed}<small> · mixed</small>{/if}
@@ -153,9 +173,26 @@
                 maxlength="512"
                 disabled={busy}
                 bind:value={values[field]}
-                oninput={() => (changed[field] = true)}
+                oninput={(event) => {
+                  changed[field] = true;
+                  if (field === 'genre') narrow = event.currentTarget.value;
+                }}
                 placeholder={summary.fields[field].mixed ? 'Multiple values — kept unless changed' : ''}
               />{/if}
+            {#if field === 'genre' && genres.length}
+              <div class="genres" role="group" aria-label="Genres in your library">
+                {#each genres as name (name)}<button
+                    type="button"
+                    class="genre"
+                    class:picked={fold(name) === fold(values.genre)}
+                    aria-pressed={fold(name) === fold(values.genre)}
+                    disabled={busy}
+                    onclick={() => pickGenre(name)}
+                  >
+                    {name}
+                  </button>{/each}
+              </div>
+            {/if}
           </div>
         {/each}
       </div>
@@ -244,6 +281,33 @@
   }
   .field {
     min-width: 0;
+  }
+  .field.wide {
+    grid-column: 1 / -1;
+  }
+  .genres {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+    margin-top: 6px;
+    max-height: 76px;
+    overflow-y: auto;
+  }
+  .genres .genre {
+    font-size: 10.5px;
+    padding: 2px 8px;
+    border-radius: 999px;
+    background: transparent;
+    color: var(--muted);
+  }
+  .genres .genre:hover:not(:disabled) {
+    border-color: var(--accent);
+    color: var(--ink);
+  }
+  .genres .genre.picked {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: var(--accent-ink, #fff);
   }
   label {
     font-size: 11px;
