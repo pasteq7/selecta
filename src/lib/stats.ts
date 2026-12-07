@@ -39,8 +39,9 @@ export type Summary = {
   daily: { day: number; plays: number; heardMs: number }[];
   monthly: { month: string; plays: number; heardMs: number }[];
   formats: { format: string; tracks: number; bytes: number; seconds: number }[];
-  /** What joined the library per local month (YYYY-MM, oldest first); tracks still present only. */
-  growth: { month: string; tracks: number; albums: number; bytes: number; seconds: number }[];
+  /** What Selecta added per local day (local midnight, Unix seconds; null = before added times
+   * were kept), oldest first; tracks still in the library only. */
+  growth: { day: number | null; tracks: number; albums: number; bytes: number; seconds: number }[];
 };
 
 export type Range = 'week' | 'month' | 'year' | 'all';

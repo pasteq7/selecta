@@ -8,7 +8,7 @@ Older releases are archived by minor version: [0.1.x](docs/changelog/0.1.md).
 
 ## [Unreleased]
 
-- Stats shows how your library grew: a quiet month-by-month chart with total tracks, albums, length and size. Hover or use the arrow keys to read each month.
+- Stats shows how your library has grown since Selecta first scanned it: total tracks, albums, length and size over a quiet chart (by day, week or month). Hover or use the arrow keys to read each point.
 
 ## [0.2.3] - 2026-12-07
 

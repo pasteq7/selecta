@@ -1,23 +1,42 @@
 <script lang="ts">
   import type { Summary } from './lib/stats';
-  import { plural, size } from './lib/statsFormat';
+  import { plural, size, tzOffset } from './lib/statsFormat';
   import './stats-shared.css';
 
-  // How the library grew: running totals per month as one quiet area, with the totals above it.
+  // How the library grew in Selecta: running totals of what it added, as one quiet area, with
+  // the totals above it. Days for a short history, weeks within two years, months after that.
   let { growth }: { growth: Summary['growth'] } = $props();
 
-  type Point = { index: number; total: number; tracks: number; albums: number; bytes: number };
-  const monthIndex = (key: string) => {
-    const [y, m] = key.split('-').map(Number);
-    return y * 12 + m - 1;
-  };
-  const now = new Date();
-  const thisMonth = now.getFullYear() * 12 + now.getMonth();
-  const monthLabel = (index: number, long = false) =>
-    new Date(Math.floor(index / 12), index % 12, 1).toLocaleDateString(undefined, {
-      month: long ? 'long' : 'short',
+  type Unit = 'day' | 'week' | 'month';
+  type Point = { at: number; total: number; tracks: number; albums: number; bytes: number };
+  const DAY = 86400;
+  // Days arrive as local midnights in Unix seconds, so read them with UTC date methods.
+  const today = Math.floor((Date.now() / 1000 + tzOffset()) / DAY) * DAY;
+  const utc = (t: number) => new Date(t * 1000);
+  function bucket(day: number, unit: Unit) {
+    if (unit === 'day') return day;
+    const d = utc(day);
+    if (unit === 'week') return day - ((d.getUTCDay() + 6) % 7) * DAY;
+    return Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), 1) / 1000;
+  }
+  function step(at: number, unit: Unit) {
+    if (unit !== 'month') return at + (unit === 'week' ? 7 : 1) * DAY;
+    const d = utc(at);
+    return Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 1) / 1000;
+  }
+  function label(at: number, unit: Unit, long = false) {
+    const d = utc(at);
+    if (unit === 'month')
+      return d.toLocaleDateString(undefined, { month: long ? 'long' : 'short', year: 'numeric', timeZone: 'UTC' });
+    const date = d.toLocaleDateString(undefined, {
+      weekday: long && unit === 'day' ? 'short' : undefined,
+      day: 'numeric',
+      month: 'short',
       year: 'numeric',
+      timeZone: 'UTC',
     });
+    return unit === 'week' && long ? `Week of ${date}` : date;
+  }
 
   const totals = $derived(
     growth.reduce(
@@ -30,33 +49,37 @@
       { tracks: 0, albums: 0, bytes: 0, seconds: 0 }
     )
   );
-
-  // One point per month, gaps filled. A few stray old files (say 10 tracks from 2015) would
-  // stretch the chart into a long flat line, so it starts where the library reached 1% of its
-  // size, one month early so the first rise is visible; earlier tracks are the starting level.
+  const dated = $derived(growth.filter((g): g is typeof g & { day: number } => g.day !== null));
+  const first = $derived(dated[0]?.day ?? null);
+  const unit = $derived.by((): Unit => {
+    const span = first === null ? 0 : (today - first) / DAY;
+    return span <= 62 ? 'day' : span <= 730 ? 'week' : 'month';
+  });
+  // One point per day, week or month from the first scan to now, gaps filled. Tracks indexed
+  // before Selecta kept added times are the starting level.
   const points = $derived.by(() => {
-    if (!growth.length) return [] as Point[];
-    const byMonth = new Map(growth.map((g) => [monthIndex(g.month), g]));
-    const threshold = totals.tracks * 0.01;
-    let start = monthIndex(growth[0].month);
-    let base = 0;
-    for (const g of growth) {
-      if (base + g.tracks >= threshold) {
-        start = monthIndex(g.month);
-        break;
-      }
-      base += g.tracks;
+    if (first === null) return [] as Point[];
+    const sums = new Map<number, Point>();
+    for (const g of dated) {
+      const at = bucket(g.day, unit);
+      const p = sums.get(at) ?? { at, total: 0, tracks: 0, albums: 0, bytes: 0 };
+      p.tracks += g.tracks;
+      p.albums += g.albums;
+      p.bytes += g.bytes;
+      sums.set(at, p);
     }
-    const last = Math.max(thisMonth, monthIndex(growth.at(-1)!.month));
+    let total = growth.filter((g) => g.day === null).reduce((n, g) => n + g.tracks, 0);
     const out: Point[] = [];
-    let total = base;
-    for (let index = start - 1; index <= last; index++) {
-      const g = index >= start ? byMonth.get(index) : undefined;
-      total += g?.tracks ?? 0;
-      out.push({ index, total, tracks: g?.tracks ?? 0, albums: g?.albums ?? 0, bytes: g?.bytes ?? 0 });
+    const end = Math.max(bucket(today, unit), bucket(dated.at(-1)!.day, unit));
+    for (let at = bucket(first, unit); at <= end; at = step(at, unit)) {
+      const p = sums.get(at) ?? { at, total: 0, tracks: 0, albums: 0, bytes: 0 };
+      total += p.tracks;
+      out.push({ ...p, total });
     }
     return out;
   });
+  // What arrived after the first scan, which brought in the library as it was.
+  const since = $derived(first === null ? 0 : dated.reduce((n, g) => n + (g.day > first ? g.tracks : 0), 0));
   const top = $derived(Math.max(1, ...points.map((p) => p.total)) * 1.08);
   const W = 1000,
     H = 100;
@@ -64,7 +87,6 @@
   const y = (total: number) => H - (total / top) * H;
   const line = $derived(points.map((p, i) => `${i ? 'L' : 'M'}${x(i).toFixed(1)},${y(p.total).toFixed(1)}`).join(''));
   const area = $derived(points.length ? `${line}L${W},${H}L0,${H}Z` : '');
-  const added = $derived(points.find((p) => p.index === thisMonth)?.tracks ?? 0);
 
   let active = $state<number | null>(null);
   const shown = $derived(active === null ? null : points[active]);
@@ -93,7 +115,7 @@
     active = Math.min(last, Math.max(0, next));
   }
   const describe = (p: Point) =>
-    `${monthLabel(p.index, true)}: ${plural(p.total, 'track')}, ${p.tracks ? `${p.tracks.toLocaleString()} added` : 'nothing added'}`;
+    `${label(p.at, unit, true)}: ${plural(p.total, 'track')}, ${p.tracks ? `${p.tracks.toLocaleString()} added` : 'nothing added'}`;
   // Long listening totals read better in days: "186 days of music", not "4,476 h".
   const length = $derived.by(() => {
     const h = totals.seconds / 3600;
@@ -103,13 +125,13 @@
   });
 </script>
 
-{#if points.length}
+{#if totals.tracks}
   <section class="card growth">
     <div class="card-head">
       <h2>Growth</h2>
-      <span class="hint">
-        {added ? `+${plural(added, 'track')} this month` : `Since ${monthLabel(points[1]?.index ?? points[0].index)}`}
-      </span>
+      {#if first !== null}<span class="hint">
+          {since ? `${plural(since, 'track')} added since ${label(first, 'day')}` : `Since ${label(first, 'day')}`}
+        </span>{/if}
     </div>
     <dl class="totals">
       <div>
@@ -129,49 +151,54 @@
         <dd>{size(totals.bytes)}</dd>
       </div>
     </dl>
-    <div
-      class="plot"
-      bind:this={plot}
-      role="slider"
-      tabindex="0"
-      aria-label="Library size by month"
-      aria-valuemin={0}
-      aria-valuemax={points.length - 1}
-      aria-valuenow={active ?? points.length - 1}
-      aria-valuetext={describe(points[active ?? points.length - 1])}
-      onpointermove={hover}
-      onpointerleave={() => (active = null)}
-      onkeydown={keys}
-      onblur={() => (active = null)}
-    >
-      <svg viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" aria-hidden="true">
-        <defs>
-          <linearGradient id="growth-fill" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0" stop-color="var(--accent)" stop-opacity="0.22" />
-            <stop offset="1" stop-color="var(--accent)" stop-opacity="0" />
-          </linearGradient>
-        </defs>
-        <path class="area" d={area} fill="url(#growth-fill)" />
-        <path class="line" d={line} />
-      </svg>
-      {#if shown && active !== null}
-        {@const left = (x(active) / W) * 100}
-        <span class="rule" style:left={`${left}%`}></span>
-        <span class="dot" style:left={`${left}%`} style:top={`${(y(shown.total) / H) * 100}%`}></span>
-        <div class="tip" class:flip={left > 60} style:left={`${left}%`}>
-          <span class="tip-month">{monthLabel(shown.index, true)}</span>
-          <strong>{plural(shown.total, 'track')}</strong>
-          <span class="tip-added">
-            {#if shown.tracks}+{shown.tracks.toLocaleString()} added{shown.albums
-                ? ` · ${plural(shown.albums, 'album')}`
-                : ''} · {size(shown.bytes)}{:else}Nothing added{/if}
-          </span>
-        </div>
-      {/if}
-    </div>
-    <div class="axis">
-      <span>{monthLabel(points[0].index)}</span><span>{monthLabel(points.at(-1)!.index)}</span>
-    </div>
+    {#if points.length > 1}<div
+        class="plot"
+        bind:this={plot}
+        role="slider"
+        tabindex="0"
+        aria-label={`Library size by ${unit}`}
+        aria-valuemin={0}
+        aria-valuemax={points.length - 1}
+        aria-valuenow={active ?? points.length - 1}
+        aria-valuetext={describe(points[active ?? points.length - 1])}
+        onpointermove={hover}
+        onpointerleave={() => (active = null)}
+        onkeydown={keys}
+        onblur={() => (active = null)}
+      >
+        <svg viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" aria-hidden="true">
+          <defs>
+            <linearGradient id="growth-fill" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0" stop-color="var(--accent)" stop-opacity="0.22" />
+              <stop offset="1" stop-color="var(--accent)" stop-opacity="0" />
+            </linearGradient>
+          </defs>
+          <path class="area" d={area} fill="url(#growth-fill)" />
+          <path class="line" d={line} />
+        </svg>
+        {#if shown && active !== null}
+          {@const left = (x(active) / W) * 100}
+          <span class="rule" style:left={`${left}%`}></span>
+          <span class="dot" style:left={`${left}%`} style:top={`${(y(shown.total) / H) * 100}%`}></span>
+          <div class="tip" class:flip={left > 60} style:left={`${left}%`}>
+            <span class="tip-when">{label(shown.at, unit, true)}</span>
+            <strong>{plural(shown.total, 'track')}</strong>
+            <span class="tip-added">
+              {#if shown.tracks}+{shown.tracks.toLocaleString()} added{shown.albums
+                  ? ` · ${plural(shown.albums, 'album')}`
+                  : ''} · {size(shown.bytes)}{:else}Nothing added{/if}
+            </span>
+          </div>
+        {/if}
+      </div>
+      <div class="axis">
+        <span>{label(points[0].at, unit)}</span><span>{label(points.at(-1)!.at, unit)}</span>
+      </div>
+    {:else}<p class="quiet">
+        {first === null
+          ? 'Growth starts with the next music Selecta adds.'
+          : 'Growth shows here as Selecta adds more music.'}
+      </p>{/if}
   </section>
 {/if}
 
@@ -271,8 +298,13 @@
     font-weight: 600;
     font-variant-numeric: tabular-nums;
   }
-  .tip-month,
+  .tip-when,
   .tip-added {
+    color: var(--muted);
+  }
+  .quiet {
+    margin: 0;
+    font-size: 12px;
     color: var(--muted);
   }
   .axis {
