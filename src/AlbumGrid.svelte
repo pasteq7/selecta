@@ -856,7 +856,6 @@
     opacity: 0;
     pointer-events: none;
     mask-image: linear-gradient(to bottom, #000, transparent);
-    filter: blur(1px);
     transition: opacity 0.25s;
   }
   .art-reflection :global(.cover) {
