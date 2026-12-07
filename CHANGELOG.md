@@ -9,6 +9,7 @@ Older releases are archived by minor version: [0.1.x](docs/changelog/0.1.md).
 ## [Unreleased]
 
 - The open album's reflection under its cover is sharp instead of slightly blurred.
+- Open any library artist's full discography from its right-click menu (Open discography). Artist pages in Discover › Search have a Follow button; new releases from followed artists come in a later update.
 - Recent has a Liked view: your liked tracks, most recently liked first, with a ♥ to unlike. Tracks liked before this update are listed under Earlier.
 - Edit album metadata shows the genres already in your library under the Genre field: click one to use it, or type to narrow the list.
 - Discover previews start sooner: a clip heard before plays at once, a click while one loads switches to the new one, and background lookups no longer delay it. The clip cache keeps three days, up to 150 MB.

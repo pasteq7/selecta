@@ -909,3 +909,29 @@ fn loose_import_reconciles_only_its_newly_published_music() {
         "wish"
     );
 }
+#[test]
+fn following_keeps_one_row_per_artist_and_its_first_date() {
+    let service = Service::new(isolated("follow-artists")).unwrap();
+    assert!(service.follow(0, "Nobody").is_err());
+    assert!(service.follow(7, "  ").is_err());
+    service.follow(7, "Band").unwrap();
+    let first = service.following().unwrap();
+    assert_eq!(first.len(), 1);
+    service.follow(7, "Band (renamed)").unwrap();
+    let again = service.following().unwrap();
+    assert_eq!(again.len(), 1, "Following twice keeps one row");
+    assert_eq!(again[0].name, "Band (renamed)");
+    assert_eq!(
+        again[0].added, first[0].added,
+        "The first follow date is kept"
+    );
+    service.follow(9, "Other").unwrap();
+    service.unfollow(7).unwrap();
+    let left: Vec<_> = service
+        .following()
+        .unwrap()
+        .into_iter()
+        .map(|f| f.id)
+        .collect();
+    assert_eq!(left, [9]);
+}

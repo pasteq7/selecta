@@ -609,6 +609,7 @@
         onjobs={(jobs) => (lib.aiJobs = jobs)}
         libraryVersion={lib.discoveryVersion}
         bind:reference={lib.discoveryReference}
+        bind:artist={lib.discoveryArtist}
         bind:tab={lib.discoveryTab}
         bind:settingsOpen={lib.settingsOpen}
         bind:settingsSection={lib.settingsSection}

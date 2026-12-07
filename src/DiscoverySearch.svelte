@@ -58,6 +58,8 @@
     onsource,
     onartist,
     onalbums,
+    followed = [],
+    onfollow,
     motion = 1,
   }: {
     mode: DiscoverMode;
@@ -86,9 +88,14 @@
     onsource: (next: DiscoverMode) => void;
     onartist: (id: number, type?: string) => void;
     onalbums: () => void;
+    /** Catalog ids of the artists the listener follows. */
+    followed?: number[];
+    onfollow: (id: number, name: string, follow: boolean) => void;
     motion?: number;
   } = $props();
   const current = $derived(LANES.find((l) => l.mode === mode) ?? LANES[0]);
+  const artist = $derived(typeof pick === 'number' ? hits.find((h) => h.id === pick) : undefined);
+  const following = $derived(!!artist && followed.includes(artist.id));
 </script>
 
 <div class="source-row dsc">
@@ -177,7 +184,9 @@
               onartist(h.id);
             }}
           >
-            {h.name}{#if h.fans}<small>{compact(h.fans)}</small>{/if}
+            {h.name}{#if followed.includes(h.id)}<small class="followed">Following</small>{:else if h.fans}<small>
+                {compact(h.fans)}
+              </small>{/if}
           </button>{/each}{#if albumMatches.length}<button
             class:on={pick === 'albums'}
             onclick={(e) => {
@@ -191,6 +200,15 @@
           </span>{/if}
       </div>
     </details>
+    {#if artist}<button
+        class="follow"
+        class:on={following}
+        aria-pressed={following}
+        title={following ? `Stop following ${artist.name}` : `Follow ${artist.name}`}
+        onclick={() => artist && onfollow(artist.id, artist.name, !following)}
+      >
+        {#if !following}<Icon name="plus" size={13} />{/if}{following ? 'Following' : 'Follow'}
+      </button>{/if}
     {#if typeof pick === 'number' && counts.album + counts.ep + counts.single > 0}<div
         class="distance"
         role="radiogroup"
@@ -364,6 +382,28 @@
   }
   .pick-list small {
     opacity: 0.7;
+  }
+  .follow {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    border: 1px solid var(--line);
+    background: transparent;
+    border-radius: 999px;
+    padding: 6px 14px;
+    font-size: 12px;
+  }
+  .follow.on {
+    border-color: color-mix(in srgb, var(--accent) 45%, transparent);
+    color: var(--accent);
+  }
+  .follow.on:hover {
+    border-color: var(--line);
+    color: var(--muted);
+  }
+  .pick-list small.followed {
+    color: var(--accent);
+    opacity: 1;
   }
   .search-line .distance small {
     margin-left: 5px;

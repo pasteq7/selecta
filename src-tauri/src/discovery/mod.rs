@@ -4,6 +4,7 @@ mod catalog;
 mod context;
 pub(crate) mod credentials;
 mod fallback;
+mod follow;
 mod links;
 mod platform;
 pub(crate) use platform::open_browser;
@@ -399,7 +400,7 @@ impl Service {
             }
         }
         let db = lib.connect()?;
-        db.execute_batch("CREATE TABLE IF NOT EXISTS discovery_records(id TEXT PRIMARY KEY,json TEXT NOT NULL,context_hash TEXT NOT NULL,created INTEGER NOT NULL);CREATE INDEX IF NOT EXISTS idx_discovery_context ON discovery_records(context_hash,created);CREATE TABLE IF NOT EXISTS shelf(id TEXT PRIMARY KEY REFERENCES discovery_records(id),state TEXT NOT NULL,json TEXT NOT NULL,undo TEXT,updated INTEGER NOT NULL);CREATE INDEX IF NOT EXISTS idx_shelf_state ON shelf(state,updated);CREATE TABLE IF NOT EXISTS discovery_meta(key TEXT PRIMARY KEY,value INTEGER NOT NULL);INSERT OR IGNORE INTO discovery_meta VALUES('feedback_revision',0);CREATE TABLE IF NOT EXISTS discovery_cache(key TEXT PRIMARY KEY,json TEXT NOT NULL,created INTEGER NOT NULL);CREATE TABLE IF NOT EXISTS amazon_links(id TEXT PRIMARY KEY,url TEXT NOT NULL,confirmed INTEGER NOT NULL);").map_err(err)?;
+        db.execute_batch("CREATE TABLE IF NOT EXISTS discovery_records(id TEXT PRIMARY KEY,json TEXT NOT NULL,context_hash TEXT NOT NULL,created INTEGER NOT NULL);CREATE INDEX IF NOT EXISTS idx_discovery_context ON discovery_records(context_hash,created);CREATE TABLE IF NOT EXISTS shelf(id TEXT PRIMARY KEY REFERENCES discovery_records(id),state TEXT NOT NULL,json TEXT NOT NULL,undo TEXT,updated INTEGER NOT NULL);CREATE INDEX IF NOT EXISTS idx_shelf_state ON shelf(state,updated);CREATE TABLE IF NOT EXISTS discovery_meta(key TEXT PRIMARY KEY,value INTEGER NOT NULL);INSERT OR IGNORE INTO discovery_meta VALUES('feedback_revision',0);CREATE TABLE IF NOT EXISTS discovery_cache(key TEXT PRIMARY KEY,json TEXT NOT NULL,created INTEGER NOT NULL);CREATE TABLE IF NOT EXISTS amazon_links(id TEXT PRIMARY KEY,url TEXT NOT NULL,confirmed INTEGER NOT NULL);CREATE TABLE IF NOT EXISTS followed_artists(deezer_id INTEGER PRIMARY KEY,name TEXT NOT NULL,added INTEGER NOT NULL);").map_err(err)?;
         let client = reqwest::Client::builder()
             .redirect(reqwest::redirect::Policy::none())
             .no_proxy()

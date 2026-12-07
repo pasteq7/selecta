@@ -145,6 +145,14 @@ pub enum Action {
         #[serde(default)]
         release_type: Option<String>,
     },
+    Follow {
+        id: i64,
+        name: String,
+    },
+    Unfollow {
+        id: i64,
+    },
+    Following {},
     Send {
         id: String,
         program_id: u64,
@@ -427,6 +435,15 @@ pub async fn discovery_action(
             | Action::SearchCatalog { .. }
             | Action::ArtistAlbums { .. } => unreachable!(),
             Action::Export { csv } => export_wishlist(&s, &window, csv)?,
+            Action::Follow { id, name } => {
+                s.follow(id, &name)?;
+                serde_json::to_value(s.following()?).map_err(err)?
+            }
+            Action::Unfollow { id } => {
+                s.unfollow(id)?;
+                serde_json::to_value(s.following()?).map_err(err)?
+            }
+            Action::Following {} => serde_json::to_value(s.following()?).map_err(err)?,
             Action::Folders {
                 root_id,
                 offset,

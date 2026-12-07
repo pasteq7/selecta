@@ -14,6 +14,7 @@ import {
   toggleLyrics,
   sidePlay,
   useReference,
+  openDiscography,
 } from './navigation';
 import { exportPlaylist, moveItems, playlistMenu, removeFromPlaylist } from './playlists';
 import { expand, libRequest, request, reveal, scope } from './browse';
@@ -164,10 +165,13 @@ export function openContext(event: MouseEvent) {
         run: () => useReference({ kind, key: group.key, label: group.label }),
       });
     if (lib.view === 'artists')
-      actions.push({
-        label: 'Make a mix…',
-        run: () => openMix(`Artist: ${group.label}`, { group: { kind: 'artist', key: group.key } }),
-      });
+      actions.push(
+        { label: 'Open discography', run: () => openDiscography(group.label) },
+        {
+          label: 'Make a mix…',
+          run: () => openMix(`Artist: ${group.label}`, { group: { kind: 'artist', key: group.key } }),
+        }
+      );
     if (lib.view === 'albums')
       actions.push(
         { label: 'Edit album metadata…', run: () => (lib.editingAlbum = group) },

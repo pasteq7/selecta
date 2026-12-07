@@ -116,6 +116,7 @@ class LibraryStore {
   splitAlbumsOpen = $state(false);
   context = $state<{ x: number; y: number; title: string; actions: MenuItem[]; origin: HTMLElement } | null>(null);
   discoveryReference = $state<DiscoveryReference | null>(null);
+  discoveryArtist = $state<string | null>(null);
   artworkAlbum = $state<Group | null>(null);
   missingArtwork = $state(false);
   quality = $state('');

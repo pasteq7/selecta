@@ -46,6 +46,7 @@
   import './discovery-shared.css';
   let {
     reference = $bindable(null),
+    artist = $bindable(null),
     tab = $bindable(),
     settingsOpen = $bindable(false),
     settingsSection = $bindable('library'),
@@ -59,6 +60,8 @@
     libraryVersion = 0,
   }: {
     reference?: DiscoveryReference | null;
+    /** A library artist whose catalog discography to open; cleared once taken. */
+    artist?: string | null;
     tab: 'discover' | 'wishlist';
     settingsOpen?: boolean;
     settingsSection?: string;
@@ -194,6 +197,7 @@
     ownedIds = $state<string[]>([]),
     counts = $state({ album: 0, ep: 0, single: 0 }),
     kind = $state(''),
+    followed = $state<number[]>([]),
     searchEpoch = 0;
   const pickLabel = $derived(
     typeof pick === 'number'
@@ -276,6 +280,23 @@
     counts = { album: 0, ep: 0, single: 0 };
     kind = '';
     showFound({ artists: [], records: albumMatches, owned: [], counts, kind });
+  }
+  type FollowedArtist = { id: number; name: string; added: number };
+  async function loadFollowing() {
+    try {
+      followed = (await act<FollowedArtist[]>('following')).map((a) => a.id);
+    } catch (e) {
+      failure(e);
+    }
+  }
+  async function setFollow(id: number, name: string, follow: boolean) {
+    try {
+      const list = await act<FollowedArtist[]>(follow ? 'follow' : 'unfollow', follow ? { id, name } : { id });
+      followed = list.map((a) => a.id);
+      notice = follow ? `Following ${name}.` : `Stopped following ${name}.`;
+    } catch (e) {
+      failure(e);
+    }
   }
   async function search() {
     const q = query.trim();
@@ -440,6 +461,18 @@
       if (next && aiMode !== 'taste') setAiMode('taste');
       else scopeChanged();
     }
+  });
+  // "Open discography" from the library: search the catalog for the artist, which opens the best match.
+  $effect(() => {
+    const name = artist?.trim();
+    if (!configReady || !name) return;
+    artist = null;
+    untrack(() => {
+      setSource('catalog');
+      query = name;
+      searchBusy = false;
+      void search();
+    });
   });
   /** A tuning change, not a new scope: a review is being rebuilt behind the one on screen. */
   let retuning = $state(false),
@@ -1159,6 +1192,7 @@
     active = true;
     void status(true);
     void genrePage();
+    void loadFollowing();
     const timer = setInterval(() => !document.hidden && void status(), 1000);
     return () => {
       active = false;
@@ -1217,6 +1251,8 @@
           onsource={setSource}
           onartist={(id, type) => openArtist(id, undefined, type)}
           onalbums={openAlbums}
+          {followed}
+          onfollow={setFollow}
           {motion}
         />
         {#if mode === 'taste'}

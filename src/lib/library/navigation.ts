@@ -176,6 +176,13 @@ export async function windowAction(action: 'minimize' | 'toggleMaximize' | 'clos
   }
 }
 
+/** Opens Discover's catalog search on an artist's discography. */
+export function openDiscography(name: string) {
+  lib.discoveryArtist = name;
+  lib.screen = 'discovery';
+  lib.discoveryTab = 'discover';
+}
+
 export function useReference(reference: DiscoveryReference) {
   lib.discoveryReference = reference;
   lib.screen = 'discovery';
