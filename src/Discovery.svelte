@@ -1281,7 +1281,9 @@
             onrefresh={prepare}
           />
         {:else if mode === 'taste' && preparing}<p class="context-progress dsc" role="status">
-            <span class="spinner" aria-hidden="true"></span>Reading your albums…
+            <span class="spinner" aria-hidden="true"></span>{likedOnly || (scopeMode === 'playlist' && !reference)
+              ? 'Reading your tracks…'
+              : 'Reading your albums…'}
           </p>{/if}
         <DiscoveryEmpty
           kind={emptyKind}

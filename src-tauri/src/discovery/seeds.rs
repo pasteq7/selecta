@@ -11,6 +11,12 @@ pub struct SeedTrack {
     pub year: Option<u32>,
     pub genre: String,
     pub liked: bool,
+    /// The track's library album key; local only.
+    #[serde(skip)]
+    pub album_key: String,
+    /// The context album this track is on, what a connection to it points at; local only.
+    #[serde(skip)]
+    pub album_ref: String,
 }
 /// Above this many playlist tracks, an even spread in playlist order is sent.
 const SEED_TRACKS: usize = 300;
@@ -33,7 +39,7 @@ pub(super) fn playlist(
         .map_err(err)?
         .ok_or("That playlist no longer exists")?;
     let tracks = db
-        .prepare("SELECT t.id,t.artist,t.title,t.album,t.year,t.genre,t.favorite FROM playlist_tracks pt JOIN library_tracks t ON t.id=pt.track_id WHERE pt.playlist_id=? AND t.removed=0 ORDER BY pt.position,t.id")
+        .prepare("SELECT t.id,t.artist,t.title,t.album,t.year,t.genre,t.favorite,t.album_key FROM playlist_tracks pt JOIN library_tracks t ON t.id=pt.track_id WHERE pt.playlist_id=? AND t.removed=0 ORDER BY pt.position,t.id")
         .map_err(err)?
         .query_map([id], |r| {
             Ok(SeedTrack {
@@ -44,6 +50,8 @@ pub(super) fn playlist(
                 year: r.get(4)?,
                 genre: r.get(5)?,
                 liked: r.get::<_, i64>(6)? != 0,
+                album_key: r.get(7)?,
+                album_ref: String::new(),
             })
         })
         .map_err(err)?
@@ -60,7 +68,7 @@ pub(super) fn liked(
     let mut filter = filter.clone();
     filter.favorites_only = true;
     let predicate = library::query::predicate(db, &filter)?;
-    let sql = format!("SELECT t.id,t.artist,t.title,t.album,t.year,t.genre,t.favorite FROM library_tracks t WHERE {} ORDER BY t.artist_sort,t.album_sort,t.disc,t.track,t.id", predicate.sql);
+    let sql = format!("SELECT t.id,t.artist,t.title,t.album,t.year,t.genre,t.favorite,t.album_key FROM library_tracks t WHERE {} ORDER BY t.artist_sort,t.album_sort,t.disc,t.track,t.id", predicate.sql);
     let tracks = db
         .prepare(&sql)
         .map_err(err)?
@@ -73,6 +81,8 @@ pub(super) fn liked(
                 year: r.get(4)?,
                 genre: r.get(5)?,
                 liked: r.get::<_, i64>(6)? != 0,
+                album_key: r.get(7)?,
+                album_ref: String::new(),
             })
         })
         .map_err(err)?
@@ -96,13 +106,16 @@ fn spread(tracks: Vec<SeedTrack>) -> (Vec<SeedTrack>, usize) {
     let trimmed = total - kept.len();
     (kept, trimmed)
 }
-/// The seed tracks as sent: no ids or paths, in playlist order.
-pub(super) fn payload(tracks: &[SeedTrack]) -> Value {
+/// The seed tracks as sent, in playlist order: a short id, artist, title and album name, no
+/// paths. `liked` marks favourites only in a playlist, where not every track is one.
+pub(super) fn payload(tracks: &[SeedTrack], mark_liked: bool) -> Value {
     tracks
         .iter()
-        .map(|t| {
-            let mut v = json!({"artist":t.artist,"title":t.title,"album":t.album,"year":t.year,"genre":t.genre});
-            if t.liked {
+        .enumerate()
+        .map(|(i, t)| {
+            let mut v =
+                json!({"id":format!("t{}",i+1),"artist":t.artist,"title":t.title,"album":t.album});
+            if mark_liked && t.liked {
                 v["liked"] = json!(true);
             }
             v
@@ -114,11 +127,11 @@ pub(super) fn rules(distance: &str, want: &str, tracks: Source) -> String {
     let mut out = String::from(distance_rule(distance));
     match tracks {
         Source::Playlist => out.push_str(" seedTracks are the exact tracks of the listener's playlist, in order: for this request they are the strongest signal, so match their sound, mood and flow."),
-        Source::Liked => out.push_str(" seedTracks are only the tracks the listener liked in this scope: base every recommendation on them, not on the rest of the scope."),
+        Source::Liked => out.push_str(" seedTracks are only the tracks the listener liked in this scope: base every recommendation on them."),
         Source::None => (),
     }
     match want {
-        "tracks" => out.push_str(" Return only individual tracks: every record has kind track and album (the original release the track appears on, not a compilation)."),
+        "tracks" => out.push_str(" Return only individual tracks: every record has kind track, title is the song, and album is the original release it appears on (not a compilation)."),
         "albums" => out.push_str(" Return only albums and EPs: no individual tracks."),
         _ => (),
     }
@@ -128,9 +141,9 @@ pub(super) fn rules(distance: &str, want: &str, tracks: Source) -> String {
 /// back into the same closest-fit picks.
 fn distance_rule(distance: &str) -> &'static str {
     match distance {
-        "safe" => " distance is safe: stay close to what they love, in the same genres, scenes and eras as tasteProfile.liked and seedAlbums. Other releases by artists they own and by those artists' closest peers are welcome.",
-        "wildcard" => " distance is wildcard: they want to be surprised, so do not fall back to close matches. Every pick is by an artist they do not own, and most come from genres, eras or regions that tasteProfile.genres and seedAlbums do not cover. Keep each leap defensible: its connection names the specific quality (sound, mood, rhythm, production or lineage) that links it to a liked track or seed album.",
-        _ => " distance is adjacent: take one step out from their library. Each pick sits in a style, scene, era or region next to a liked track or seed album rather than the same one, and at most a quarter are by artists they own.",
+        "safe" => " distance is safe: stay close to what they love, in the same genres, scenes and eras as the seeds. Releases they do not own yet by artists they own, and by those artists' closest peers, are welcome.",
+        "wildcard" => " distance is wildcard: they want to be surprised, so do not fall back to close matches. Every pick is by an artist they do not own, and most come from genres, eras or regions the seeds do not cover. Keep each leap defensible: its connection names the specific quality (sound, mood, rhythm, production or lineage) that links it to a seed.",
+        _ => " distance is adjacent: take one step out from their library. Each pick sits in a style, scene, era or region next to a seed rather than the same one, and at most a quarter are by artists they own.",
     }
 }
 /// Whether a candidate's kind is one the request asked for.

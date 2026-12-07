@@ -142,15 +142,23 @@ fn respond(
                     serde_json::from_str(json.split("\nAvoid prior").next().unwrap_or(json)).ok()
                 })
                 .unwrap_or(Value::Null);
+            // Album scopes send seedAlbums; liked-only and playlist scopes send seedTracks.
             let owned = context["seedAlbums"]
                 .as_array()
+                .or(context["seedTracks"].as_array())
                 .and_then(|a| a.last())
                 .cloned()
                 .unwrap_or(Value::Null);
             let connection = json!([{"ownedKey":owned["id"],"reason":"Spatial arrangements connect this release to your owned album."}]);
             let candidate = |title: &str| json!({"artist":"Stub Ensemble","title":title,"kind":"album","year":2026,"edition":null,"genre":"Ambient","connections":connection});
             let new = candidate("Northern Lights");
-            let mut owned_candidate = candidate(owned["title"].as_str().unwrap_or(""));
+            let mut owned_candidate = candidate(
+                owned
+                    .get("album")
+                    .unwrap_or(&owned["title"])
+                    .as_str()
+                    .unwrap_or(""),
+            );
             owned_candidate["artist"] = owned["artist"].clone();
             owned_candidate["year"] = owned["year"].clone();
             let mut invalid = candidate("Unowned connection");

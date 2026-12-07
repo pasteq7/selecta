@@ -21,7 +21,7 @@ pub fn local_url(raw: &str) -> Result<tauri::Url> {
 }
 fn schema() -> Value {
     let nullable = |kind: &str| json!({"type":[kind,"null"]});
-    json!({"type":"object","additionalProperties":false,"required":["records"],"properties":{"records":{"type":"array","items":{"type":"object","additionalProperties":false,"required":["artist","title","kind","year","edition","genre","connections","keyTrack","altArtist"],"properties":{"keyTrack":nullable("string"),"altArtist":nullable("string"),"artist":{"type":"string"},"title":{"type":"string"},"kind":{"type":"string","enum":["album","ep","track"]},"year":nullable("integer"),"edition":nullable("string"),"genre":{"type":"string"},"connections":{"type":"array","items":{"type":"object","additionalProperties":false,"required":["ownedKey","reason"],"properties":{"ownedKey":{"type":"string"},"reason":{"type":"string"}}}}}}}}})
+    json!({"type":"object","additionalProperties":false,"required":["records"],"properties":{"records":{"type":"array","items":{"type":"object","additionalProperties":false,"required":["artist","title","album","kind","year","edition","genre","connections","keyTrack","altArtist"],"properties":{"album":nullable("string"),"keyTrack":nullable("string"),"altArtist":nullable("string"),"artist":{"type":"string"},"title":{"type":"string"},"kind":{"type":"string","enum":["album","ep","track"]},"year":nullable("integer"),"edition":nullable("string"),"genre":{"type":"string"},"connections":{"type":"array","items":{"type":"object","additionalProperties":false,"required":["ownedKey","reason"],"properties":{"ownedKey":{"type":"string"},"reason":{"type":"string"}}}}}}}}})
 }
 fn memory_schema() -> Value {
     let nullable = |kind: &str| json!({"type":[kind,"null"]});

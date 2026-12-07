@@ -14,6 +14,8 @@
     tracksTrimmed?: number;
     feedback: number;
     owned: number;
+    /** The library-wide taste summary is sent too (whole-library requests only). */
+    taste?: boolean;
     bytes: number;
     instructions: string;
   };
@@ -56,31 +58,44 @@
   // A playlist scope is reviewed by its tracks; the albums they are on are sent alongside.
   const tracks = $derived(review.tracks ?? 0);
   const rows = $derived(tracks || review.albums);
+  const plural = (n: number, one: string, many: string) => `${n.toLocaleString()} ${n === 1 ? one : many}`;
+  // What the seeds are, in the words the summary line uses.
+  const seedNoun = $derived(
+    tracks ? (likedOnly ? ['liked track', 'liked tracks'] : ['track', 'tracks']) : ['album name', 'album names']
+  );
+  /** Everything the request carries, as one sentence. */
+  const sent = $derived.by(() => {
+    const parts = [
+      tracks
+        ? review.tracksTrimmed
+          ? `${plural(tracks, 'track', 'tracks')} of ${(tracks + review.tracksTrimmed).toLocaleString()} (an even spread, in order), each with its album name`
+          : likedOnly
+            ? `The ${plural(tracks, 'track', 'tracks')} you liked here, each with its album name`
+            : `The playlist’s ${plural(tracks, 'track', 'tracks')} in order, each with its album name`
+        : review.trimmed
+          ? `${plural(review.albums, 'album name', 'album names')} of ${(review.albums + review.trimmed).toLocaleString()} (albums with liked tracks first, then an even spread)`
+          : `${plural(review.albums, 'album name', 'album names')} with artist and year`,
+    ];
+    if (review.owned)
+      parts.push(`${plural(review.owned, 'other album', 'other albums')} you own by the same artists, to avoid`);
+    if (review.feedback)
+      parts.push(`${plural(review.feedback, 'wishlisted or hidden release', 'wishlisted or hidden releases')}`);
+    if (review.taste) parts.push('a summary of your liked tracks and genres');
+    const list = parts.length > 1 ? `${parts.slice(0, -1).join(', ')} and ${parts[parts.length - 1]}` : parts[0];
+    return `${list} ${parts.length > 1 ? 'go' : 'goes'} to ${providerLabel}. Nothing else from your library is sent; audio, file paths and keys never leave this device.`;
+  });
   const DISTANCE_LABELS: Record<string, string> = { safe: 'Familiar', adjacent: 'Further', wildcard: 'Wild' };
 </script>
 
-<details class="review album-review" aria-label="Album context" in:fade|global={{ duration: 160 * motion }}>
+<details class="review album-review" aria-label="What goes to the AI" in:fade|global={{ duration: 160 * motion }}>
   <summary>
     <span class="context-summary">
-      <Icon name="info" size={12} /><strong>
-        {#if tracks}{tracks.toLocaleString()}
-          {tracks === 1 ? 'track' : 'tracks'} from {label}{:else}{review.albums.toLocaleString()}
-          {review.albums === 1 ? 'album' : 'albums'} from {label}{/if}
+      <Icon name="info" size={12} /><span>Sends</span><strong>
+        {plural(rows, seedNoun[0], seedNoun[1])} from {label}
       </strong><span>· {providerLabel}</span>
     </span>
   </summary>
-  <p class="scope-hint">
-    {#if tracks}{review.tracksTrimmed
-        ? `${tracks.toLocaleString()} of ${(tracks + review.tracksTrimmed).toLocaleString()} tracks (an even spread, in playlist order)`
-        : likedOnly
-          ? 'Only the tracks you liked here'
-          : 'The playlist’s tracks, in order'}, the {review.albums.toLocaleString()}
-      {review.albums === 1 ? 'album' : 'albums'} they are on{:else}{review.trimmed
-        ? `${review.albums.toLocaleString()} of ${(review.albums + review.trimmed).toLocaleString()} albums (all with liked tracks first, then an even spread)`
-        : 'The deduplicated album list'}{/if}{review.owned
-      ? `, ${review.owned.toLocaleString()} other owned ${review.owned === 1 ? 'album' : 'albums'} to avoid`
-      : ''} and your shelf feedback go to {providerLabel}. Audio, paths and keys never leave this device.
-  </p>
+  <p class="scope-hint">{sent}</p>
   <div class="context-table">
     <table>
       {#if tracks}<thead class="tracks"><tr><th>Track</th><th>Artist</th><th>Album</th></tr></thead><tbody>

@@ -40,9 +40,16 @@
     searchingFurther
       ? 'Rarer releases aren’t on Deezer or Apple Music, so other stores are tried one at a time.'
       : where.startsWith('Apple Music')
-        ? 'Not on Deezer, so Apple Music is asked. It answers slowly, a few seconds per find.'
+        ? 'Finds that aren’t on Deezer are asked of Apple Music, which answers slowly: a few seconds each.'
         : ''
   );
+  // The lookup hops between Deezer and Apple Music find by find, so a live hint would blink on and off
+  // and push the results below up and down. Once shown, it stays until the lookup ends.
+  let shownHint = $state('');
+  $effect(() => {
+    if (!busy) shownHint = '';
+    else if (hint) shownHint = hint;
+  });
   const covers = $derived(records.filter((r) => r.catalog.artwork).length);
   const LABEL: Record<Dot, string> = {
     found: 'preview found',
@@ -74,7 +81,7 @@
         {current.candidate.title}{#if where}<span class="soft"> — {where}</span>{/if}
       </span>{/if}
   </span>
-  {#if busy && hint}<small class="hint">{hint}</small>{/if}
+  {#if busy && shownHint}<small class="hint" title={shownHint}>{shownHint}</small>{/if}
 </div>
 
 <style>
@@ -124,12 +131,17 @@
     background: var(--ink);
     animation: breathe 1.8s ease-in-out infinite;
   }
+  /* One line whatever the current find is called, so its height never changes mid-lookup. */
   .text {
     display: flex;
     align-items: baseline;
-    flex-wrap: wrap;
     gap: 0 12px;
     min-width: 0;
+    white-space: nowrap;
+  }
+  .lead,
+  .text > .soft {
+    flex: none;
   }
   .lead {
     color: var(--ink);
@@ -138,6 +150,7 @@
     color: var(--muted);
   }
   .now {
+    flex: 1 1 0;
     min-width: 0;
     max-width: 100%;
     overflow: hidden;
@@ -148,6 +161,10 @@
   }
   .hint {
     grid-column: 2;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
     font-size: 11px;
     color: color-mix(in srgb, var(--muted) 80%, transparent);
     animation: appear 0.6s ease-out;

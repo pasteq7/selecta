@@ -108,7 +108,9 @@
       class="liked-only"
       class:on={likedOnly}
       aria-pressed={likedOnly}
-      title="Base suggestions only on the tracks you liked here"
+      title={likedOnly
+        ? 'Sending only the tracks you liked here, not every album'
+        : 'Send only the tracks you liked here instead of every album'}
       onclick={() => onliked(!likedOnly)}
     >
       <Icon name="heart" size={13} filled={likedOnly} />Liked only

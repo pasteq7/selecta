@@ -382,17 +382,26 @@ fn m4_private_context_and_native_authority() {
     assert_eq!((playlist_review.tracks, playlist_review.albums), (1, 1));
     assert_eq!(playlist_review.label, "Playlist · Late night");
     let tracks_context = s.current_context(playlist_review.id).unwrap();
-    assert!(tracks_context.prompt.contains("\"seedTracks\":[{"));
+    // Track seeds carry their album name; the albums are not sent again.
+    assert!(tracks_context
+        .prompt
+        .contains("\"seedTracks\":[{\"album\":"));
+    assert!(!tracks_context.prompt.contains("\"seedAlbums\":"));
     assert!(tracks_context
         .prompt
         .contains("Return only individual tracks"));
     assert!(!tracks_context.prompt.contains("private-name"));
     assert!(!tracks_context.prompt.contains("C:\\"));
     let (found, counts) = s
-        .filter(&tracks_context, &json!({"records":[{"artist":"Kavinsky","title":"Nightcall","album":"OutRun","kind":"track","year":2010,"genre":"Synthwave","connections":[{"ownedKey":"a1","reason":"Same pulse."}]},{"artist":"Kavinsky","title":"OutRun","kind":"album","year":2013,"genre":"Synthwave","connections":[{"ownedKey":"a1","reason":"Same pulse."}]}]}), false)
+        .filter(&tracks_context, &json!({"records":[{"artist":"Kavinsky","title":"Nightcall","album":"OutRun","kind":"track","year":2010,"genre":"Synthwave","connections":[{"ownedKey":"t1","reason":"Same pulse."}]},{"artist":"Kavinsky","title":"OutRun","kind":"album","year":2013,"genre":"Synthwave","connections":[{"ownedKey":"t1","reason":"Same pulse."}]},{"artist":"Kavinsky","title":"Odd Look","album":"OutRun","kind":"track","year":2013,"genre":"Synthwave","connections":[{"ownedKey":"a1","reason":"Album ids are not sent here."}]}]}), false)
         .unwrap();
-    assert_eq!((found.len(), counts.invalid), (1, 1));
+    assert_eq!((found.len(), counts.invalid), (1, 2));
     assert_eq!(found[0].candidate.kind, "track");
+    // A connection to a seed track is stored as the album that track is on.
+    assert_eq!(
+        found[0].candidate.connections[0].owned_key,
+        tracks_context.albums[0].key
+    );
     // Liked only: no liked tracks is a clear error; once one is liked, only it is sent as a seed track.
     let liked_scope = || Scope {
         genre: Some(owned.genre.clone()),
@@ -416,6 +425,11 @@ fn m4_private_context_and_native_authority() {
     assert!(liked_context
         .prompt
         .contains("only the tracks the listener liked"));
+    // A scoped request sends its own seeds only: no library-wide taste or artist dump.
+    assert!(!liked_context.prompt.contains("\"tasteProfile\":"));
+    assert!(!liked_context.prompt.contains("alreadyOwnedArtists"));
+    assert!(!liked_context.prompt.contains("\"liked\":true"));
+    assert!(!liked_context.prompt.contains("\"seedAlbums\":"));
     assert!(s
         .prepare(
             Provider::Openai,
@@ -445,7 +459,18 @@ fn m4_private_context_and_native_authority() {
         reason: None,
     };
     assert!(s.owned(&c).unwrap());
+    // A track from an owned album is owned, as is an owned album mislabelled as a track.
+    let mut track = c.clone();
+    track.kind = "track".into();
+    track.title = "Unowned song".into();
+    assert!(!s.owned(&track).unwrap());
+    track.album = Some("Owned (Deluxe Edition)".into());
+    assert!(s.owned(&track).unwrap());
+    track.album = None;
+    track.title = "Owned".into();
+    assert!(s.owned(&track).unwrap());
     assert!(context.prompt.contains("\"seedAlbums\":[{"));
+    assert!(!context.prompt.contains("\"seedTracks\":"));
     assert!(!context.prompt.contains(&context.albums[0].key));
     // Year, edition and edition-style title suffixes never hide an owned release.
     let mut reissue = c.clone();
