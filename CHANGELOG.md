@@ -8,6 +8,8 @@ Older releases are archived by minor version: [0.1.x](docs/changelog/0.1.md).
 
 ## [Unreleased]
 
+## [0.2.3] - 2026-12-07
+
 - Import starts at once after a program run instead of pausing a few seconds, and large libraries (over 10,000 folders) no longer refuse every import.
 - The open album's reflection under its cover is sharp instead of slightly blurred.
 - Open any library artist's full discography from its right-click menu (Open discography). Artist pages in Discover › Search have a Follow button.
@@ -54,7 +56,8 @@ Older releases are archived by minor version: [0.1.x](docs/changelog/0.1.md).
 - While a Discover preview plays, the player bar is tinted and shows a "Discovery preview" tag; its × returns you to your music.
 - A Discover card's ⋯ menu stays inside the window, opening upward when there's no room below.
 
-[Unreleased]: https://github.com/pasteq7/selecta/compare/v0.2.2...HEAD
+[Unreleased]: https://github.com/pasteq7/selecta/compare/v0.2.3...HEAD
+[0.2.3]: https://github.com/pasteq7/selecta/compare/v0.2.2...v0.2.3
 [0.2.2]: https://github.com/pasteq7/selecta/compare/v0.2.1...v0.2.2
 [0.2.1]: https://github.com/pasteq7/selecta/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/pasteq7/selecta/compare/v0.1.9...v0.2.0
