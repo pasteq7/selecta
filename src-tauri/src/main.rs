@@ -27,6 +27,7 @@ mod thumbbar;
 mod transfer;
 mod tray;
 mod updates;
+mod webview_idle;
 mod window_state;
 
 use serde::Serialize;

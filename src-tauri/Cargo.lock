@@ -3225,6 +3225,7 @@ dependencies = [
  "tauri-plugin-updater",
  "tokio",
  "unicode-normalization",
+ "webview2-com",
  "windows",
  "windows-sys 0.61.2",
  "zip",

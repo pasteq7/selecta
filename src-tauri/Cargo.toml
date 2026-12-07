@@ -37,6 +37,8 @@ zip = { version = "=9.6.0", default-features = false, features = ["deflate"] }
 tauri-plugin-updater = { version = "=2.14.1", default-features = false, features = ["native-tls"] }
 reqwest = { version = "=0.13.5", default-features = false, features = ["json", "native-tls", "stream"] }
 tokio = { version = "=1.54.1", features = ["time", "macros", "rt-multi-thread", "sync"] }
+# The WebView2 COM types Tauri itself is built on (same version as its lockfile entry).
+webview2-com = "=0.39.1"
 windows = { version = "=0.62.2", features = ["Foundation", "Media", "Storage_Streams", "Win32_Foundation", "Win32_System_Com", "Win32_System_WinRT"] }
 windows-sys = { version = "=0.61.2", features = ["Win32_Foundation", "Win32_Security", "Win32_Security_Authorization", "Win32_Security_Cryptography", "Win32_Storage_FileSystem", "Win32_System_Pipes", "Win32_System_IO", "Win32_System_Ioctl", "Win32_System_JobObjects", "Win32_System_Threading", "Win32_System_Memory", "Win32_System_Com", "Win32_System_Diagnostics_ToolHelp", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging", "Win32_UI_Input_KeyboardAndMouse", "Win32_System_DataExchange"] }
 

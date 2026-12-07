@@ -308,6 +308,7 @@ impl Service {
                         let main = handle.clone();
                         let _ = app.run_on_main_thread(move || {
                             if let Some(w) = main.get().and_then(|a| a.get_webview_window("main")) {
+                                crate::webview_idle::behind_mini(&w, false);
                                 let _ = w.unminimize();
                                 let _ = w.show();
                                 let _ = w.emit(event, ());

@@ -12,6 +12,7 @@ Older releases are archived by minor version: [0.1.x](docs/changelog/0.1.md).
 - Stats has rediscovery cards: Back again shows tracks you returned to after three months or more, and Gone quiet shows favourites you haven't played in three months. Play any of them or save either list as a playlist.
 - Stats is redesigned to be shorter and easier to read: Listening and Library tabs, a row of headline numbers, top artists, albums and tracks side by side, and history options in a ⋯ menu.
 - Imports work with Music/Genre/… and Music/Artist/… layouts: Import review has a Genre field, filled only for genre folders, so artist folders no longer become genres. Blank keeps the files' own genres.
+- Selecta uses much less CPU and memory while minimized or behind the mini player, and less CPU while playing: the seek bar now updates only when it would visibly move.
 
 ## [0.2.3] - 2026-12-07
 

@@ -101,6 +101,11 @@ pub fn track(window: &tauri::Window, event: &WindowEvent) {
             app.state::<MiniPlace>().save();
             reveal_main(app);
         }
+        ("main", WindowEvent::Resized(_)) => {
+            if let Some(main) = app.get_webview_window("main") {
+                crate::webview_idle::minimized(&main, window.is_minimized().unwrap_or(false));
+            }
+        }
         ("main", WindowEvent::Destroyed) => {
             if let Some(mini) = app.get_webview_window(MINI) {
                 let _ = mini.destroy();
@@ -112,6 +117,7 @@ pub fn track(window: &tauri::Window, event: &WindowEvent) {
 
 fn reveal_main(app: &AppHandle) {
     if let Some(main) = app.get_webview_window("main") {
+        crate::webview_idle::behind_mini(&main, false);
         let _ = main.unminimize();
         let _ = main.show();
         let _ = main.set_focus();
@@ -178,6 +184,7 @@ fn open_mini(app: &AppHandle) {
     let _ = mini.set_focus();
     if let Some(main) = app.get_webview_window("main") {
         let _ = main.hide();
+        crate::webview_idle::behind_mini(&main, true);
         app.state::<library_api::Runtime>()
             .push
             .watch("main", false);
