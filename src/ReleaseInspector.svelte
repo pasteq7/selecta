@@ -599,7 +599,7 @@
               {#each programs as p (p.id)}<option value={String(p.id)}>{p.label}</option>{/each}
             </select>
           </label>{/if}
-        {#key targetsLoaded}<DestinationPicker {roots} bind:value={selected} suggested={targets} />{/key}
+        {#key targetsLoaded}<DestinationPicker {roots} bind:value={selected} suggested={targets} hint />{/key}
         {#if programs.length}<button
             class="send-button"
             disabled={sending || !link?.exact || !selected || !program}

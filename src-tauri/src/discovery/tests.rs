@@ -1080,3 +1080,90 @@ fn follow_suggestions_and_follow_by_exact_name() {
         "Followed artists are not suggested"
     );
 }
+#[test]
+fn unscoped_send_suggests_root_for_artist_folders_and_genre_folder_otherwise() {
+    use lofty::{
+        file::{AudioFile, TaggedFileExt},
+        tag::Accessor,
+    };
+    let lib = isolated("workflow-layouts");
+    let track = |path: PathBuf| {
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        let spec = hound::WavSpec {
+            channels: 1,
+            sample_rate: 8000,
+            bits_per_sample: 16,
+            sample_format: hound::SampleFormat::Int,
+        };
+        let mut w = hound::WavWriter::create(&path, spec).unwrap();
+        for n in 0..800 {
+            w.write_sample((n % 64) as i16).unwrap();
+        }
+        w.finalize().unwrap();
+        let mut parsed = lofty::read_from_path(&path).unwrap();
+        if parsed.tags().is_empty() {
+            parsed.insert_tag(lofty::tag::Tag::new(parsed.primary_tag_type()));
+        }
+        parsed
+            .primary_tag_mut()
+            .unwrap()
+            .set_artist("Known Artist".into());
+        parsed
+            .save_to_path(&path, lofty::config::WriteOptions::default())
+            .unwrap();
+    };
+    let by_artist = lib.profile.join("generated/ByArtist");
+    let by_genre = lib.profile.join("generated/ByGenre");
+    track(by_artist.join("Known Artist/Old Album/a.wav"));
+    track(by_genre.join("Techno/Known Artist/Album/b.wav"));
+    let artist_root = lib.add_root(&by_artist).unwrap().id;
+    let genre_root = lib.add_root(&by_genre).unwrap().id;
+    lib.scan(None).unwrap();
+    let service = Service::new(lib.clone()).unwrap();
+    let transfers = crate::transfer::Service::new(lib.clone()).unwrap();
+    let record = Record {
+        id: hash("layouts"),
+        origin: None,
+        candidate: Candidate {
+            artist: "known artist".into(),
+            title: "New Release".into(),
+            kind: "album".into(),
+            year: None,
+            edition: None,
+            genre: String::new(),
+            connections: vec![],
+            key_track: None,
+            alt_artist: None,
+            album: None,
+            reason: None,
+        },
+        scope_label: String::new(),
+        context_hash: hash("context"),
+        provider: Provider::Ollama,
+        model: "dummy".into(),
+        catalog: Catalog::default(),
+        created: timestamp(),
+        state: "available".into(),
+    };
+    service.store_record(&record).unwrap();
+    let choices = service.run_targets(&transfers, &record.id).unwrap();
+    let mut found = choices["choices"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|c| {
+            (
+                c["rootId"].as_i64().unwrap(),
+                c["destination"].as_str().unwrap().to_owned(),
+            )
+        })
+        .collect::<Vec<_>>();
+    found.sort();
+    let mut expected = vec![(artist_root, String::new()), (genre_root, "Techno".into())];
+    expected.sort();
+    assert_eq!(
+        found, expected,
+        "Artist/Album goes in the root, Genre/Artist/Album in the genre folder"
+    );
+    transfers.shutdown();
+}

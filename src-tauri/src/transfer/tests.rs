@@ -49,6 +49,8 @@ fn options(review: &Review, root: i64, remove: bool) -> ImportOptions {
         root_id: root,
         destination: "Ambient".into(),
         genre_from_destination: false,
+        genre: None,
+        replace_genre: false,
         clean_comments: false,
         remove_sources: remove,
     }
@@ -518,7 +520,8 @@ fn m3_folder_zip_no_overwrite_cleanup_fallback_and_recovery() {
     let hash = fs::hash(&bad.join("broken.ape")).unwrap();
     let review = service.sources(vec![bad.clone()], None).unwrap();
     let mut opt = options(&review, root, false);
-    opt.genre_from_destination = true;
+    opt.genre = Some("Ambient".into());
+    opt.replace_genre = true;
     opt.clean_comments = true;
     let job = wait(&service, service.import(opt).unwrap());
     assert_eq!(job.state, "complete", "{:?}", job.error);
@@ -1060,4 +1063,136 @@ fn failed_program_run_retries_in_place_with_first_baseline() {
     assert!(!job.retryable && job.state == "complete");
     assert!(service.retry_run(id).is_err());
     service.shutdown();
+}
+fn tagged(path: &Path, genre: &str, artist: &str) {
+    use lofty::{
+        file::{AudioFile, TaggedFileExt},
+        tag::Accessor,
+    };
+    disk::create_dir_all(path.parent().unwrap()).unwrap();
+    wave(path);
+    let mut parsed = lofty::read_from_path(path).unwrap();
+    if parsed.tags().is_empty() {
+        parsed.insert_tag(lofty::tag::Tag::new(parsed.primary_tag_type()));
+    }
+    let tag = parsed.primary_tag_mut().unwrap();
+    if !genre.is_empty() {
+        tag.set_genre(genre.into());
+    }
+    tag.set_artist(artist.into());
+    parsed
+        .save_to_path(path, lofty::config::WriteOptions::default())
+        .unwrap();
+}
+fn genres_of(service: &Service, root: i64) -> HashMap<String, Option<String>> {
+    service
+        .genre_folders()
+        .unwrap()
+        .into_iter()
+        .filter(|f| f.place.root_id == root)
+        .map(|f| (f.place.destination, f.genre))
+        .collect()
+}
+#[test]
+fn genre_folders_follow_each_root_layout() {
+    let lib = lib("genre-layouts");
+    let by_genre = lib.profile.join("generated/ByGenre");
+    tagged(
+        &by_genre.join("Techno/Artist A/Album/a.wav"),
+        "Techno",
+        "Artist A",
+    );
+    tagged(
+        &by_genre.join("House/Artist B/Album/b.wav"),
+        "house",
+        "Artist B",
+    );
+    disk::create_dir_all(by_genre.join("Dub")).unwrap();
+    let by_artist = lib.profile.join("generated/ByArtist");
+    tagged(&by_artist.join("Artist C/Album/c.wav"), "IDM", "Artist C");
+    tagged(&by_artist.join("Artist D/Album/d.wav"), "", "Artist D");
+    disk::create_dir_all(by_artist.join("New Artist")).unwrap();
+    let genre_root = lib.add_root(&by_genre).unwrap().id;
+    let artist_root = lib.add_root(&by_artist).unwrap().id;
+    lib.scan(None).unwrap();
+    let service = Service::new(lib.clone()).unwrap();
+    let genres = genres_of(&service, genre_root);
+    assert_eq!(genres["Techno"].as_deref(), Some("Techno"));
+    assert_eq!(
+        genres["House"].as_deref(),
+        Some("house"),
+        "The library's own spelling is written"
+    );
+    assert_eq!(
+        genres["Dub"].as_deref(),
+        Some("Dub"),
+        "A new folder among genre folders is a genre folder"
+    );
+    let artists = genres_of(&service, artist_root);
+    assert_eq!(artists.len(), 3);
+    assert!(
+        artists.values().all(Option::is_none),
+        "Artist folders never become genres: {:?}",
+        artists
+    );
+    service.shutdown();
+}
+#[test]
+fn import_genre_fills_missing_or_replaces_on_request() {
+    use lofty::{file::TaggedFileExt, tag::Accessor};
+    let genre_of = |path: &Path| {
+        lofty::read_from_path(path)
+            .unwrap()
+            .tags()
+            .iter()
+            .find_map(|t| t.genre().map(|g| g.into_owned()))
+    };
+    let lib = lib("genre-fill");
+    let root = lib.profile.join("generated/music");
+    disk::create_dir_all(root.join("Ambient")).unwrap();
+    let root_id = lib.add_root(&root).unwrap().id;
+    let service = Service::new(lib.clone()).unwrap();
+    let incoming = lib.profile.join("generated/incoming/Fill");
+    tagged(&incoming.join("kept.wav"), "Original genre", "Someone");
+    tagged(&incoming.join("missing.wav"), "", "Someone");
+    let kept_hash = fs::hash(&incoming.join("kept.wav")).unwrap();
+    let review = service.sources(vec![incoming.clone()], None).unwrap();
+    let mut opt = options(&review, root_id, false);
+    opt.genre = Some("  Ambient ".into());
+    let job = wait(&service, service.import(opt).unwrap());
+    assert_eq!(job.state, "complete", "{:?}", job.error);
+    let out = root.join("Ambient/Fill");
+    assert_eq!(
+        fs::hash(&out.join("kept.wav")).unwrap(),
+        kept_hash,
+        "A file that has a genre is left byte for byte"
+    );
+    assert_eq!(
+        genre_of(&out.join("missing.wav")).as_deref(),
+        Some("Ambient")
+    );
+    let again = lib.profile.join("generated/incoming/Replace");
+    tagged(&again.join("kept.wav"), "Original genre", "Someone");
+    let review = service.sources(vec![again], None).unwrap();
+    let mut opt = options(&review, root_id, false);
+    opt.genre = Some("Ambient".into());
+    opt.replace_genre = true;
+    let job = wait(&service, service.import(opt).unwrap());
+    assert_eq!(job.state, "complete", "{:?}", job.error);
+    assert_eq!(
+        genre_of(&root.join("Ambient/Replace/kept.wav")).as_deref(),
+        Some("Ambient")
+    );
+    let review = service
+        .sources(vec![lib.profile.join("generated/incoming/Fill")], None)
+        .unwrap();
+    let mut opt = options(&review, root_id, false);
+    opt.genre = Some("Bad\ngenre".into());
+    assert!(service.import(opt).is_err());
+    service.shutdown();
+}
+#[test]
+fn journals_from_before_explicit_genres_still_load() {
+    let old: ImportOptions = serde_json::from_str(r#"{"reviewId":1,"destination":"Ambient","rootId":1,"genreFromDestination":true,"cleanComments":true,"removeSources":false}"#).unwrap();
+    assert!(old.genre_from_destination && old.genre.is_none() && !old.replace_genre);
 }

@@ -1,16 +1,28 @@
 <script lang="ts">
-  // One-click import destination: genre folders (top level of each music root) as chips, search for anything deeper.
+  // One-click import destination: the top-level folders of each music root as chips, search for anything deeper.
+  // A chip that is a genre folder (Music/Genre/…) carries its genre; artist folders (Music/Artist/…) carry none.
   import { invoke } from '@tauri-apps/api/core';
   import { onMount, onDestroy } from 'svelte';
   import { message, type Root } from './lib/types';
-  import type { RunDestination } from './lib/transfers';
+  import type { RunDestination, TopFolder } from './lib/transfers';
   let {
     roots,
     value = $bindable(null),
+    genre = $bindable(null),
     suggested = [],
     label = 'Import into',
-  }: { roots: Root[]; value?: RunDestination | null; suggested?: RunDestination[]; label?: string } = $props();
-  let genres = $state<RunDestination[]>([]),
+    hint = false,
+  }: {
+    roots: Root[];
+    value?: RunDestination | null;
+    /** The genre of the chosen folder, when it is a genre folder. */
+    genre?: string | null;
+    suggested?: RunDestination[];
+    label?: string;
+    /** Say under the chips which genre the chosen folder stands for. */
+    hint?: boolean;
+  } = $props();
+  let folders = $state<TopFolder[]>([]),
     found = $state<RunDestination[]>([]),
     search = $state(''),
     busy = $state(false),
@@ -28,7 +40,7 @@
     const seen = new Set<string>(),
       out: RunDestination[] = [];
     const q = search.trim().toLocaleLowerCase();
-    for (const d of [...(value ? [value] : []), ...suggested, ...genres]) {
+    for (const d of [...(value ? [value] : []), ...suggested, ...folders]) {
       const k = key(d);
       if (seen.has(k)) continue;
       seen.add(k);
@@ -37,12 +49,16 @@
     return out;
   });
   const deeper = $derived(found.filter((d) => !chips.some((c) => key(c) === key(d))));
-  async function loadGenres() {
+  const genres = $derived(new Map(folders.flatMap((f) => (f.genre ? [[key(f), f.genre] as const] : []))));
+  $effect(() => {
+    genre = value ? (genres.get(key(value)) ?? null) : null;
+  });
+  async function loadFolders() {
     try {
-      genres = await invoke<RunDestination[]>('transfer_action', { action: { kind: 'genreFolders' } });
+      folders = await invoke<TopFolder[]>('transfer_action', { action: { kind: 'genreFolders' } });
       if (!value) {
         const last = localStorage.getItem('selecta.lastDestination');
-        value = [...suggested, ...genres].find((d) => key(d) === last) ?? suggested[0] ?? null;
+        value = [...suggested, ...folders].find((d) => key(d) === last) ?? suggested[0] ?? null;
       }
     } catch (e) {
       error = message(e);
@@ -90,7 +106,7 @@
       localStorage.setItem('selecta.lastDestination', key(d));
     } catch {}
   }
-  onMount(() => void loadGenres());
+  onMount(() => void loadFolders());
   onDestroy(() => {
     epoch++;
     clearTimeout(timer);
@@ -110,7 +126,7 @@
     {#each chips as d (key(d))}<button
         type="button"
         aria-pressed={!!value && key(value) === key(d)}
-        title={d.label}
+        title={genres.has(key(d)) ? `${d.label} · genre folder: ${genres.get(key(d))}` : d.label}
         onclick={() => pick(d)}
       >
         {name(d)}
@@ -130,6 +146,11 @@
           {name(d)}
         </button>{/each}
     </div>{/if}
+  {#if hint && value}<small>
+      {genre
+        ? `Genre folder: the import will suggest the genre “${genre}”.`
+        : 'Not a genre folder: genre tags stay as the files have them unless you set one at import.'}
+    </small>{/if}
   {#if busy}<small role="status">
       Searching folders…
     </small>{:else if search.trim().length > 1 && !chips.length && !deeper.length}<small>

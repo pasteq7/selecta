@@ -2,6 +2,7 @@
 pub mod api;
 mod command_line;
 mod fs;
+mod genre;
 mod imports;
 mod programs;
 mod removal;
@@ -10,6 +11,7 @@ mod tests;
 mod watch;
 use crate::library::err;
 use crate::library::{self, Result};
+pub use genre::TopFolder;
 pub use programs::{Program, ProgramDraft};
 use serde::{Deserialize, Serialize};
 use std::{
@@ -69,7 +71,16 @@ pub struct ImportOptions {
     pub review_id: u64,
     pub destination: String,
     pub root_id: i64,
+    /// Older journals only: the genre came from the destination folder's name and replaced any
+    /// genre the files had. New imports name the genre in `genre`.
+    #[serde(default)]
     pub genre_from_destination: bool,
+    /// The genre written into imported tracks; none leaves their genre tags as they are.
+    #[serde(default)]
+    pub genre: Option<String>,
+    /// Replace genres the files already have, instead of only filling in missing ones.
+    #[serde(default)]
+    pub replace_genre: bool,
     pub clean_comments: bool,
     pub remove_sources: bool,
 }
@@ -425,9 +436,11 @@ impl Service {
             })
             .collect())
     }
-    /// Top-level folders of every music root: the genre folders imports usually land in.
-    pub fn genre_folders(&self) -> Result<Vec<RunDestination>> {
+    /// Top-level folders of every music root, each with the genre an import there is tagged
+    /// with when it is a genre folder (see `genre::Known`).
+    pub fn genre_folders(&self) -> Result<Vec<TopFolder>> {
         use std::os::windows::fs::MetadataExt;
+        let known = genre::Known::load(&self.lib)?;
         let mut out = Vec::new();
         for r in self.lib.roots()? {
             let Ok(root) = fs::canonical(Path::new(&r.path)) else {
@@ -446,10 +459,15 @@ impl Service {
                 .filter(|n| !n.starts_with('.'))
                 .collect();
             names.sort_by_key(|n| n.to_lowercase());
-            out.extend(names.into_iter().take(200).map(|n| RunDestination {
-                root_id: r.id,
-                label: format!("{} / {n}", r.label),
-                destination: n,
+            names.truncate(200);
+            let genres = known.classify(&names);
+            out.extend(names.into_iter().zip(genres).map(|(n, genre)| TopFolder {
+                place: RunDestination {
+                    root_id: r.id,
+                    label: format!("{} / {n}", r.label),
+                    destination: n,
+                },
+                genre,
             }));
         }
         Ok(out)
@@ -494,7 +512,8 @@ impl Service {
             },
         })
     }
-    pub fn import(&self, options: ImportOptions) -> Result<u64> {
+    pub fn import(&self, mut options: ImportOptions) -> Result<u64> {
+        options.genre = genre::clean(options.genre.take())?;
         let review = {
             let d = self.data()?;
             d.review

@@ -1,4 +1,7 @@
 export type RunDestination = { rootId: number; destination: string; label: string };
+/** A top-level folder of a music root. `genre` is set when the library's tags make it a genre
+ * folder (Music/Genre/…); artist folders (Music/Artist/…) have none. */
+export type TopFolder = RunDestination & { genre: string | null };
 export type RunOrigin = {
   recordId: string;
   release: string;
@@ -82,16 +85,19 @@ export type ImportDraft = {
   id: number;
   root: string;
   destination: string;
-  genre: boolean;
+  /** The genre written into imported tracks; empty leaves genre tags as they are. */
+  genre: string;
+  /** Replace genres the files already have, not only fill in missing ones. */
+  replaceGenre: boolean;
   clean: boolean;
   remove: boolean;
 };
 /** The review options last chosen, kept between imports. Deleting sources is remembered apart for
  * program output and for folders picked by hand, since those are different decisions. */
-type ImportChoices = { genre: boolean; clean: boolean; remove: boolean; removeProgram: boolean };
+type ImportChoices = { replaceGenre: boolean; clean: boolean; remove: boolean; removeProgram: boolean };
 const choicesKey = 'selecta.importOptions';
 function importChoices(): ImportChoices {
-  const fallback = { genre: true, clean: true, remove: false, removeProgram: false };
+  const fallback = { replaceGenre: true, clean: true, remove: false, removeProgram: false };
   try {
     const saved = JSON.parse(localStorage.getItem(choicesKey) ?? '{}');
     return Object.fromEntries(
@@ -104,7 +110,12 @@ function importChoices(): ImportChoices {
 /** Option toggles for a new review: the last ones chosen. */
 export function rememberedOptions(fromRun: boolean) {
   const saved = importChoices();
-  return { genre: saved.genre, clean: saved.clean, remove: fromRun ? saved.removeProgram : saved.remove };
+  return {
+    genre: '',
+    replaceGenre: saved.replaceGenre,
+    clean: saved.clean,
+    remove: fromRun ? saved.removeProgram : saved.remove,
+  };
 }
 export function rememberOptions(draft: ImportDraft, fromRun: boolean) {
   const saved = importChoices();
@@ -112,7 +123,7 @@ export function rememberOptions(draft: ImportDraft, fromRun: boolean) {
     choicesKey,
     JSON.stringify({
       ...saved,
-      genre: draft.genre,
+      replaceGenre: draft.replaceGenre,
       clean: draft.clean,
       [fromRun ? 'removeProgram' : 'remove']: draft.remove,
     })

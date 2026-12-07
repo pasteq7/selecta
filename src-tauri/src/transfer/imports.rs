@@ -191,7 +191,15 @@ fn extract(zip: &Path, dest: &Path, cancel: &AtomicBool) -> Result<Vec<fs::Entry
     }
     Ok(hashed)
 }
-fn tag(path: &Path, identity: &str, genre: Option<&str>, clean: bool) -> Result<()> {
+/// Write the import's genre and comment cleanup into one staged file. Returns whether the file
+/// changed: with `replace` off, a file that already has a genre keeps it.
+fn tag(
+    path: &Path,
+    identity: &str,
+    genre: Option<&str>,
+    replace: bool,
+    clean: bool,
+) -> Result<bool> {
     let _parent = fs::pin_dirs(path.parent().ok_or("Missing staged parent")?)?;
     let mut file = fs::writable_stage(path, identity)?;
     let mut parsed = lofty::probe::Probe::new(&mut file)
@@ -200,6 +208,16 @@ fn tag(path: &Path, identity: &str, genre: Option<&str>, clean: bool) -> Result<
         .read()
         .map_err(err)?;
     let before = parsed.properties().clone();
+    let genre = genre.filter(|_| {
+        replace
+            || !parsed
+                .tags()
+                .iter()
+                .any(|t| t.genre().is_some_and(|g| !g.trim().is_empty()))
+    });
+    if genre.is_none() && !clean {
+        return Ok(false);
+    }
     if parsed.tags().is_empty() {
         parsed.insert_tag(lofty::tag::Tag::new(parsed.primary_tag_type()));
     }
@@ -250,7 +268,7 @@ fn tag(path: &Path, identity: &str, genre: Option<&str>, clean: bool) -> Result<
     {
         return Err("Comment cleanup did not round-trip".into());
     }
-    Ok(())
+    Ok(true)
 }
 pub fn execute(service: &Service, record: &mut ImportRecord, cancel: &AtomicBool) -> Result<()> {
     if cancel.load(Ordering::Relaxed) {
@@ -284,12 +302,15 @@ pub fn execute(service: &Service, record: &mut ImportRecord, cancel: &AtomicBool
     disk::create_dir(&sibling).map_err(err)?;
     service.update(id, |j| j.publication_stage = Some(sibling.clone()));
     service.journal(record)?;
-    let genre = record.options.genre_from_destination.then(|| {
-        dest.file_name()
-            .unwrap_or_default()
-            .to_string_lossy()
-            .into_owned()
+    // Journals from before the genre was chosen explicitly took the destination's folder name.
+    let legacy = record.options.genre_from_destination && record.options.genre.is_none();
+    let genre = record.options.genre.clone().or_else(|| {
+        legacy
+            .then(|| dest.file_name()?.to_str().map(str::to_owned))
+            .flatten()
+            .filter(|g| !g.trim().is_empty())
     });
+    let replace_genre = record.options.replace_genre || legacy;
     let retag = genre.is_some() || record.options.clean_comments;
     let is_zip = |e: &fs::Entry| {
         !e.directory
@@ -382,25 +403,30 @@ pub fn execute(service: &Service, record: &mut ImportRecord, cancel: &AtomicBool
                 if !library::scan::FORMATS.contains(&ext.as_str()) {
                     continue;
                 }
-                if let Err(error) = tag(
+                match tag(
                     &p,
                     &e.identity,
                     genre.as_deref(),
+                    replace_genre,
                     record.options.clean_comments,
                 ) {
-                    let _parent = fs::pin_dirs(p.parent().ok_or("Missing staged parent")?)?;
-                    let mut target = fs::writable_stage(&p, &e.identity)?;
-                    target.set_len(0).map_err(err)?;
-                    target.seek(SeekFrom::Start(0)).map_err(err)?;
-                    let kept = removing.then_some(backup.as_path());
-                    restore(&mut target, source, &originals, kept, &e.relative)?;
-                    drop(target);
-                    if fs::hash(&p)? != e.sha256 {
-                        return Err("Could not restore original bytes after tag failure".into());
+                    Ok(true) => {
+                        tagged.insert(e.relative.clone());
                     }
-                    fallback.push((e.relative.clone(), error));
-                } else {
-                    tagged.insert(e.relative.clone());
+                    Ok(false) => {}
+                    Err(error) => {
+                        let _parent = fs::pin_dirs(p.parent().ok_or("Missing staged parent")?)?;
+                        let mut target = fs::writable_stage(&p, &e.identity)?;
+                        target.set_len(0).map_err(err)?;
+                        target.seek(SeekFrom::Start(0)).map_err(err)?;
+                        let kept = removing.then_some(backup.as_path());
+                        restore(&mut target, source, &originals, kept, &e.relative)?;
+                        drop(target);
+                        if fs::hash(&p)? != e.sha256 {
+                            return Err("Could not restore original bytes after tag failure".into());
+                        }
+                        fallback.push((e.relative.clone(), error));
+                    }
                 }
             }
         }

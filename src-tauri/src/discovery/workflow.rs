@@ -85,11 +85,21 @@ impl Service {
                 .collect::<std::result::Result<Vec<_>, _>>()
                 .map_err(err)?;
             let mut seen = std::collections::HashSet::new();
+            let artist = crate::library::fold(record.candidate.artist.trim());
             for (root, relative) in owned {
                 let relative = relative.replace('\\', "/");
-                // Suggest the genre (top-level) folder the artist already lives in; programs create Artist/Album themselves.
-                let Some((parent, _)) = relative.trim_matches('/').split_once('/') else {
-                    continue;
+                // Programs create Artist/Album themselves, so suggest the top-level folder the artist
+                // already lives in (Genre/Artist/…), or the root itself when that top-level folder
+                // is the artist's own (Artist/Album).
+                let top = relative
+                    .trim_matches('/')
+                    .split('/')
+                    .next()
+                    .unwrap_or_default();
+                let parent = if top.is_empty() || crate::library::fold(top) == artist {
+                    ""
+                } else {
+                    top
                 };
                 if seen.insert((root, parent.to_owned())) && choices.len() < 5 {
                     if let Ok(c) = transfers.validate_destination(root, parent) {

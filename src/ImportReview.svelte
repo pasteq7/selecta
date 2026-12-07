@@ -31,6 +31,14 @@
     draft.root = target ? String(target.rootId) : '';
     draft.destination = target?.destination ?? '';
   });
+  // A genre folder suggests its genre; any other folder (artist folder, root, deeper) suggests none.
+  // Once the field is edited, picking another folder leaves it alone.
+  let folderGenre = $state<string | null>(null),
+    genreEdited = $state(false);
+  $effect(() => {
+    if (!genreEdited) draft.genre = folderGenre ?? '';
+  });
+  const genreSet = $derived(!!draft.genre.trim());
   // Program output can only be deleted while the run's new files are still known.
   const canRemove = $derived(!review.fromRun || !!review.workingFolder);
   const title = $derived(
@@ -68,10 +76,33 @@
       </div>{/each}
   </details>
   {#if error}<p class="error" role="alert">{error}</p>{/if}
-  <DestinationPicker {roots} bind:value={target} suggested={job?.origin ? [job.origin.destination] : []} />
+  <DestinationPicker
+    {roots}
+    bind:value={target}
+    bind:genre={folderGenre}
+    suggested={job?.origin ? [job.origin.destination] : []}
+  />
+  <div class="genre">
+    <label>
+      <span>Genre</span><input
+        aria-label="Genre for imported tracks"
+        placeholder="Keep the files' own genres"
+        maxlength="200"
+        bind:value={draft.genre}
+        oninput={() => (genreEdited = true)}
+      />
+    </label><small>
+      {#if !genreSet}Genre tags stay as they are.{:else}{!genreEdited && folderGenre
+          ? 'From the genre folder. '
+          : ''}{draft.replaceGenre ? 'Replaces the genres the files have.' : 'Only fills in missing genres.'}{/if}
+    </small>
+  </div>
   <details class="options">
-    <summary>Options{!draft.genre || !draft.clean || (draft.remove && canRemove) ? ' · changed' : ''}</summary><label>
-      <input type="checkbox" bind:checked={draft.genre} onchange={remember} /> Tag genre from folder name
+    <summary>
+      Options{!draft.replaceGenre || !draft.clean || (draft.remove && canRemove) ? ' · changed' : ''}
+    </summary><label>
+      <input type="checkbox" bind:checked={draft.replaceGenre} onchange={remember} disabled={!genreSet} /> Replace genres
+      the files already have
     </label><label>
       <input type="checkbox" bind:checked={draft.clean} onchange={remember} /> Remove comment tags from copies
     </label>{#if !review.fromRun}<label>
@@ -98,7 +129,8 @@
             reviewId: review.id,
             rootId: Number(draft.root),
             destination: draft.destination,
-            genreFromDestination: draft.genre,
+            genre: draft.genre.trim() || null,
+            replaceGenre: draft.replaceGenre,
             cleanComments: draft.clean,
             removeSources: draft.remove && canRemove,
           },
@@ -147,6 +179,27 @@
   }
   .source small {
     display: block;
+  }
+  .genre {
+    display: grid;
+    gap: 4px;
+  }
+  .genre label {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    font-size: 11px;
+    color: var(--muted);
+  }
+  .genre input {
+    flex: 1;
+    min-width: 0;
+    font-size: 12px;
+    padding: 5px 8px;
+    background: var(--field);
+    color: var(--ink);
+    border: 1px solid var(--line);
+    border-radius: 5px;
   }
   .options .hint {
     display: block;

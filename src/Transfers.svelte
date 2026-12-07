@@ -45,7 +45,15 @@
     onlibrary: (root: number | null) => void;
     onprograms: () => void;
   } = $props();
-  let draft = $state<ImportDraft>({ id: 0, root: '', destination: '', genre: true, clean: true, remove: false });
+  let draft = $state<ImportDraft>({
+    id: 0,
+    root: '',
+    destination: '',
+    genre: '',
+    replaceGenre: true,
+    clean: true,
+    remove: false,
+  });
   let status = $state<Status | null>(null),
     error = $state(''),
     pending = $state(false),
@@ -491,7 +499,7 @@
                         {selectedRoot}
                         onaction={perform}
                       />{/key}{/if}{:else}<h2>Add music</h2>
-                  <p>Pick a folder or ZIPs, then choose a genre folder. Originals stay untouched.</p>
+                  <p>Pick a folder or ZIPs, then choose where they go. Originals stay untouched.</p>
                   <div class="buttons">
                     <button
                       class="primary"
