@@ -54,6 +54,34 @@ fn options(review: &Review, root: i64, remove: bool) -> ImportOptions {
     }
 }
 #[test]
+fn import_destination_checks_only_its_own_path() {
+    let lib = lib("destination-path");
+    let root = lib.profile.join("generated/Library");
+    disk::create_dir_all(root.join("Ambient/Deep")).unwrap();
+    let outside = lib.profile.join("generated/Outside");
+    disk::create_dir_all(&outside).unwrap();
+    junction::create(&outside, root.join("Linked")).unwrap();
+    let root_id = lib.add_root(&root).unwrap().id;
+    let service = Service::new(lib.clone()).unwrap();
+    let review = service.sources(vec![source(&lib, "Album")], None).unwrap();
+    for (destination, ok) in [
+        ("Ambient/Deep", true),
+        ("", true),
+        ("Missing", false),
+        ("Linked", false),
+        ("Ambient/../Linked", false),
+    ] {
+        let mut opt = options(&review, root_id, false);
+        opt.destination = destination.into();
+        assert_eq!(
+            imports::validate(&service, &review, &opt).is_ok(),
+            ok,
+            "{destination:?}"
+        );
+    }
+    service.shutdown();
+}
+#[test]
 fn contextual_run_preserves_configured_working_root() {
     let lib = lib("context-working-root");
     let destination = lib.profile.join("generated/Destination");

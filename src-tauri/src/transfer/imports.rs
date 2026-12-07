@@ -57,8 +57,10 @@ pub fn validate(service: &Service, review: &Review, options: &ImportOptions) -> 
     if !dest.is_dir() || !fs::within(&dest, &root) {
         return Err("Destination escaped the chosen music root".into());
     }
-    if !directories(&root)?.contains(&options.destination) {
-        return Err("Destination changed; refresh directory choices".into());
+    // `relative` vetted each component and `canonical` refused any junction or symlink on the way
+    // down, so the folder is a real one inside the root: no need to walk the whole tree for it.
+    if dest.strip_prefix(&root).map_err(err)?.components().count() > 64 {
+        return Err("Destination depth exceeds 64".into());
     }
     let roots = service.lib.roots()?;
     for source in &review.sources {

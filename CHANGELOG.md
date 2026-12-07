@@ -8,6 +8,7 @@ Older releases are archived by minor version: [0.1.x](docs/changelog/0.1.md).
 
 ## [Unreleased]
 
+- Import starts at once after a program run instead of pausing a few seconds, and large libraries (over 10,000 folders) no longer refuse every import.
 - The open album's reflection under its cover is sharp instead of slightly blurred.
 - Open any library artist's full discography from its right-click menu (Open discography). Artist pages in Discover › Search have a Follow button.
 - Discover has a Following lane: new albums and EPs from artists you follow, checked twice a day, with a count on the Discover tab when something new arrives.
