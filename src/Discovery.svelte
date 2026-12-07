@@ -169,6 +169,11 @@
   let contextEpoch = 0,
     shelfEpoch = 0,
     previewEpoch = 0,
+    // The epoch Stop last took: a clip that finished loading after it is ended, not shown.
+    stopEpoch = -1,
+    pendingTrackKey: string | null = null,
+    // The clip the player last started, even if a newer click had already taken over.
+    played: { id: string; trackKey: string | null } | null = null,
     active = true,
     polling = false,
     lastTab = '',
@@ -546,6 +551,7 @@
         if (!state.preview) {
           previewId = null;
           previewTrackKey = null;
+          played = null;
           listening = false;
         } else if (listening && !previewBusy && state.previewEnded) {
           await stepListen(1, true);
@@ -951,33 +957,55 @@
   function albumOf(r: RecordRow) {
     return r.candidate.kind === 'track' ? (r.catalog.album ?? r.candidate.album ?? '') : '';
   }
-  /** `restart`: play again even when this clip is already playing (its source just changed). */
-  async function preview(r: RecordRow, trackKey?: string, reveal = true, restart = false) {
+  /**
+   * Plays a record's clip. A click while another clip is still loading takes over from it.
+   * `restart`: play again even when this clip is already playing (its source just changed).
+   * Resolves true when the clip plays, false when it failed or the click stopped it, and null
+   * when a newer click or Stop took over.
+   */
+  async function preview(r: RecordRow, trackKey?: string, reveal = true, restart = false): Promise<boolean | null> {
     if (reveal) inspectId = r.id;
-    if (previewBusy) return false;
+    const key = trackKey ?? null;
+    if (!restart && previewBusy && pendingId === r.id && pendingTrackKey === key) return null;
+    if (!restart && previewId === r.id && (!trackKey || previewTrackKey === trackKey)) {
+      await stopListen();
+      return false;
+    }
     previewBusy = true;
     pendingId = r.id;
+    pendingTrackKey = key;
     const token = ++previewEpoch;
     try {
-      if (!restart && previewId === r.id && (!trackKey || previewTrackKey === trackKey)) {
-        await stopListen();
-        return false;
-      }
-      await act('preview', { id: r.id, trackKey: trackKey ?? null });
+      await act('preview', { id: r.id, trackKey: key });
+      played = { id: r.id, trackKey: key };
       if (token !== previewEpoch) {
-        await invoke('library_transport', { action: { kind: 'return' } });
-        return false;
+        // A newer clip plays over this one by itself; only Stop needs it ended.
+        if (stopEpoch === previewEpoch) await invoke('library_transport', { action: { kind: 'return' } });
+        return null;
       }
       previewId = r.id;
-      previewTrackKey = trackKey ?? null;
+      previewTrackKey = key;
       onplay();
       return true;
     } catch (e) {
-      if (token === previewEpoch) failure(e);
+      if (token !== previewEpoch) return null;
+      failure(e);
+      // The clip this click replaced may have started before it failed: show that one as playing.
+      const last = played;
+      if (last && last.id !== previewId) {
+        const state = await invoke<Session>('library_player').catch(() => null);
+        if (state?.preview && token === previewEpoch) {
+          previewId = last.id;
+          previewTrackKey = last.trackKey;
+        }
+      }
       return false;
     } finally {
-      previewBusy = false;
-      pendingId = null;
+      if (token === previewEpoch) {
+        previewBusy = false;
+        pendingId = null;
+        pendingTrackKey = null;
+      }
     }
   }
   /** The release panel switched this record's preview source: show it and play the new clip. */
@@ -994,7 +1022,7 @@
     }
     const reveal = inspectId === null || inspectId === focusId;
     focusId = clips[at].id;
-    if (previewId !== focusId && !(await preview(clips[at], undefined, reveal))) listening = false;
+    if (previewId !== focusId && (await preview(clips[at], undefined, reveal)) === false) listening = false;
   }
   async function openListen() {
     listening = true;
@@ -1010,11 +1038,13 @@
   /** Player bar Next/Previous during a preview: the adjacent playable clip in the visible list. */
   async function stepPreview(delta: 1 | -1) {
     if (listening) return stepListen(delta, delta > 0);
-    if (!previewId) return;
+    // From the clip still loading, so pressing Next twice moves two clips on.
+    const current = pendingId ?? previewId;
+    if (!current) return;
     const clips = visible.filter(playable),
-      from = clips.findIndex((r) => r.id === previewId),
+      from = clips.findIndex((r) => r.id === current),
       target = from < 0 ? undefined : clips[from + delta];
-    if (target) await preview(target, undefined, inspectId === null || inspectId === previewId);
+    if (target) await preview(target, undefined, inspectId === null || inspectId === current);
   }
   $effect(() => {
     previewNav.step = stepPreview;
@@ -1024,7 +1054,10 @@
   });
   async function stopListen() {
     const token = ++previewEpoch;
+    stopEpoch = token;
     previewBusy = true;
+    pendingId = null;
+    pendingTrackKey = null;
     try {
       await act('cancelPreview');
       await invoke('library_transport', { action: { kind: 'return' } });
@@ -1032,6 +1065,7 @@
         listening = false;
         previewId = null;
         previewTrackKey = null;
+        played = null;
       }
       onplay();
     } catch (e) {
@@ -1296,7 +1330,6 @@
             {previewId}
             {pendingId}
             {inspectId}
-            {previewBusy}
             {motion}
             {playable}
             checking={checkingNow}
@@ -1336,7 +1369,6 @@
                   checking={checkingNow(r)}
                   lookup={lookupState(r)}
                   retrying={retryMode(r)}
-                  {previewBusy}
                   source={source(r)}
                   connection={connection(r)}
                   album={albumOf(r)}
@@ -1401,7 +1433,6 @@
         {roots}
         {previewId}
         {previewTrackKey}
-        {previewBusy}
         playable={playable(inspectorRecord)}
         source={source(inspectorRecord)}
         onpreview={preview}

@@ -142,7 +142,7 @@ impl Service {
         } else {
             &self.deezer_gate
         };
-        let mut gate = tokio::select! {g=gate.lock()=>g,_=self.interrupted(cancel)=>return Err("Cancelled".into())};
+        let mut gate = self.gate(gate, cancel).await?;
         let base = self.test_base.as_deref().unwrap_or(if provider == "apple" {
             "https://itunes.apple.com"
         } else {
@@ -820,9 +820,20 @@ impl Service {
             if let Some(page) = r.catalog.youtube.as_deref() {
                 let path = directory.join(format!("{id}-{}.audio", &hash(page)[..16]));
                 crate::profile::reject_reparse(&path)?;
-                if path.exists() {
+                if fallback::cached(&path) {
                     return Ok(path);
                 }
+            }
+        }
+        let current = r.catalog.version == VERSION
+            && (r.catalog.country.is_empty() || r.catalog.country == prefs.country);
+        // So does an official clip played earlier: no catalog lookup stands between the click
+        // and the sound.
+        if let Some(url) = r.catalog.preview.as_deref().filter(|_| current) {
+            let path = directory.join(format!("{id}-{}.audio", &hash(clip_key(url))[..16]));
+            crate::profile::reject_reparse(&path)?;
+            if fallback::cached(&path) {
+                return Ok(path);
             }
         }
         let youtube = prefs.youtube && fallback::youtube_ready();
@@ -833,9 +844,15 @@ impl Service {
                 .as_deref()
                 .and_then(deezer_expiry)
                 .is_some();
-        if r.catalog.version != VERSION
-            || (!r.catalog.country.is_empty() && r.catalog.country != prefs.country)
-            || (timestamp().saturating_sub(r.catalog.checked_at) > 3600
+        // A clip stays good for as long as background verification trusts it; a link that went
+        // stale anyway is caught by the download below, which looks the release up again.
+        let ttl = if r.catalog.preview.is_some() {
+            86400
+        } else {
+            3600
+        };
+        if !current
+            || (timestamp().saturating_sub(r.catalog.checked_at) > ttl
                 && !renewable
                 && (r.catalog.preview.is_some() || !youtube))
         {
@@ -868,7 +885,7 @@ impl Service {
             std::fs::create_dir_all(&directory).map_err(err)?;
             let path = directory.join(format!("{id}-{}.audio", &hash(clip_key(&url))[..16]));
             crate::profile::reject_reparse(&path)?;
-            if path.exists() {
+            if fallback::cached(&path) {
                 return Ok(path);
             }
             let (code, bytes) = if clip_expired(&url) {

@@ -490,7 +490,7 @@ impl Service {
             &hash(catalog::clip_key(url))[..16]
         ));
         crate::profile::reject_reparse(&path)?;
-        if path.exists() {
+        if fallback::cached(&path) {
             return Ok(path);
         }
         if catalog::clip_expired(url) {
@@ -529,6 +529,7 @@ impl Service {
             let _ = std::fs::remove_file(&temp);
         }
         result?;
+        fallback::prune(&directory);
         Ok(path)
     }
 }

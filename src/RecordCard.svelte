@@ -20,7 +20,6 @@
     checking = false,
     lookup = null,
     retrying = false,
-    previewBusy = false,
     source,
     connection,
     album,
@@ -49,7 +48,6 @@
     lookup?: LookupState | null;
     /** The lookup failed and a click retries it. */
     retrying?: boolean;
-    previewBusy?: boolean;
     /** Where the preview comes from ("Deezer", "YouTube on play", ...); empty when there is none. */
     source: string;
     /** Why the AI suggested it, tied to a record in the user's library. */
@@ -113,7 +111,7 @@
       class:checking={looking}
       class:retry={retrying}
       class:noclip={noClip}
-      disabled={retrying ? false : !playable || previewBusy}
+      disabled={retrying ? false : !playable || pending}
       title={retrying
         ? 'Lookup failed — click to retry'
         : waiting

@@ -12,7 +12,6 @@
     previewId,
     pendingId,
     inspectId,
-    previewBusy,
     motion = 1,
     playable,
     checking,
@@ -31,7 +30,6 @@
     previewId: string | null;
     pendingId: string | null;
     inspectId: string | null;
-    previewBusy: boolean;
     motion?: number;
     playable: (r: DiscoveryRecord) => boolean;
     checking: (r: DiscoveryRecord) => boolean;
@@ -74,7 +72,7 @@
     >
       <button
         class="play"
-        disabled={retry ? false : !canPlay || previewBusy}
+        disabled={retry ? false : !canPlay || pendingId === r.id}
         title={retry
           ? 'Lookup failed — click to retry'
           : waiting

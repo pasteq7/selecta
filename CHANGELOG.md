@@ -8,6 +8,8 @@ Older releases are archived by minor version: [0.1.x](docs/changelog/0.1.md).
 
 ## [Unreleased]
 
+- Discover previews start sooner: a clip heard before plays at once, a click while one loads switches to the new one, and background lookups no longer delay it. The clip cache keeps three days, up to 150 MB.
+
 ## [0.2.2] - 2026-12-05
 
 - A program run's header shows the album and artist, with the link's site to open it in the browser.

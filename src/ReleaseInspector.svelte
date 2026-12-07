@@ -15,7 +15,6 @@
     roots,
     previewId,
     previewTrackKey,
-    previewBusy,
     onpreview,
     onsource,
     onclose,
@@ -31,8 +30,7 @@
     roots: Root[];
     previewId: string | null;
     previewTrackKey: string | null;
-    previewBusy: boolean;
-    onpreview: (record: DiscoveryRecord, key?: string) => Promise<boolean>;
+    onpreview: (record: DiscoveryRecord, key?: string) => Promise<boolean | null>;
     onsource: (id: string, catalog: DiscoveryRecord['catalog']) => Promise<void>;
     onclose: () => void;
     onrun: (id: number) => void;
@@ -384,7 +382,7 @@
       <div class="split play-split">
         <button
           class="play"
-          disabled={!playable || previewBusy || !!choosing}
+          disabled={!playable || !!choosing}
           aria-pressed={playingClip}
           onclick={() => onpreview(record)}
         >
@@ -533,7 +531,7 @@
               <button
                 class="track"
                 class:playing={on}
-                disabled={!track.preview || previewBusy}
+                disabled={!track.preview}
                 aria-label={track.preview ? `${on ? 'Pause' : 'Play'} ${track.title}` : `${track.title}, no preview`}
                 aria-pressed={on}
                 onclick={() => onpreview(record, track.key)}

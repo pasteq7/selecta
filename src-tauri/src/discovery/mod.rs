@@ -29,11 +29,27 @@ use std::{
     collections::HashMap,
     path::{Path, PathBuf},
     sync::{
-        atomic::{AtomicBool, AtomicU64, Ordering},
+        atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering},
         Arc, Mutex,
     },
     time::{Duration, Instant},
 };
+tokio::task_local! {
+    /// Set while fetching a preview the user clicked: its catalog requests go ahead of
+    /// background lookups.
+    static URGENT: ();
+}
+/// Runs `work` as a preview the user is waiting on.
+async fn urgent<F: std::future::Future>(work: F) -> F::Output {
+    URGENT.scope((), work).await
+}
+/// Counts an urgent request for as long as it waits for a pacing gate.
+struct Queued<'a>(&'a AtomicUsize);
+impl Drop for Queued<'_> {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::SeqCst);
+    }
+}
 pub fn norm(s: &str) -> String {
     library::fold(s)
         .chars()
@@ -347,6 +363,8 @@ pub struct Service {
     deezer_gate: tokio::sync::Mutex<Instant>,
     web_gate: tokio::sync::Mutex<Instant>,
     link_gate: tokio::sync::Mutex<Instant>,
+    /// Previews waiting for a gate; background lookups hold back while any are.
+    urgent: AtomicUsize,
     preview_cancel: Mutex<Arc<AtomicBool>>,
     sources_cancel: Mutex<Arc<AtomicBool>>,
     release_cancel: Mutex<Arc<AtomicBool>>,
@@ -359,6 +377,11 @@ pub fn timestamp() -> u64 {
 }
 impl Service {
     pub fn new(lib: Arc<library::Library>) -> Result<Arc<Self>> {
+        // Clips from earlier sessions are trimmed at startup, not only when the next one is fetched.
+        let previews = lib.profile.join("previews");
+        if crate::profile::reject_reparse(&previews).is_ok() {
+            std::thread::spawn(move || fallback::prune(&previews));
+        }
         Self::with_test_base(lib, None)
     }
     pub(crate) fn with_test_base(
@@ -404,6 +427,7 @@ impl Service {
             deezer_gate: tokio::sync::Mutex::new(Instant::now() - Duration::from_secs(4)),
             web_gate: tokio::sync::Mutex::new(Instant::now() - Duration::from_secs(4)),
             link_gate: tokio::sync::Mutex::new(Instant::now() - Duration::from_secs(7)),
+            urgent: AtomicUsize::new(0),
             preview_cancel: Mutex::new(Arc::new(AtomicBool::new(false))),
             sources_cancel: Mutex::new(Arc::new(AtomicBool::new(false))),
             release_cancel: Mutex::new(Arc::new(AtomicBool::new(false))),
@@ -689,6 +713,24 @@ impl Service {
                 c.store(true, Ordering::Relaxed);
             }
         }
+    }
+    /// Takes a catalog's pacing gate. A preview the user is waiting on goes first: background
+    /// lookups hold back while one is queued, so it waits at most for the request in flight.
+    pub(super) async fn gate<'a>(
+        &self,
+        gate: &'a tokio::sync::Mutex<Instant>,
+        cancel: &AtomicBool,
+    ) -> Result<tokio::sync::MutexGuard<'a, Instant>> {
+        let _queued = if URGENT.try_with(|_| ()).is_ok() {
+            self.urgent.fetch_add(1, Ordering::SeqCst);
+            Some(Queued(&self.urgent))
+        } else {
+            while self.urgent.load(Ordering::SeqCst) > 0 {
+                tokio::select! {_=tokio::time::sleep(Duration::from_millis(25))=>(),_=self.interrupted(cancel)=>return Err("Cancelled".into())}
+            }
+            None
+        };
+        tokio::select! {g=gate.lock()=>Ok(g),_=self.interrupted(cancel)=>Err("Cancelled".into())}
     }
     fn cancelled(&self, c: &AtomicBool) -> Result<()> {
         if c.load(Ordering::Relaxed) || self.stop.load(Ordering::Relaxed) {

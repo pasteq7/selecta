@@ -146,8 +146,25 @@ fn winget_yt_dlp(packages: &Path) -> Option<PathBuf> {
 pub(super) fn youtube_ready() -> bool {
     yt_dlp().is_some()
 }
-/// Keep the clip cache bounded: Bandcamp and YouTube clips are full tracks.
+/// A clip already in the cache, marked as just played so pruning drops the least recently
+/// played first.
+pub(super) fn cached(path: &Path) -> bool {
+    if !path.is_file() {
+        return false;
+    }
+    let _ = std::fs::File::options()
+        .write(true)
+        .open(path)
+        .and_then(|f| f.set_modified(std::time::SystemTime::now()));
+    true
+}
+/// Keep the clip cache small: a clip is cheap to fetch again, and Bandcamp and YouTube clips are
+/// full tracks. Past 150 MB the least recently played go first, and a clip not played for three
+/// days goes.
 pub(super) fn prune(dir: &Path) {
+    prune_to(dir, 150 * 1024 * 1024, Duration::from_secs(3 * 86400));
+}
+fn prune_to(dir: &Path, budget: u64, max_age: Duration) {
     let Ok(entries) = std::fs::read_dir(dir) else {
         return;
     };
@@ -164,9 +181,7 @@ pub(super) fn prune(dir: &Path) {
     let mut total: u64 = files.iter().map(|f| f.1).sum();
     for (modified, len, path) in files {
         let age = now.duration_since(modified).unwrap_or_default();
-        if (total > 400 * 1024 * 1024 || age > Duration::from_secs(14 * 86400))
-            && std::fs::remove_file(&path).is_ok()
-        {
+        if (total > budget || age > max_age) && std::fs::remove_file(&path).is_ok() {
             total = total.saturating_sub(len);
         }
     }
@@ -182,7 +197,7 @@ impl Service {
         if self.test_base.is_some() {
             return Err(format!("{provider} is offline in tests").into());
         }
-        let mut gate = tokio::select! {g=self.web_gate.lock()=>g,_=self.interrupted(cancel)=>return Err("Cancelled".into())};
+        let mut gate = self.gate(&self.web_gate, cancel).await?;
         let spacing = if provider == "musicbrainz" { 1600 } else { 800 };
         for attempt in 0..2 {
             let wait = Duration::from_millis(spacing).saturating_sub(gate.elapsed())
@@ -556,6 +571,33 @@ impl Service {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn prune_drops_least_recently_played_clips_first() {
+        let dir = std::env::temp_dir().join(format!("selecta-prune-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let now = std::time::SystemTime::now();
+        let clip = |name: &str, hours: u64| {
+            let path = dir.join(name);
+            std::fs::write(&path, [0u8; 100]).unwrap();
+            std::fs::File::options()
+                .write(true)
+                .open(&path)
+                .unwrap()
+                .set_modified(now - Duration::from_secs(hours * 3600))
+                .unwrap();
+            path
+        };
+        let stale = clip("stale.audio", 100);
+        let old = clip("old.audio", 3);
+        let replayed = clip("replayed.audio", 5);
+        let fresh = clip("fresh.audio", 1);
+        assert!(cached(&replayed) && !cached(&dir.join("missing.audio")));
+        prune_to(&dir, 250, Duration::from_secs(72 * 3600));
+        assert!(!stale.exists() && !old.exists());
+        assert!(replayed.exists() && fresh.exists());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
     #[test]
     fn winget_portable_is_found_without_a_link_or_path_refresh() {
         let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))

@@ -279,12 +279,11 @@ pub async fn discovery_action(
     if let Action::Preview { id, track_key } = action {
         let cancel = s.begin_preview().map_err(Fault::from)?;
         let (path, label) = if let Some(key) = track_key {
-            s.track_preview_file(&id, &key, &cancel)
+            super::urgent(s.track_preview_file(&id, &key, &cancel))
                 .await
                 .map_err(Fault::from)?
         } else {
-            let path = s
-                .preview_file_for(&id, &cancel)
+            let path = super::urgent(s.preview_file_for(&id, &cancel))
                 .await
                 .map_err(Fault::from)?;
             let r = s.record(&id).map_err(Fault::from)?;
