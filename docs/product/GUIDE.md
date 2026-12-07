@@ -31,7 +31,7 @@ Run the app against a separate named profile (`npm run desktop:run`) and keep an
 
 All profiles, generated music, dependencies, caches, binaries and build outputs are Git-ignored. mpv provenance/checksums/licenses are in `third-party/mpv/`. One low build-only deepmerge advisory remains documented; npm currently offers no fix. Public distribution and complete component/source compliance remain future release work.
 
-Playback behaviour and output limits: [FEATURES](FEATURES.md#playback). Gapless and bit-perfect playback are not claimed.
+Playback behaviour and output limits: [Playback](features/playback.md). Gapless and bit-perfect playback are not claimed.
 
 ## Imports and external programs
 
@@ -39,7 +39,7 @@ Playback behaviour and output limits: [FEATURES](FEATURES.md#playback). Gapless 
 
 **Settings › External programs** stores an explicitly chosen executable, literal arguments (one per line), custom/selected-root working directory and optional auto-open review. Use `{url}` or `{amazonUrl}`; otherwise the HTTP/HTTPS URL is inserted first. Runs execute directly without a shell, FIFO. **Stop process tree** terminates descendants. Only new output enters review; existing/modified/renamed existing files are excluded. Auto-open never imports: click **Import program output** explicitly. Its options can delete the program's output folder after a verified import (only what that run created, unchanged). Failed/stopped runs retain output and skip handoff. **Retry** reruns any finished run in place until you import its output; new output is counted from the first attempt, so all attempts import as one album.
 
-Import safety rules: [FEATURES](FEATURES.md#imports).
+Import safety rules: [Imports](features/discovery.md#imports).
 
 ## Discovery and Wishlist
 
@@ -47,7 +47,7 @@ In **Settings**, save a provider/model and its separate API key (Gemini, OpenAI,
 
 In **Discover**, choose root/folder/genre, distance and direction, then **Review what is sent**. The review includes the complete deduplicated album corpus; no audio, filenames, absolute paths or keys. **Generate from this context** is explicit. **AI activity** exposes attempts, errors, reported token usage and paged prompt/raw inspection. **Verify catalog / previews** is a separate Apple lookup. Unknown and clip-less records remain in All records. Previews use the one native player; **Return to your music** restores the local session.
 
-Save records to **Wishlist** or use **Less like this**. Wishlist supports grouping, selection, bulk removal, Undo and text/CSV export. Hidden feedback can be reviewed/restored. Explicit imports reconcile only newly owned matching releases. **Links / Run** shares one Amazon resolver for Copy/Open/Run: a user-confirmed exact edition URL or a labeled search fallback. YouTube browser search and verified provider links are separate actions. See [FEATURES](FEATURES.md#discovery-wishlist-and-programs).
+Save records to **Wishlist** or use **Less like this**. Wishlist supports grouping, selection, bulk removal, Undo and text/CSV export. Hidden feedback can be reviewed/restored. Explicit imports reconcile only newly owned matching releases. **Links / Run** shares one Amazon resolver for Copy/Open/Run: a user-confirmed exact edition URL or a labeled search fallback. YouTube browser search and verified provider links are separate actions. See [Discovery, Wishlist and programs](features/discovery.md).
 
 The full native Rust tests, including the ignored long-running ones:
 

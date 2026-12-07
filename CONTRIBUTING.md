@@ -99,13 +99,13 @@ Never move or re-push a tag once its release is published; ship a new patch vers
 - **Keep native authority in Rust.** Indexed queries, the playback session, jobs and processes, credentials and filesystem validation stay there. The UI gets bounded, typed results and never secrets. Keep capabilities, the CSP and path scopes tight.
 - **Pin dependencies** exactly, and build with `npm ci` and `--locked`.
 - Do not commit `.env` files, keys, music, profiles, caches, build output or installers.
-- Keep changes small and focused. Update the matching section of [FEATURES](docs/product/FEATURES.md) when behaviour changes.
+- Keep changes small and focused. Update the matching page of [FEATURES](docs/product/FEATURES.md) (one per area, in `docs/product/features/`) when behaviour changes.
 
 ## Keeping docs small
 
 - **CHANGELOG** lists user-visible changes only: one short line each, under the release that ships it (or `Unreleased`). Do not log refactors, CI tweaks, test commands, "verified" or "not eyeballed" notes; those belong in the commit message or pull request.
 - When a new minor version ships (say 0.3.0), move the previous minor's sections and compare links (0.2.x) into `docs/changelog/0.2.md` and link it from the CHANGELOG intro. The Updates panel reads every file in `docs/changelog`, so no notes are lost. If one minor version's notes outgrow the limit before then, that's the cue for a minor bump, not a higher limit.
-- **FEATURES** describes current behaviour, and **ARCHITECTURE** describes current design. Rewrite a section when behaviour changes; do not append history.
+- **FEATURES** describes current behaviour, and **ARCHITECTURE** describes current design. Rewrite a section when behaviour changes; do not append history. When a FEATURES area page outgrows its limit, split it into another page under `docs/product/features/` and list it in the FEATURES index.
 - No planning notes, status files or session logs in the repository (`.local/` is ignored and is the place for those).
 - `npm run docs:check` enforces a size limit per file (and a line length for the changelog) and runs in CI. When it fails, trim the doc rather than raising the limit.
 

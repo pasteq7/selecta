@@ -12,7 +12,9 @@ const limits = {
   'README.md': 8 * KB,
   'CONTRIBUTING.md': 12 * KB,
   'SECURITY.md': 4 * KB,
-  'docs/product/FEATURES.md': 32 * KB,
+  'docs/product/FEATURES.md': 4 * KB, // index only; behaviour lives in docs/product/features/
+  'docs/product/features/library.md': 24 * KB,
+  'docs/product/features/playback.md': 20 * KB,
   'docs/product/ARCHITECTURE.md': 32 * KB,
   'docs/product/GUIDE.md': 16 * KB,
 };
