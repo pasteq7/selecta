@@ -3,8 +3,8 @@
   import { plural, size, tzOffset } from './lib/statsFormat';
   import './stats-shared.css';
 
-  // How the library grew in Selecta: running totals of what it added, as one quiet area, with
-  // the totals above it. Days for a short history, weeks within two years, months after that.
+  // How the library grew in Selecta: running totals of what it added, as one quiet area. Days
+  // for a short history, weeks within two years, months after that.
   let { growth }: { growth: Summary['growth'] } = $props();
 
   type Unit = 'day' | 'week' | 'month';
@@ -38,17 +38,7 @@
     return unit === 'week' && long ? `Week of ${date}` : date;
   }
 
-  const totals = $derived(
-    growth.reduce(
-      (t, g) => ({
-        tracks: t.tracks + g.tracks,
-        albums: t.albums + g.albums,
-        bytes: t.bytes + g.bytes,
-        seconds: t.seconds + g.seconds,
-      }),
-      { tracks: 0, albums: 0, bytes: 0, seconds: 0 }
-    )
-  );
+  const tracks = $derived(growth.reduce((n, g) => n + g.tracks, 0));
   const dated = $derived(growth.filter((g): g is typeof g & { day: number } => g.day !== null));
   const first = $derived(dated[0]?.day ?? null);
   const unit = $derived.by((): Unit => {
@@ -116,41 +106,16 @@
   }
   const describe = (p: Point) =>
     `${label(p.at, unit, true)}: ${plural(p.total, 'track')}, ${p.tracks ? `${p.tracks.toLocaleString()} added` : 'nothing added'}`;
-  // Long listening totals read better in days: "186 days of music", not "4,476 h".
-  const length = $derived.by(() => {
-    const h = totals.seconds / 3600;
-    return h >= 48
-      ? { value: Math.round(h / 24).toLocaleString(), unit: 'days of music' }
-      : { value: Math.round(h).toLocaleString(), unit: 'hours of music' };
-  });
 </script>
 
-{#if totals.tracks}
-  <section class="card growth">
-    <div class="card-head">
+{#if tracks}
+  <section class="panel">
+    <div class="head">
       <h2>Growth</h2>
       {#if first !== null}<span class="hint">
           {since ? `${plural(since, 'track')} added since ${label(first, 'day')}` : `Since ${label(first, 'day')}`}
         </span>{/if}
     </div>
-    <dl class="totals">
-      <div>
-        <dt>tracks</dt>
-        <dd>{totals.tracks.toLocaleString()}</dd>
-      </div>
-      <div>
-        <dt>albums</dt>
-        <dd>{totals.albums.toLocaleString()}</dd>
-      </div>
-      <div>
-        <dt>{length.unit}</dt>
-        <dd>{length.value}</dd>
-      </div>
-      <div>
-        <dt>on disk</dt>
-        <dd>{size(totals.bytes)}</dd>
-      </div>
-    </dl>
     {#if points.length > 1}<div
         class="plot"
         bind:this={plot}
@@ -203,35 +168,9 @@
 {/if}
 
 <style>
-  .growth {
-    margin-bottom: 16px;
-  }
-  .totals {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 12px 40px;
-    margin: 0 0 20px;
-  }
-  .totals div {
-    display: flex;
-    flex-direction: column-reverse;
-    gap: 3px;
-  }
-  .totals dd {
-    margin: 0;
-    font-size: 24px;
-    line-height: 1.1;
-    font-weight: 600;
-    letter-spacing: -0.4px;
-    font-variant-numeric: tabular-nums;
-  }
-  .totals dt {
-    font-size: 11px;
-    color: var(--muted);
-  }
   .plot {
     position: relative;
-    height: 96px;
+    height: 120px;
     border-bottom: 1px solid var(--line);
     outline: none;
     cursor: crosshair;
@@ -310,8 +249,8 @@
   .axis {
     display: flex;
     justify-content: space-between;
-    margin-top: 6px;
-    font-size: 10px;
+    margin-top: 8px;
+    font-size: 11px;
     color: var(--muted);
   }
 </style>

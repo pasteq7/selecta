@@ -1,130 +1,211 @@
 /* Styles shared by the Stats screen and its section components. Scoped to `.stats` so nothing leaks out. */
 .stats h2 {
   margin: 0;
-  font-size: 11px;
+  font-size: 13px;
   font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 0.7px;
-  color: var(--muted);
-}
-.stats .section-head {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 12px;
-  margin: 32px 0 12px;
-}
-.stats .hint {
-  font-size: 11px;
-  color: var(--muted);
-}
-.stats .trends,
-.stats .lists {
-  display: grid;
-  gap: 16px;
-  margin-top: 16px;
-}
-.stats .trends {
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-}
-.stats .lists {
-  grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
-  margin-top: 32px;
-}
-.stats .section-head + .lists {
-  margin-top: 0;
-}
-/* A column of cards beside a taller one. */
-.stats .stack {
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-  min-width: 0;
-}
-/* The start of a part of the page that the range picker does not change. */
-.stats .part-head {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 12px;
-  margin: 56px 0 16px;
-  padding-top: 24px;
-  border-top: 1px solid var(--line);
-}
-.stats .part-head h2 {
-  font-size: 16px;
-  text-transform: none;
-  letter-spacing: -0.2px;
   color: var(--ink);
 }
-@media (max-width: 900px) {
-  .stats .trends,
-  .stats .lists {
-    grid-template-columns: minmax(0, 1fr);
-  }
+.stats h2 small {
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--muted);
 }
-.stats .card {
+.stats .hint {
+  font-size: 12px;
+  color: var(--muted);
+}
+
+/* The row of headline numbers at the top of each tab; `.lead` is the big one. */
+.stats .summary {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+  gap: 20px 24px;
+  margin: 0;
+  padding: 28px 0;
+}
+.stats .summary > div {
   min-width: 0;
-  padding: 16px 18px 18px;
-  border-radius: 12px;
-  border: 1px solid var(--line);
-  background: var(--field);
 }
-.stats .card-head {
+.stats .summary > div + div {
+  padding-left: 20px;
+  border-left: 1px solid var(--line);
+}
+.stats .summary .lead,
+.stats .summary .span {
+  grid-column: span 2;
+}
+.stats .summary dt {
+  font-size: 12px;
+  color: var(--muted);
+}
+.stats .summary dd {
   display: flex;
-  align-items: center;
+  flex-direction: column;
+  gap: 3px;
+  margin: 8px 0 0;
+  font-size: 22px;
+  font-weight: 600;
+  letter-spacing: -0.3px;
+  font-variant-numeric: tabular-nums;
+}
+.stats .summary .lead dd {
+  margin-top: 2px;
+  font-size: 44px;
+  line-height: 1.1;
+  letter-spacing: -1.2px;
+}
+.stats .summary dd small {
+  font-size: 12px;
+  font-weight: 400;
+  letter-spacing: 0;
+  color: var(--muted);
+}
+
+/* Sections side by side, wrapping under each other in a narrow window; `.wide` takes twice the room. */
+.stats .row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 28px 32px;
+  margin-top: 36px;
+}
+.stats .row.flush {
+  gap: 16px 20px;
+  margin-top: 0;
+}
+.stats .row > * {
+  flex: 1 1 300px;
+  min-width: 0;
+}
+.stats .row > .wide {
+  flex: 2 1 520px;
+}
+/* A section's heading over a hairline, with its action on the right. */
+.stats .head {
+  display: flex;
+  align-items: baseline;
   justify-content: space-between;
   gap: 12px;
-  min-height: 24px;
-  margin-bottom: 14px;
+  min-height: 20px;
+  padding-bottom: 10px;
+  margin-bottom: 6px;
+  border-bottom: 1px solid var(--line);
 }
-.stats .play {
-  position: absolute;
-  right: 8px;
-  top: 8px;
-  width: 34px;
-  height: 34px;
-  border-radius: 50%;
-  border: 0;
-  background: var(--accent);
-  color: var(--on-accent);
-  opacity: 0;
-  transition: opacity 0.12s;
+/* A chart on its own quiet ground. */
+.stats .panel {
+  padding: 16px 20px 18px;
+  border-radius: 12px;
+  background: var(--field);
 }
-.stats .card-wrap:hover .play,
-.stats .thumb:hover .play,
-.stats .play:focus-visible {
-  opacity: 1;
-}
-.stats .thumb {
-  position: relative;
-  display: block;
-}
-.stats .play.mini {
-  inset: 0;
-  width: auto;
-  height: auto;
-  border-radius: 4px;
+.stats .panel .head {
   padding: 0;
-  font-size: 11px;
-  background: color-mix(in srgb, var(--accent) 80%, transparent);
+  margin-bottom: 16px;
+  border: 0;
 }
-.stats .small {
-  padding: 3px 8px;
-  font-size: 11px;
+/* A text button for a section's action (Save as playlist, Show more). */
+.stats .link {
+  padding: 0;
+  border: 0;
+  background: transparent !important;
+  color: var(--accent);
+  font-size: 12px;
+  white-space: nowrap;
 }
+.stats .link:hover:enabled {
+  filter: none;
+  text-decoration: underline;
+}
+.stats .more {
+  margin-top: 6px;
+}
+
 .stats ol,
 .stats ul {
   list-style: none;
   margin: 0;
   padding: 0;
 }
+/* One line of a list: optional rank, thumbnail with a play button, title and artist, a number. */
+.stats .item {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  padding: 6px 8px;
+  margin: 0 -8px;
+  border-radius: 8px;
+}
+.stats .item.ranked {
+  grid-template-columns: 16px auto minmax(0, 1fr) auto;
+}
+.stats .item:hover {
+  background: color-mix(in srgb, var(--panel) 70%, transparent);
+}
 .stats .rank,
 .stats .count {
-  font-size: 11px;
+  font-size: 12px;
   color: var(--muted);
   font-variant-numeric: tabular-nums;
   text-align: right;
+  white-space: nowrap;
+}
+.stats .thumb {
+  position: relative;
+  display: block;
+}
+.stats .thumb.round .cover,
+.stats .thumb.round .play {
+  border-radius: 50%;
+}
+.stats .play {
+  position: absolute;
+  inset: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 5px;
+  font-size: 11px;
+  background: color-mix(in srgb, var(--accent) 85%, transparent);
+  color: var(--on-accent);
+  opacity: 0;
+  transition: opacity 0.12s;
+}
+.stats .item:hover .play:enabled,
+.stats .play:focus-visible {
+  opacity: 1;
+}
+/* A title button with its second line, used by every list. */
+.stats .track {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: transparent !important;
+  text-align: left;
+  color: var(--ink);
+}
+.stats .track:hover:enabled {
+  filter: none;
+}
+.stats .track strong,
+.stats .track small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.stats .track strong {
+  font-size: 13px;
+  font-weight: 500;
+}
+.stats .track small {
+  font-size: 12px;
+  color: var(--muted);
+}
+.stats .track:hover:enabled strong {
+  color: var(--accent);
+}
+.stats .track:disabled {
+  opacity: 0.6;
 }
 .stats .bar {
   display: block;
@@ -139,34 +220,12 @@
   border-radius: 3px;
   background: var(--accent);
 }
-.stats .muted {
+.stats .muted,
+.stats .empty {
   color: var(--muted);
 }
-/* A track title button with its artist line, used by Top tracks and Rediscover. */
-.stats .track {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-  padding: 0;
-  border: 0;
-  background: transparent !important;
-  text-align: left;
-  color: var(--ink);
-}
-.stats .track strong,
-.stats .track small {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.stats .track strong {
+.stats .empty {
+  margin: 10px 0 0;
   font-size: 12px;
-  font-weight: 500;
-}
-.stats .track small {
-  font-size: 10px;
-  color: var(--muted);
-}
-.stats .track:hover:enabled strong {
-  color: var(--accent);
+  line-height: 1.5;
 }

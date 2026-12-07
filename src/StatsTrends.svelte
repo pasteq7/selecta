@@ -34,6 +34,12 @@
     });
   });
   const activityMax = $derived(Math.max(1, ...activity.map((a) => a.plays)));
+  const perDay = $derived(range === 'week' || range === 'month');
+  const activityHint = $derived.by(() => {
+    if (!activity.length) return '';
+    const avg = Math.round(activity.reduce((n, a) => n + a.plays, 0) / activity.length);
+    return `avg ${avg.toLocaleString()} a ${perDay ? 'day' : 'month'} · peak ${activityMax.toLocaleString()}`;
+  });
 
   const weekdays = [1, 2, 3, 4, 5, 6, 0];
   const heat = $derived.by(() => {
@@ -42,18 +48,19 @@
     return grid;
   });
   const heatMax = $derived(Math.max(1, ...(data?.hours ?? []).map((h) => h[2])));
-  const dayName = (d: number) => new Date(2024, 0, 7 + d).toLocaleDateString(undefined, { weekday: 'short' });
+  const dayName = (d: number, weekday: 'short' | 'narrow' = 'short') =>
+    new Date(2024, 0, 7 + d).toLocaleDateString(undefined, { weekday });
   const peak = $derived.by(() => {
     const top = [...(data?.hours ?? [])].sort((a, b) => b[2] - a[2])[0];
     return top ? `${dayName(top[0])} around ${String(top[1]).padStart(2, '0')}:00` : '';
   });
 </script>
 
-<div class="trends">
-  <section class="card">
-    <div class="card-head">
-      <h2>{range === 'week' || range === 'month' ? 'Plays per day' : 'Plays per month'}</h2>
-      <span class="hint">Peak {activityMax.toLocaleString()}</span>
+<div class="row flush">
+  <section class="panel wide activity-panel">
+    <div class="head">
+      <h2>{perDay ? 'Plays per day' : 'Plays per month'}</h2>
+      <span class="hint">{activityHint}</span>
     </div>
     <div class="activity" role="img" aria-label={`Plays over the last ${rangeLabel}`}>
       {#each activity as a, i (i)}
@@ -67,39 +74,44 @@
       </div>{/if}
   </section>
 
-  <section class="card">
-    <div class="card-head">
+  <section class="panel">
+    <div class="head">
       <h2>When you listen</h2>
       {#if peak}<span class="hint">Most often {peak}</span>{/if}
     </div>
     <div class="heat" role="img" aria-label="Plays by weekday and hour">
       {#each weekdays as d (d)}
-        <span class="day">{dayName(d)}</span>
+        <span class="day" title={dayName(d)}>{dayName(d, 'narrow')}</span>
         {#each Array.from({ length: 24 }, (_, h) => h) as h (h)}
           {@const n = heat.get(`${d}:${h}`) ?? 0}
           <span
             class="cell"
-            class:empty={!n}
-            style:opacity={n ? 0.18 + 0.82 * (n / heatMax) : 1}
+            class:zero={!n}
+            style:opacity={n ? 0.2 + 0.8 * (n / heatMax) : 1}
             title={`${dayName(d)} ${String(h).padStart(2, '0')}:00 · ${plural(n, 'play')}`}
           ></span>
         {/each}
       {/each}
       <span></span>
       {#each [0, 6, 12, 18] as h (h)}<span class="hour" style:grid-column={`${h + 2} / span 6`}>
-          {String(h).padStart(2, '0')}:00
+          {String(h).padStart(2, '0')}
         </span>{/each}
     </div>
   </section>
 </div>
 
 <style>
+  /* The bars grow to match the heat map beside them. */
+  .activity-panel {
+    display: flex;
+    flex-direction: column;
+  }
   .activity {
+    flex: 1;
     display: flex;
     align-items: flex-end;
-    gap: 2px;
-    height: 130px;
-    padding-bottom: 1px;
+    gap: 3px;
+    min-height: 120px;
     border-bottom: 1px solid var(--line);
   }
   .col {
@@ -120,27 +132,30 @@
   .axis {
     display: flex;
     justify-content: space-between;
-    margin-top: 6px;
-    font-size: 10px;
+    margin-top: 8px;
+    font-size: 11px;
     color: var(--muted);
   }
   .heat {
     display: grid;
-    grid-template-columns: 30px repeat(24, minmax(0, 1fr));
-    gap: 2px;
+    grid-template-columns: 14px repeat(24, minmax(0, 1fr));
+    gap: 3px;
   }
   .day,
   .hour {
     font-size: 10px;
+    line-height: 13px;
     color: var(--muted);
-    line-height: 17px;
+  }
+  .hour {
+    margin-top: 3px;
   }
   .cell {
-    height: 17px;
-    border-radius: 3px;
+    height: 13px;
+    border-radius: 2px;
     background: var(--accent);
   }
-  .cell.empty {
+  .cell.zero {
     background: var(--panel);
   }
 </style>

@@ -5,8 +5,8 @@
   import { hours, percent, plural, size } from './lib/statsFormat';
   import './stats-shared.css';
 
-  // The all-time part of Stats: how the library grew, favourites gone quiet, how much has been
-  // played and what file types it holds. The range picker doesn't change any of it.
+  // The Library tab: what the library holds, how it grew, what file types it is made of and which
+  // favourites have gone quiet. All time: the range picker doesn't change any of it.
   let {
     data,
     disabled,
@@ -18,98 +18,121 @@
     onplaytrack: (track: PlayableTrack) => void;
     onsave: (ids: number[], name: string) => void;
   } = $props();
-  const coverage = $derived(data.libraryTracks ? Math.round((data.playedTracks / data.libraryTracks) * 100) : 0);
+  const totals = $derived(
+    (data.growth ?? []).reduce(
+      (t, g) => ({
+        tracks: t.tracks + g.tracks,
+        albums: t.albums + g.albums,
+        bytes: t.bytes + g.bytes,
+        seconds: t.seconds + g.seconds,
+      }),
+      { tracks: 0, albums: 0, bytes: 0, seconds: 0 }
+    )
+  );
+  // Long totals read better in days: "186 days of music", not "4,476 h".
+  const length = $derived.by(() => {
+    const h = totals.seconds / 3600;
+    return h >= 48
+      ? { value: Math.round(h / 24).toLocaleString(), unit: 'days of music' }
+      : { value: Math.round(h).toLocaleString(), unit: 'hours of music' };
+  });
+  const coverage = $derived(percent(data.playedTracks, data.libraryTracks));
   const formatTotal = $derived(data.formats.reduce((n, f) => n + f.tracks, 0));
   const formatBytes = $derived(data.formats.reduce((n, f) => n + f.bytes, 0));
+  // One accent, fading from the largest share to the smallest.
+  const shade = (i: number) => `color-mix(in srgb, var(--accent) ${[100, 62, 38][i] ?? 22}%, var(--panel))`;
 </script>
 
-<header class="part-head">
-  <h2>Library</h2>
-  <span class="hint">All time, whatever the range</span>
-</header>
-<StatsGrowth growth={data.growth ?? []} />
-<div class="lists">
-  {#if data.since && data.goneQuiet?.length}
-    <StatsRediscover kind="quiet" {data} {disabled} {onplaytrack} {onsave} />
-    <div class="stack">
-      {@render coverageCard()}
-      {@render formatsCard()}
+{#if totals.tracks}
+  <dl class="summary">
+    <div class="lead">
+      <dt>Tracks</dt>
+      <dd>{totals.tracks.toLocaleString()}<small>{plural(totals.albums, 'album')}</small></dd>
     </div>
-  {:else}
-    <!-- A Gone quiet card with only its note is short: it sits under Coverage instead. -->
-    <div class="stack">
-      {@render coverageCard()}
-      {#if data.since}<StatsRediscover kind="quiet" {data} {disabled} {onplaytrack} {onsave} />{/if}
+    <div>
+      <dt>Length</dt>
+      <dd>{length.value}<small>{length.unit}</small></dd>
     </div>
-    {@render formatsCard()}
-  {/if}
-</div>
-
-{#snippet coverageCard()}
-  <section class="card">
-    <div class="card-head">
-      <h2>Coverage</h2>
+    <div>
+      <dt>On disk</dt>
+      <dd>{size(totals.bytes)}<small>about {size(totals.bytes / totals.tracks)} a track</small></dd>
     </div>
     <div
-      class="coverage"
-      title={`${data.playedTracks.toLocaleString()} of ${data.libraryTracks.toLocaleString()} tracks`}
+      class="span"
+      title={`${data.playedTracks.toLocaleString()} of ${data.libraryTracks.toLocaleString()} tracks played at least once`}
     >
-      <strong>{coverage}%</strong>
-      <span class="bar"><span style:width={`${coverage}%`}></span></span>
-      <small>
-        {data.playedTracks.toLocaleString()} of {data.libraryTracks.toLocaleString()} tracks played
-      </small>
+      <dt>Played at least once</dt>
+      <dd>
+        {coverage}%
+        <span class="bar coverage"><span style:width={`${coverage}%`}></span></span>
+        <small>{data.playedTracks.toLocaleString()} of {data.libraryTracks.toLocaleString()} tracks</small>
+      </dd>
     </div>
-  </section>
-{/snippet}
+  </dl>
+{:else}<p class="note">Your library is empty. Add a music folder and its numbers show here.</p>{/if}
 
-{#snippet formatsCard()}
+<StatsGrowth growth={data.growth ?? []} />
+
+<div class="row">
   {#if data.formats.length}
-    <section class="card">
-      <div class="card-head">
+    <section>
+      <div class="head">
         <h2>File types</h2>
-        <span class="hint">{formatTotal.toLocaleString()} tracks · {size(formatBytes)}</span>
+        <span class="hint">{plural(formatTotal, 'track')} · {size(formatBytes)}</span>
+      </div>
+      <div class="split" role="img" aria-label="Share of tracks by file type">
+        {#each data.formats as f, i (f.format)}<span style:flex-grow={f.tracks} style:background={shade(i)}
+          ></span>{/each}
       </div>
       <ul class="formats">
-        {#each data.formats as f (f.format)}
+        {#each data.formats as f, i (f.format)}
           <li
             title={`${f.format.toUpperCase()} · ${plural(f.tracks, 'track')} · ${size(f.bytes)} · ${hours(f.seconds * 1000)}`}
           >
+            <span class="swatch" style:background={shade(i)}></span>
             <span class="name">{f.format.toUpperCase() || 'Unknown'}</span>
-            <span class="bar"><span style:width={`${(f.tracks / formatTotal) * 100}%`}></span></span>
-            <span class="count wide">{percent(f.tracks, formatTotal)}% · {size(f.bytes)}</span>
+            <span class="count">{percent(f.tracks, formatTotal)}% · {size(f.bytes)}</span>
           </li>
         {/each}
       </ul>
     </section>
   {/if}
-{/snippet}
+  {#if data.since}<StatsRediscover kind="quiet" {data} {disabled} {onplaytrack} {onsave} />{/if}
+</div>
 
 <style>
+  .coverage {
+    margin: 8px 0 3px;
+    max-width: 240px;
+  }
+  .note {
+    margin: 28px 0;
+    font-size: 13px;
+    color: var(--muted);
+  }
+  .split {
+    display: flex;
+    gap: 2px;
+    height: 10px;
+    margin: 14px 0 12px;
+    border-radius: 5px;
+    overflow: hidden;
+  }
+  .split span {
+    flex-basis: 0;
+    min-width: 2px;
+  }
   .formats li {
     display: grid;
-    grid-template-columns: 56px minmax(0, 1fr) 110px;
+    grid-template-columns: 8px minmax(0, 1fr) auto;
     align-items: center;
     gap: 10px;
-    padding: 6px 0;
-    font-size: 12px;
+    padding: 5px 0;
+    font-size: 13px;
   }
-  .count.wide {
-    white-space: nowrap;
-  }
-  .coverage {
-    display: flex;
-    flex-direction: column;
-    gap: 10px;
-  }
-  .coverage strong {
-    font-size: 32px;
-    line-height: 1;
-    font-weight: 650;
-    letter-spacing: -0.5px;
-  }
-  .coverage small {
-    font-size: 11px;
-    color: var(--muted);
+  .swatch {
+    width: 8px;
+    height: 8px;
+    border-radius: 2px;
   }
 </style>

@@ -67,14 +67,11 @@
   );
 </script>
 
-<section class="card">
-  <div class="card-head">
-    <div class="heading">
-      <h2>{card.title}</h2>
-      <small title={card.explain}>{card.about}</small>
-    </div>
+<section class="wide">
+  <div class="head">
+    <h2>{card.title} <small title={card.explain}>· {card.about}</small></h2>
     {#if card.tracks.length}<button
-        class="secondary small"
+        class="link"
         title={`Save all ${card.tracks.length} as a playlist`}
         onclick={() =>
           onsave(
@@ -88,10 +85,10 @@
   {#if card.tracks.length}
     <ol class="rows">
       {#each card.tracks.slice(0, SHOWN) as track (track.id)}
-        <li>
+        <li class="item">
           <span class="thumb">
             <Thumbnail artKey={track.artKey} label={track.album} small />
-            <button class="play mini" aria-label={`Play ${track.title}`} {disabled} onclick={() => onplaytrack(track)}>
+            <button class="play" aria-label={`Play ${track.title}`} {disabled} onclick={() => onplaytrack(track)}>
               ▶
             </button>
           </span>
@@ -108,49 +105,23 @@
           >
             <strong>{track.title}</strong><small>{track.artist}</small>
           </button>
-          <span class="meta" title={lastPlayed(track)}>{card.meta(track)}</span>
+          <span class="count" title={lastPlayed(track)}>{card.meta(track)}</span>
         </li>
       {/each}
     </ol>
-    {#if card.tracks.length > SHOWN}<p class="more">
+    {#if card.tracks.length > SHOWN}<p class="hint more">
         {plural(card.tracks.length - SHOWN, 'more track')} when saved as a playlist
       </p>{/if}
   {:else}<p class="empty">{card.empty}</p>{/if}
 </section>
 
 <style>
-  .heading {
-    display: flex;
-    flex-direction: column;
-    gap: 4px;
-    min-width: 0;
-  }
-  .heading small {
-    font-size: 11px;
-    color: var(--muted);
-  }
-  .rows li {
+  .rows {
     display: grid;
-    grid-template-columns: auto minmax(0, 1fr) auto;
-    align-items: center;
-    gap: 12px;
-    padding: 6px 0;
-  }
-  .meta {
-    font-size: 11px;
-    color: var(--muted);
-    white-space: nowrap;
-    font-variant-numeric: tabular-nums;
-  }
-  .empty,
-  .more {
-    margin: 0;
-    font-size: 12px;
-    line-height: 1.5;
-    color: var(--muted);
+    grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+    column-gap: 32px;
   }
   .more {
-    margin-top: 8px;
-    font-size: 11px;
+    margin: 6px 0 0;
   }
 </style>

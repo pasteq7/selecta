@@ -9,10 +9,11 @@
 <script lang="ts">
   import { invoke } from '@tauri-apps/api/core';
   import { message } from './lib/types';
-  import { periodLabel, type RecapPeriod } from './Recap.svelte';
+  import type { RecapPeriod } from './Recap.svelte';
+  import StatsHistory from './StatsHistory.svelte';
   import StatsLibrary from './StatsLibrary.svelte';
   import StatsLists from './StatsLists.svelte';
-  import StatsShelves from './StatsShelves.svelte';
+  import StatsTop from './StatsTop.svelte';
   import StatsTrends from './StatsTrends.svelte';
   import { hours, plural, tzOffset } from './lib/statsFormat';
   import './stats-shared.css';
@@ -61,20 +62,40 @@
     ['year', 'This year'],
     ['all', 'All time'],
   ];
-  const initialRange = savedRange();
+  // Listening follows the range picker; Library is all time.
+  type Tab = 'listening' | 'library';
+  const tabs: [Tab, string][] = [
+    ['listening', 'Listening'],
+    ['library', 'Library'],
+  ];
+  let tab = $state<Tab>(saved<Tab>('selecta.statsTab', ['listening', 'library'], 'listening'));
+  function pickTab(t: Tab) {
+    tab = t;
+    try {
+      localStorage.setItem('selecta.statsTab', t);
+    } catch {}
+  }
+  function tabKeys(e: KeyboardEvent) {
+    if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+    e.preventDefault();
+    const next = tabs[(tabs.findIndex(([t]) => t === tab) + 1) % tabs.length][0];
+    pickTab(next);
+    document.getElementById(`stats-tab-${next}`)?.focus();
+  }
+
+  const initialRange = saved<Range>('selecta.statsRange', ['week', 'month', 'year', 'all'], 'month');
   let range = $state<Range>(initialRange);
   let data = $state<Summary | null>(cache.get(initialRange) ?? null),
     loading = $state(true),
-    error = $state(''),
-    confirmClear = $state(false);
+    error = $state('');
   let epoch = 0;
 
-  function savedRange(): Range {
+  function saved<T extends string>(key: string, allowed: T[], fallback: T): T {
     try {
-      const v = localStorage.getItem('selecta.statsRange');
-      if (v === 'week' || v === 'month' || v === 'year' || v === 'all') return v;
+      const v = localStorage.getItem(key);
+      if (allowed.includes(v as T)) return v as T;
     } catch {}
-    return 'month';
+    return fallback;
   }
   function rangeStart(r: Range): number {
     const now = new Date();
@@ -125,7 +146,6 @@
     }
   }
   async function clearHistory() {
-    confirmClear = false;
     try {
       await invoke('collection_action', { action: { kind: 'clearHistory' } });
       cache.clear();
@@ -143,63 +163,78 @@
     <header class="heading">
       <div class="title">
         <h1>Stats</h1>
-        {#if data?.since}<small>
-            Listening since {new Date(data.since * 1000).toLocaleDateString(undefined, {
-              day: 'numeric',
-              month: 'long',
-              year: 'numeric',
-            })}{data.paused ? ' · history paused' : ''}
-          </small>{/if}
+        <div class="tabs" role="tablist" aria-label="Stats sections">
+          {#each tabs as [key, label] (key)}<button
+              role="tab"
+              id={`stats-tab-${key}`}
+              aria-controls="stats-panel"
+              aria-selected={tab === key}
+              tabindex={tab === key ? 0 : -1}
+              onclick={() => pickTab(key)}
+              onkeydown={tabKeys}
+            >
+              {label}
+            </button>{/each}
+        </div>
       </div>
-      <div class="ranges" role="group" aria-label="Stats range">
-        {#each ranges as [key, label] (key)}<button class:selected={range === key} onclick={() => pick(key)}>
-            {label}
-          </button>{/each}
+      <div class="tools">
+        {#if data?.paused}<span class="paused" title="Nothing you play is recorded until you resume">
+            History paused
+          </span>{/if}
+        {#if tab === 'listening'}<div class="ranges" role="group" aria-label="Stats range">
+            {#each ranges as [key, label] (key)}<button class:selected={range === key} onclick={() => pick(key)}>
+                {label}
+              </button>{/each}
+          </div>{:else}<span class="hint">All time, whatever the range</span>{/if}
+        {#if data}<StatsHistory
+            since={data.since}
+            paused={data.paused}
+            {recaps}
+            {onrecap}
+            onpause={(p) => void setPaused(p)}
+            onclear={() => void clearHistory()}
+          />{/if}
       </div>
     </header>
 
-    {#if error}<div class="note" role="alert">
-        <p>{error}</p>
-        <button class="secondary" onclick={() => void fetch()}>Retry</button>
-      </div>
-    {:else if !data}<div class="skeleton" role="status" aria-label="Loading stats">
-        <div class="hero">
-          <div class="lead"><i class="label"></i><i class="value"></i><i class="sub"></i></div>
-          <div class="facts">
-            {#each { length: 4 }, i (i)}<div><i class="label"></i><i class="fact"></i></div>{/each}
+    <div id="stats-panel" role="tabpanel" aria-labelledby={`stats-tab-${tab}`}>
+      {#if error}<div class="note" role="alert">
+          <p>{error}</p>
+          <button class="secondary" onclick={() => void fetch()}>Retry</button>
+        </div>
+      {:else if !data}<div class="skeleton" role="status" aria-label="Loading stats">
+          <div class="sk-summary">
+            {#each { length: 5 }, i (i)}<div><i class="label"></i><i class={i ? 'fact' : 'value'}></i></div>{/each}
+          </div>
+          <div class="sk-row">
+            {#each { length: 2 }, i (i)}<div class="sk-panel"><i class="label"></i><i class="chart"></i></div>{/each}
+          </div>
+          <div class="sk-row lists">
+            {#each { length: 3 }, i (i)}<div>
+                <i class="label"></i>{#each { length: 5 }, j (j)}<i class="line"></i>{/each}
+              </div>{/each}
           </div>
         </div>
-        <div class="trends">
-          {#each { length: 2 }, i (i)}<div class="card"><i class="label"></i><i class="chart"></i></div>{/each}
+      {:else if tab === 'library'}
+        <StatsLibrary {data} {disabled} {onplaytrack} {onsave} />
+      {:else if !data.plays}<div class="note">
+          <strong>{data.since ? 'Nothing played in this range' : 'No listening history yet'}</strong>
+          <p>
+            {data.since
+              ? `Nothing played in the last ${rangeLabel.toLowerCase()}. Try a longer range.`
+              : 'Stats start counting from today. Play some music and come back.'}
+          </p>
         </div>
-        <div class="section-head"><i class="label"></i></div>
-        <div class="shelf">
-          {#each { length: 7 }, i (i)}<div><i class="cover"></i><i class="sub"></i><i class="label"></i></div>{/each}
-        </div>
-        <div class="lists">
-          {#each { length: 2 }, i (i)}<div class="card">
-              <i class="label"></i>{#each { length: 6 }, j (j)}<i class="row"></i>{/each}
-            </div>{/each}
-        </div>
-      </div>
-    {:else if data && !data.plays}<div class="note">
-        <strong>{data.since ? 'Nothing played in this range' : 'No listening history yet'}</strong>
-        <p>
-          {data.since
-            ? `Nothing played in the last ${rangeLabel.toLowerCase()}. Try a longer range.`
-            : 'Stats start counting from today. Play some music and come back.'}
-        </p>
-      </div>
-    {:else if data}
-      <div class="hero">
-        <div class="lead">
-          <span class="label">Listening time · {rangeLabel}</span>
-          <strong>{hours(data.heardMs)}</strong>
-          <span class="sub">
-            {plural(data.plays, 'play')}{data.skips ? ` · ${plural(data.skips, 'skip')}` : ''}
-          </span>
-        </div>
-        <dl class="facts">
+      {:else}
+        <dl class="summary">
+          <div class="lead">
+            <dt>Listening time</dt>
+            <dd>
+              {hours(data.heardMs)}<small>
+                {plural(data.plays, 'play')}{data.skips ? ` · ${plural(data.skips, 'skip')}` : ''}
+              </small>
+            </dd>
+          </div>
           <div>
             <dt>Tracks</dt>
             <dd>{data.tracks.toLocaleString()}</dd>
@@ -221,59 +256,24 @@
             <dd>{plural(data.streak, 'day')}<small>best {data.bestStreak}</small></dd>
           </div>
         </dl>
-      </div>
 
-      <StatsTrends {data} {range} {rangeLabel} />
+        <StatsTrends {data} {range} {rangeLabel} />
 
-      <StatsShelves {data} {disabled} {onartist} {onalbum} {onplayalbum} {onplayartist} />
+        <StatsTop
+          {data}
+          {rangeLabel}
+          {disabled}
+          {onartist}
+          {onalbum}
+          {onplayalbum}
+          {onplayartist}
+          {onplaytrack}
+          {onsave}
+        />
 
-      <StatsLists {data} {rangeLabel} {disabled} {onplaygenre} {onplaytrack} {onsave} />
-    {/if}
-
-    {#if data}
-      <StatsLibrary {data} {disabled} {onplaytrack} {onsave} />
-
-      <footer class="manage">
-        <div class="manage-text">
-          <strong>History</strong>
-          <small>A play counts after 30 seconds, or half of a short track. Skips are logged too.</small>
-        </div>
-        <div class="manage-actions">
-          {#if recaps.length}<select
-              aria-label="Open a recap"
-              value=""
-              onchange={(e) => {
-                const [kind, key] = e.currentTarget.value.split(':');
-                e.currentTarget.value = '';
-                if (key) onrecap({ kind: kind as RecapPeriod['kind'], key });
-              }}
-            >
-              <option value="" disabled>Recaps…</option>
-              {#each recaps as r (r.kind + r.key)}<option value={`${r.kind}:${r.key}`}>
-                  {r.kind === 'year' ? `${r.key} (year)` : periodLabel(r)}
-                </option>{/each}
-            </select>{/if}
-          <label class="check" title="While paused, nothing you play is recorded">
-            <input
-              type="checkbox"
-              role="switch"
-              checked={data.paused}
-              onchange={(e) => void setPaused(e.currentTarget.checked)}
-            />
-            Pause history
-          </label>
-          {#if confirmClear}<button class="danger" onclick={() => void clearHistory()}>
-              Delete all history
-            </button><button class="secondary" onclick={() => (confirmClear = false)}>Cancel</button>{:else}<button
-              class="secondary"
-              disabled={!data.since}
-              onclick={() => (confirmClear = true)}
-            >
-              Clear history…
-            </button>{/if}
-        </div>
-      </footer>
-    {/if}
+        <StatsLists {data} {rangeLabel} {disabled} {onplaygenre} {onplaytrack} {onsave} />
+      {/if}
+    </div>
   </div>
 </section>
 
@@ -282,35 +282,72 @@
     flex: 1;
     min-height: 0;
     overflow: auto;
-    padding: 0 2px 32px;
+    padding: 0 2px 40px;
   }
   .page {
     max-width: 1180px;
     margin: 0 auto;
-    padding: 0 12px;
+    padding: 0 20px;
   }
   .heading {
     display: flex;
-    align-items: center;
+    align-items: flex-end;
     justify-content: space-between;
-    gap: 12px;
+    gap: 8px 16px;
     flex-wrap: wrap;
-    padding: 16px 0 0;
+    padding-top: 16px;
+    border-bottom: 1px solid var(--line);
   }
   .title {
     display: flex;
-    flex-direction: column;
-    gap: 2px;
-  }
-  .title small {
-    font-size: 11px;
-    color: var(--muted);
+    align-items: flex-end;
+    gap: 36px;
   }
   h1 {
-    margin: 0;
-    font-size: 20px;
+    margin: 0 0 11px;
+    font-size: 22px;
     font-weight: 600;
-    letter-spacing: -0.3px;
+    letter-spacing: -0.4px;
+  }
+  .tabs {
+    display: flex;
+    gap: 24px;
+  }
+  .tabs button {
+    margin-bottom: -1px;
+    padding: 0 0 12px;
+    border: 0;
+    border-bottom: 2px solid transparent;
+    border-radius: 0;
+    background: transparent;
+    color: var(--muted);
+    font-size: 14px;
+    font-weight: 500;
+  }
+  .tabs button:hover {
+    color: var(--ink);
+    filter: none;
+  }
+  .tabs button[aria-selected='true'] {
+    color: var(--ink);
+    border-bottom-color: var(--accent);
+  }
+  .tools {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding-bottom: 8px;
+  }
+  .hint {
+    font-size: 12px;
+    color: var(--muted);
+  }
+  .paused {
+    padding: 3px 8px;
+    border-radius: 999px;
+    font-size: 11px;
+    color: var(--ink);
+    background: color-mix(in srgb, var(--error) 22%, transparent);
   }
   .ranges {
     display: flex;
@@ -331,18 +368,6 @@
     background: var(--panel);
     color: var(--ink);
   }
-  .check {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    font-size: 12px;
-    color: var(--muted);
-  }
-  .danger {
-    background: var(--error);
-    color: var(--on-accent);
-    border: 0;
-  }
   .note {
     margin-top: 40px;
     padding: 28px;
@@ -358,62 +383,58 @@
     margin: 6px 0 0;
   }
 
-  /* Loading skeleton: the page's own boxes, with bars where the numbers will be */
+  /* Loading skeleton: the page's own shapes, with bars where the numbers will be */
   .skeleton i {
     display: block;
     border-radius: 5px;
     background: color-mix(in srgb, var(--muted) 14%, transparent);
     animation: pulse 1.4s ease-in-out infinite;
   }
+  .sk-summary {
+    display: grid;
+    grid-template-columns: 2fr repeat(4, 1fr);
+    gap: 24px;
+    padding: 28px 0;
+  }
+  .sk-row {
+    display: grid;
+    grid-template-columns: 2fr 1fr;
+    gap: 20px;
+  }
+  .sk-row.lists {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 32px;
+    margin-top: 36px;
+  }
+  .sk-panel {
+    padding: 16px 20px 18px;
+    border-radius: 12px;
+    background: var(--field);
+  }
   .skeleton .label {
-    width: 72px;
+    width: 80px;
     height: 10px;
   }
   .skeleton .value {
-    width: 150px;
+    width: 140px;
     height: 44px;
-    margin: 4px 0;
+    margin-top: 8px;
     border-radius: 8px;
-  }
-  .skeleton .sub {
-    width: 110px;
-    height: 12px;
   }
   .skeleton .fact {
     width: 56px;
-    height: 20px;
-    margin-top: 6px;
+    height: 22px;
+    margin-top: 10px;
   }
   .skeleton .chart {
-    height: 161px;
-    margin-top: 24px;
+    height: 140px;
+    margin-top: 16px;
     border-radius: 8px;
   }
-  .skeleton .section-head {
-    margin-top: 40px;
-  }
-  .skeleton .shelf {
-    display: grid;
-    grid-auto-flow: column;
-    grid-auto-columns: 148px;
-    gap: 16px;
-    overflow: hidden;
-  }
-  .skeleton .shelf div {
-    display: flex;
-    flex-direction: column;
-    gap: 8px;
-  }
-  .skeleton .cover {
-    aspect-ratio: 1;
-    border-radius: 10px;
-  }
-  .skeleton .row {
-    height: 14px;
-    margin-top: 14px;
-  }
-  .skeleton .row:nth-child(odd) {
-    width: 82%;
+  .skeleton .line {
+    height: 36px;
+    margin-top: 12px;
+    border-radius: 8px;
   }
   @keyframes pulse {
     50% {
@@ -425,108 +446,11 @@
       animation: none;
     }
   }
-
-  /* Hero summary */
-  .hero {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr);
-    gap: 20px;
-    align-items: center;
-    margin-top: 20px;
-    padding: 24px 28px;
-    border-radius: 14px;
-    border: 1px solid var(--line);
-    background: linear-gradient(135deg, color-mix(in srgb, var(--accent) 16%, var(--field)), var(--field) 70%);
-  }
-  .lead {
-    display: flex;
-    flex-direction: column;
-    gap: 4px;
-    min-width: 0;
-  }
-  .lead .label {
-    font-size: 11px;
-    text-transform: uppercase;
-    letter-spacing: 0.7px;
-    color: var(--muted);
-  }
-  .lead strong {
-    font-size: 44px;
-    line-height: 1.05;
-    font-weight: 650;
-    letter-spacing: -1px;
-    font-variant-numeric: tabular-nums;
-  }
-  .lead .sub {
-    font-size: 13px;
-    color: var(--muted);
-  }
-  .facts {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(110px, 1fr));
-    gap: 12px 20px;
-    margin: 0;
-    padding-left: 24px;
-    border-left: 1px solid var(--line);
-  }
-  .facts dt {
-    font-size: 11px;
-    color: var(--muted);
-  }
-  .facts dd {
-    display: flex;
-    flex-direction: column;
-    gap: 1px;
-    margin: 2px 0 0;
-    font-size: 20px;
-    font-weight: 600;
-    font-variant-numeric: tabular-nums;
-  }
-  .facts dd small {
-    font-size: 11px;
-    font-weight: 400;
-    color: var(--muted);
-  }
-
-  /* Cards */
-  @media (max-width: 900px) {
-    .hero {
+  @media (max-width: 800px) {
+    .sk-summary,
+    .sk-row,
+    .sk-row.lists {
       grid-template-columns: minmax(0, 1fr);
     }
-    .facts {
-      padding-left: 0;
-      border-left: 0;
-    }
-  }
-
-  /* History controls */
-  .manage {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 16px;
-    flex-wrap: wrap;
-    margin-top: 32px;
-    padding: 14px 18px;
-    border-radius: 12px;
-    border: 1px solid var(--line);
-  }
-  .manage-text {
-    display: flex;
-    flex-direction: column;
-    gap: 2px;
-  }
-  .manage-text strong {
-    font-size: 12px;
-  }
-  .manage-text small {
-    font-size: 11px;
-    color: var(--muted);
-  }
-  .manage-actions {
-    display: flex;
-    align-items: center;
-    gap: 12px;
-    flex-wrap: wrap;
   }
 </style>
