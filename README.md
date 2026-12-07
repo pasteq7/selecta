@@ -39,32 +39,6 @@ Updates install themselves when you quit (**Settings › Updates**). Requires Wi
 
 Plays **FLAC, MP3, AAC/M4A, ALAC, Ogg, Opus, WAV, AIFF, APE** and **WavPack**.
 
-## Organising your folders
-
-Any layout works, but this one gives the cleanest albums and covers:
-
-```text
-Music\                           ← add this folder
-├─ Artist\
-│  └─ Album (Year)\
-│     ├─ 01 - Title.flac
-│     ├─ 01 - Title.lrc          lyrics (optional)
-│     ├─ 02 - Title.flac
-│     ├─ cover.jpg
-│     └─ Album.log               EAC/XLD rip log (optional)
-└─ Artist\
-   └─ Double Album (Year)\
-      ├─ cover.jpg               used by every disc
-      ├─ CD1\
-      └─ CD2\
-```
-
-- **One folder per release.** Albums come from the album tag and the folder; two editions in two folders stay two albums.
-- **Discs** go in numbered subfolders: `CD1`, `Disc 2`, `Vol. 3`… Unnumbered subfolders are never treated as discs.
-- **Covers**: `cover`, `folder`, `front`, `album` or `artwork` as `.jpg`, `.jpeg` or `.png`. Embedded art works too; the larger image wins.
-- **Lyrics**: a `.lrc` file with the same name as the track.
-- Albums with mixed track artists show as **Various artists**. The **Folders** view mirrors your disk.
-
 ## Features
 
 | | |
