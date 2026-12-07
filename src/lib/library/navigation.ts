@@ -538,7 +538,7 @@ export function setQuality(value: string) {
 export type FilterField =
   'genre' | 'artist' | 'composer' | 'conductor' | 'album' | 'quality' | 'root' | 'years' | 'rating' | 'artwork';
 
-/** Removes one filter from the filter bar, keeping the others. */
+/** Removes one filter, keeping the others. */
 export function clearFilter(field: FilterField) {
   clearTimeout(lib.debounce);
   lib.followRequest++;

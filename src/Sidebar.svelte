@@ -3,6 +3,7 @@
   import { invoke } from '@tauri-apps/api/core';
   import Icon from './Icon.svelte';
   import PickerMenu from './PickerMenu.svelte';
+  import type { FilterField } from './lib/library/navigation';
   import { emptyFilter, message, type Page, type SideKind as Kind, type SideItem as Item } from './lib/types';
   let {
     kind,
@@ -26,6 +27,7 @@
     onpick,
     onplay,
     onall,
+    onclear,
     onerror,
     onkind,
   }: {
@@ -51,6 +53,8 @@
     onpick: (kind: Kind, item: Item | string) => void;
     onplay: (kind: Kind, item: Item | string | null) => void;
     onall: (kind: Kind) => void;
+    /** Clears a filter set from elsewhere (Show artist, Show album) while the sidebar shows another category. */
+    onclear: (field: FilterField) => void;
     onerror: (value: string) => void;
     onkind: (kind: Kind) => void;
   } = $props();
@@ -169,22 +173,26 @@
           : kind === 'album'
             ? item.key === albumKey
             : false;
-  // The active filter for this category, shown in the heading with a clear control ('' = showing everything).
-  const active = $derived(
-    kind === 'genre'
-      ? unknownGenre
-        ? 'Unknown genre'
-        : genre
-      : kind === 'artist'
-        ? artist
-        : kind === 'composer'
-          ? composer
-          : kind === 'conductor'
-            ? conductor
-            : kind === 'album' && albumKey
-              ? albumLabel || items.find((i) => i.key === albumKey)?.label || 'Album'
-              : ''
-  );
+  // The active filter, shown in the heading with a clear control: this category's first, else one set from
+  // elsewhere (Show artist while on Genres, say), so a narrowed library always shows a way back to everything.
+  const active = $derived.by(() => {
+    const set = (
+      [
+        ['genre', unknownGenre ? 'Unknown genre' : genre],
+        ['artist', artist],
+        ['composer', composer],
+        ['conductor', conductor],
+        ['album', albumKey ? albumLabel || items.find((i) => i.key === albumKey)?.label || 'Album' : ''],
+      ] as [Kind & FilterField, string][]
+    ).filter(([, label]) => label);
+    const [field, label] = set.find(([f]) => f === kind) ?? set[0] ?? [null, ''];
+    return field ? { field, label } : null;
+  });
+  function clearActive() {
+    if (!active) return;
+    if (active.field === kind && kind !== 'album') onall(kind);
+    else onclear(active.field);
+  }
 </script>
 
 <div class="rail-head genre-row">
@@ -202,11 +210,13 @@
     </button>{/if}
   {#if active}<button
       class="rail-clear"
-      title={`Clear ${active} and show ${names[kind][1].toLowerCase()}`}
-      aria-label={`Clear ${active}`}
-      onclick={() => onall(kind)}
+      title={active.field === kind
+        ? `Clear ${active.label} and show ${names[kind][1].toLowerCase()}`
+        : `Clear the ${active.field} filter ${active.label}`}
+      aria-label={`Clear ${active.label}`}
+      onclick={clearActive}
     >
-      <span>{active}</span><Icon name="close" size={11} />
+      <span>{active.label}</span><Icon name="close" size={11} />
     </button>{/if}
 </div>
 {#if kind !== 'genre'}<input

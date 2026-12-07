@@ -16,7 +16,6 @@
   import AlbumMatch from './AlbumMatch.svelte';
   import Transfers from './Transfers.svelte';
   import Discovery from './Discovery.svelte';
-  import FilterBar from './FilterBar.svelte';
   import Sidebar from './Sidebar.svelte';
   import ViewPanel from './ViewPanel.svelte';
   import PlaylistDialog from './PlaylistDialog.svelte';
@@ -41,6 +40,7 @@
   import {
     changeDirection,
     changeSort,
+    clearFilter,
     clearFilters,
     findGenre,
     openSettings,
@@ -403,6 +403,7 @@
       onpick={sidePick}
       onplay={sidePlay}
       onall={sideAll}
+      onclear={clearFilter}
       onerror={(value) => (lib.error = value)}
       onkind={(kind) => (lib.sidebarKind = kind)}
     />
@@ -455,7 +456,7 @@
                 origin,
               };
             }}
-          />{:else}<FilterBar />{/if}
+          />{/if}
         <section class="collection" aria-busy={lib.loading}>
           <div
             class="results"
