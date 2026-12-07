@@ -10,6 +10,9 @@ export type TopTrack = {
   albumKey: string | null;
 };
 
+/** What a Stats row needs to play a track (albumKey null = no longer in the library). */
+export type PlayableTrack = { id: number; title: string; albumKey: string | null };
+
 /** A library track that came back after a long break, or has gone quiet since. */
 export type RediscoverTrack = {
   id: number;

@@ -1,10 +1,11 @@
 <script lang="ts">
+  import StatsRediscover from './StatsRediscover.svelte';
   import Thumbnail from './Thumbnail.svelte';
-  import type { Summary, TopTrack } from './lib/stats';
+  import type { PlayableTrack, Summary } from './lib/stats';
   import { hours, plural } from './lib/statsFormat';
   import './stats-shared.css';
 
-  // Top tracks (with Save as playlist) and genres.
+  // Top tracks (with Save as playlist), then genres and Back again stacked beside them.
   let {
     data,
     rangeLabel,
@@ -17,7 +18,7 @@
     rangeLabel: string;
     disabled: boolean;
     onplaygenre: (name: string) => void;
-    onplaytrack: (track: TopTrack) => void;
+    onplaytrack: (track: PlayableTrack) => void;
     onsave: (ids: number[], name: string) => void;
   } = $props();
   const trackMax = $derived(Math.max(1, ...data.topTracks.map((t) => t.plays)));
@@ -78,22 +79,33 @@
     </ol>
   </section>
 
-  <section class="card">
-    <div class="card-head"><h2>Genres</h2></div>
-    <ul class="genres">
-      {#each data.topGenres as genre (genre.name)}
-        <li title={`${genre.name} · ${plural(genre.plays, 'play')} · ${hours(genre.heardMs)}`} data-genre={genre.name}>
-          <span class="name">
-            <button class="gplay" aria-label={`Play ${genre.name}`} {disabled} onclick={() => onplaygenre(genre.name)}>
-              ▶
-            </button>{genre.name}
-          </span>
-          <span class="bar"><span style:width={`${(genre.plays / genreMax) * 100}%`}></span></span>
-          <span class="count">{genre.plays}</span>
-        </li>
-      {:else}<li class="muted">No genre tags yet.</li>{/each}
-    </ul>
-  </section>
+  <div class="stack">
+    <section class="card">
+      <div class="card-head"><h2>Genres</h2></div>
+      <ul class="genres">
+        {#each data.topGenres as genre (genre.name)}
+          <li
+            title={`${genre.name} · ${plural(genre.plays, 'play')} · ${hours(genre.heardMs)}`}
+            data-genre={genre.name}
+          >
+            <span class="name">
+              <button
+                class="gplay"
+                aria-label={`Play ${genre.name}`}
+                {disabled}
+                onclick={() => onplaygenre(genre.name)}
+              >
+                ▶
+              </button>{genre.name}
+            </span>
+            <span class="bar"><span style:width={`${(genre.plays / genreMax) * 100}%`}></span></span>
+            <span class="count">{genre.plays}</span>
+          </li>
+        {:else}<li class="muted">No genre tags yet.</li>{/each}
+      </ul>
+    </section>
+    <StatsRediscover kind="back" {data} {rangeLabel} {disabled} {onplaytrack} {onsave} />
+  </div>
 </div>
 
 <style>

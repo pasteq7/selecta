@@ -1,5 +1,5 @@
 <script module lang="ts">
-  import type { Range, Summary } from './lib/stats';
+  import type { PlayableTrack, Range, Summary } from './lib/stats';
 
   // The last summary of each range, kept across visits: coming back to Stats shows the
   // previous numbers at once while fresh ones load, instead of an empty page.
@@ -12,7 +12,6 @@
   import { periodLabel, type RecapPeriod } from './Recap.svelte';
   import StatsLibrary from './StatsLibrary.svelte';
   import StatsLists from './StatsLists.svelte';
-  import StatsRediscover from './StatsRediscover.svelte';
   import StatsShelves from './StatsShelves.svelte';
   import StatsTrends from './StatsTrends.svelte';
   import { hours, plural, tzOffset } from './lib/statsFormat';
@@ -37,7 +36,7 @@
     onplayalbum: (key: string, label: string) => void;
     onplayartist: (name: string) => void;
     onplaygenre: (name: string) => void;
-    onplaytrack: (track: { id: number; title: string; albumKey: string | null }) => void;
+    onplaytrack: (track: PlayableTrack) => void;
     onsave: (ids: number[], name: string) => void;
     onrecap: (period: RecapPeriod) => void;
   } = $props();
@@ -143,9 +142,13 @@
   <div class="page">
     <header class="heading">
       <div class="title">
-        <h1>Listening stats</h1>
+        <h1>Stats</h1>
         {#if data?.since}<small>
-            Since {new Date(data.since * 1000).toLocaleDateString()}{data.paused ? ' · history paused' : ''}
+            Listening since {new Date(data.since * 1000).toLocaleDateString(undefined, {
+              day: 'numeric',
+              month: 'long',
+              year: 'numeric',
+            })}{data.paused ? ' · history paused' : ''}
           </small>{/if}
       </div>
       <div class="ranges" role="group" aria-label="Stats range">
@@ -227,9 +230,8 @@
       <StatsLists {data} {rangeLabel} {disabled} {onplaygenre} {onplaytrack} {onsave} />
     {/if}
 
-    {#if data?.since}<StatsRediscover {data} {rangeLabel} {disabled} {onplaytrack} {onsave} />{/if}
     {#if data}
-      <StatsLibrary {data} />
+      <StatsLibrary {data} {disabled} {onplaytrack} {onsave} />
 
       <footer class="manage">
         <div class="manage-text">

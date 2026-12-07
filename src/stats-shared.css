@@ -34,6 +34,29 @@
 .stats .section-head + .lists {
   margin-top: 0;
 }
+/* A column of cards beside a taller one. */
+.stats .stack {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+}
+/* The start of a part of the page that the range picker does not change. */
+.stats .part-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 56px 0 16px;
+  padding-top: 24px;
+  border-top: 1px solid var(--line);
+}
+.stats .part-head h2 {
+  font-size: 16px;
+  text-transform: none;
+  letter-spacing: -0.2px;
+  color: var(--ink);
+}
 @media (max-width: 900px) {
   .stats .trends,
   .stats .lists {

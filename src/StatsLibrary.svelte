@@ -1,22 +1,51 @@
 <script lang="ts">
-  import type { Summary } from './lib/stats';
+  import type { PlayableTrack, Summary } from './lib/stats';
   import StatsGrowth from './StatsGrowth.svelte';
+  import StatsRediscover from './StatsRediscover.svelte';
   import { hours, percent, plural, size } from './lib/statsFormat';
   import './stats-shared.css';
 
-  // All-time library facts: how it grew, how much has been played and what file types it holds.
-  let { data }: { data: Summary } = $props();
+  // The all-time part of Stats: how the library grew, favourites gone quiet, how much has been
+  // played and what file types it holds. The range picker doesn't change any of it.
+  let {
+    data,
+    disabled,
+    onplaytrack,
+    onsave,
+  }: {
+    data: Summary;
+    disabled: boolean;
+    onplaytrack: (track: PlayableTrack) => void;
+    onsave: (ids: number[], name: string) => void;
+  } = $props();
   const coverage = $derived(data.libraryTracks ? Math.round((data.playedTracks / data.libraryTracks) * 100) : 0);
   const formatTotal = $derived(data.formats.reduce((n, f) => n + f.tracks, 0));
   const formatBytes = $derived(data.formats.reduce((n, f) => n + f.bytes, 0));
 </script>
 
-<div class="section-head">
-  <h2>Your library</h2>
-  <span class="hint">All time, ignores the range</span>
-</div>
+<header class="part-head">
+  <h2>Library</h2>
+  <span class="hint">All time, whatever the range</span>
+</header>
 <StatsGrowth growth={data.growth ?? []} />
 <div class="lists">
+  {#if data.since && data.goneQuiet?.length}
+    <StatsRediscover kind="quiet" {data} {disabled} {onplaytrack} {onsave} />
+    <div class="stack">
+      {@render coverageCard()}
+      {@render formatsCard()}
+    </div>
+  {:else}
+    <!-- A Gone quiet card with only its note is short: it sits under Coverage instead. -->
+    <div class="stack">
+      {@render coverageCard()}
+      {#if data.since}<StatsRediscover kind="quiet" {data} {disabled} {onplaytrack} {onsave} />{/if}
+    </div>
+    {@render formatsCard()}
+  {/if}
+</div>
+
+{#snippet coverageCard()}
   <section class="card">
     <div class="card-head">
       <h2>Coverage</h2>
@@ -32,7 +61,9 @@
       </small>
     </div>
   </section>
+{/snippet}
 
+{#snippet formatsCard()}
   {#if data.formats.length}
     <section class="card">
       <div class="card-head">
@@ -52,7 +83,7 @@
       </ul>
     </section>
   {/if}
-</div>
+{/snippet}
 
 <style>
   .formats li {

@@ -169,7 +169,7 @@
         <svg viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" aria-hidden="true">
           <defs>
             <linearGradient id="growth-fill" x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0" stop-color="var(--accent)" stop-opacity="0.22" />
+              <stop offset="0" stop-color="var(--accent)" stop-opacity="0.16" />
               <stop offset="1" stop-color="var(--accent)" stop-opacity="0" />
             </linearGradient>
           </defs>
@@ -210,7 +210,7 @@
     display: flex;
     flex-wrap: wrap;
     gap: 12px 40px;
-    margin: 0 0 22px;
+    margin: 0 0 20px;
   }
   .totals div {
     display: flex;
@@ -231,7 +231,7 @@
   }
   .plot {
     position: relative;
-    height: 120px;
+    height: 96px;
     border-bottom: 1px solid var(--line);
     outline: none;
     cursor: crosshair;
