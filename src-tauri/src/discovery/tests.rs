@@ -961,30 +961,50 @@ fn following_announces_only_releases_listed_after_the_first_check() {
             .unwrap()
             .execute("UPDATE followed_artists SET checked=1", [])
             .unwrap();
+        service.set_singles(77, true).unwrap();
+        service.set_auto_wish(true).unwrap();
         assert_eq!(
             service.check_followed(follow::CHECK_EVERY).await.unwrap(),
-            1
+            3,
+            "New Album, Next Album and (singles on) New Single"
         );
-        assert_eq!(service.following_new().unwrap(), 1);
+        assert_eq!(service.following_new().unwrap(), 3);
         let feed = service.following_feed(false).await.unwrap();
-        let titles: Vec<_> = feed
+        let mut titles: Vec<_> = feed
             .records
             .iter()
             .map(|r| r.candidate.title.as_str())
             .collect();
+        titles.sort();
         assert_eq!(
             titles,
-            ["New Album"],
-            "Old reissues, singles and new editions are not announced"
+            ["New Album", "New Single", "Next Album"],
+            "Old reissues and new editions are not announced"
         );
-        assert_eq!(feed.fresh, [feed.records[0].id.clone()]);
+        assert_eq!(feed.fresh.len(), 3);
+        let next = feed
+            .records
+            .iter()
+            .find(|r| r.candidate.title == "Next Album")
+            .unwrap();
+        assert_eq!(
+            feed.upcoming.len(),
+            1,
+            "Only the release not out yet is upcoming"
+        );
+        assert!(feed.upcoming.contains_key(&next.id));
+        assert!(feed.auto_wish);
+        assert!(
+            feed.records.iter().all(|r| r.state == "wish"),
+            "New releases were saved to the Wishlist"
+        );
         assert_eq!(
             service.following_new().unwrap(),
             0,
             "Opening the feed marks it seen"
         );
         let again = service.following_feed(false).await.unwrap();
-        assert_eq!(again.records.len(), 1);
+        assert_eq!(again.records.len(), 3);
         assert!(again.fresh.is_empty());
         service.unfollow(77).unwrap();
         assert!(service
@@ -994,4 +1014,69 @@ fn following_announces_only_releases_listed_after_the_first_check() {
             .records
             .is_empty());
     });
+}
+#[test]
+fn follow_suggestions_and_follow_by_exact_name() {
+    let lib = isolated("follow-suggest");
+    let root = lib.profile.join("generated/music");
+    for (n, artist) in ["Loved Band", "Stub Band", "Various Artists"]
+        .iter()
+        .enumerate()
+    {
+        let wav = root.join(format!("{n}.wav"));
+        library::fixtures::create_wav(&wav, 0.1).unwrap();
+        library::fixtures::tag(
+            &wav,
+            library::fixtures::Tags {
+                title: "Song",
+                artist,
+                album: "Record",
+                genre: "Ambient",
+                year: 2020,
+                track: 1,
+                disc: 1,
+                edition: "",
+                picture: None,
+            },
+        )
+        .unwrap();
+    }
+    lib.add_root(&root).unwrap();
+    lib.scan(None).unwrap();
+    lib.connect()
+        .unwrap()
+        .execute(
+            "UPDATE library_tracks SET favorite=1 WHERE artist='Loved Band'",
+            [],
+        )
+        .unwrap();
+    let path = lib.profile.join("test-tone.wav");
+    library::fixtures::create_wav(&path, 1.).unwrap();
+    let stub = scenario::Stub::start(std::fs::read(path).unwrap()).unwrap();
+    let service = Service::with_test_base(lib.clone(), Some(stub.base.clone())).unwrap();
+    let names = |s: &Service| -> Vec<String> {
+        s.follow_suggestions()
+            .unwrap()
+            .into_iter()
+            .map(|s| s.name)
+            .collect()
+    };
+    assert_eq!(
+        names(&service),
+        ["Loved Band", "Stub Band"],
+        "Liked first; Various Artists left out"
+    );
+    tauri::async_runtime::block_on(async {
+        assert_eq!(
+            service.follow_by_name("stub band").await.unwrap(),
+            Some(77),
+            "The exact name wins over a more popular near match"
+        );
+        assert_eq!(service.follow_by_name("Nobody").await.unwrap(), None);
+    });
+    assert_eq!(
+        names(&service),
+        ["Loved Band"],
+        "Followed artists are not suggested"
+    );
 }

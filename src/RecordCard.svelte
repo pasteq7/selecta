@@ -17,6 +17,7 @@
     pending = false,
     owned = false,
     fresh = false,
+    upcoming,
     playable,
     checking = false,
     lookup = null,
@@ -44,6 +45,8 @@
     owned?: boolean;
     /** A followed artist's release that arrived since the last visit. */
     fresh?: boolean;
+    /** Release date (YYYY-MM-DD) of a followed artist's release that is not out yet. */
+    upcoming?: string;
     playable: boolean;
     /** The catalog lookup for this record is still running. */
     checking?: boolean;
@@ -67,6 +70,13 @@
     onshelve: (state: string) => void;
     onexplain: () => void;
   } = $props();
+  /** "14 Mar" (with the year when it is not this year) for a YYYY-MM-DD date. */
+  function outDate(date: string) {
+    const d = new Date(`${date}T00:00:00`);
+    if (Number.isNaN(d.getTime())) return date;
+    const sameYear = d.getFullYear() === new Date().getFullYear();
+    return d.toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: sameYear ? undefined : 'numeric' });
+  }
 
   const looking = $derived(!playable && checking);
   /** Waiting for its turn: a still ring instead of a spinner. Without job details, everything spins. */
@@ -146,12 +156,12 @@
                   : 'No clip'}
       </span>
     </button>
-    {#if owned}<span class="owned-badge" title="Already in your library">✓ In library</span>{:else if fresh}<span
-        class="owned-badge fresh-badge"
-        title="New since your last visit"
+    {#if owned}<span class="owned-badge" title="Already in your library">✓ In library</span>{:else if upcoming}<span
+        class="owned-badge upcoming-badge"
+        title="Announced, not out yet"
       >
-        New
-      </span>{/if}
+        Out {outDate(upcoming)}
+      </span>{:else if fresh}<span class="owned-badge fresh-badge" title="New since your last visit"> New </span>{/if}
     {#if playing}<span class="eq" aria-hidden="true" transition:fade={{ duration: 150 * motion }}>
         <i></i><i></i><i></i>
       </span>{/if}
@@ -318,6 +328,11 @@
     color: #fff;
     backdrop-filter: blur(6px);
     pointer-events: none;
+  }
+  .upcoming-badge {
+    background: var(--panel);
+    color: var(--accent);
+    font-weight: 600;
   }
   .fresh-badge {
     background: var(--accent);

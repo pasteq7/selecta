@@ -38,6 +38,7 @@
     type EmptyKind,
     type FollowedArtist,
     type FollowingFeed,
+    type FollowSuggestion,
     type Found,
     type LookupState,
     type Preferences,
@@ -207,11 +208,16 @@
     counts = $state({ album: 0, ep: 0, single: 0 }),
     kind = $state(''),
     followed = $state<number[]>([]),
+    followedSingles = $state<number[]>([]),
+    feedUpcoming = $state<Record<string, string>>({}),
+    autoWish = $state(false),
+    suggestions = $state<FollowSuggestion[] | null>(null),
     feedArtists = $state<FollowedArtist[]>([]),
     feedFresh = $state<string[]>([]),
     feedLoaded = $state(false),
     feedChecking = $state(false),
     lastAutoFeed = 0,
+    lastFollowPoll = 0,
     searchEpoch = 0;
   const pickLabel = $derived(
     typeof pick === 'number'
@@ -274,7 +280,10 @@
       if (token !== searchEpoch || lane !== 'following') return;
       searchMode = true;
       feedArtists = f.artists;
-      followed = f.artists.map((a) => a.id);
+      setFollowedList(f.artists);
+      feedUpcoming = f.upcoming;
+      autoWish = f.autoWish;
+      if (!f.artists.length && suggestions === null) void loadSuggestions();
       feedFresh = check ? [...new Set([...feedFresh, ...f.fresh])] : f.fresh;
       followNew = 0;
       showFound({ artists: [], records: f.records, owned: [], counts: { album: 0, ep: 0, single: 0 }, kind: '' });
@@ -334,9 +343,14 @@
     kind = '';
     showFound({ artists: [], records: albumMatches, owned: [], counts, kind });
   }
+  function setFollowedList(list: FollowedArtist[]) {
+    followed = list.map((a) => a.id);
+    followedSingles = list.filter((a) => a.singles).map((a) => a.id);
+    if (lane === 'following') feedArtists = list;
+  }
   async function loadFollowing() {
     try {
-      followed = (await act<FollowedArtist[]>('following')).map((a) => a.id);
+      setFollowedList(await act<FollowedArtist[]>('following'));
     } catch (e) {
       failure(e);
     }
@@ -344,10 +358,57 @@
   async function setFollow(id: number, name: string, follow: boolean) {
     try {
       const list = await act<FollowedArtist[]>(follow ? 'follow' : 'unfollow', follow ? { id, name } : { id });
-      followed = list.map((a) => a.id);
+      setFollowedList(list);
       notice = follow ? `Following ${name}.` : `Stopped following ${name}.`;
+      // Unfollowed artists may be worth suggesting again.
+      if (!follow) suggestions = null;
       if (lane === 'following') void loadFeed();
     } catch (e) {
+      failure(e);
+    }
+  }
+  async function setSingles(id: number, name: string, on: boolean) {
+    try {
+      setFollowedList(await act<FollowedArtist[]>('followSingles', { id, on }));
+      notice = on ? `New singles by ${name} will show in Following too.` : `Only albums and EPs by ${name} will show.`;
+    } catch (e) {
+      failure(e);
+    }
+  }
+  async function setAutoWish(on: boolean) {
+    try {
+      autoWish = await act<boolean>('followAutoWish', { on });
+      notice = on ? 'New releases will be saved to your Wishlist.' : 'New releases will only show here.';
+    } catch (e) {
+      failure(e);
+    }
+  }
+  async function loadSuggestions() {
+    try {
+      suggestions = await act<FollowSuggestion[]>('followSuggestions');
+    } catch (e) {
+      suggestions = [];
+      failure(e);
+    }
+  }
+  /** Follows a library artist by exact catalog name; with no exact match, Search lets the listener pick. */
+  async function followName(name: string) {
+    try {
+      const r = await act<{ followed: number | null; artists: FollowedArtist[] }>('followByName', { name });
+      if (r.followed === null) {
+        suggestions = suggestions?.filter((s) => s.name !== name) ?? null;
+        setLane('search');
+        query = name;
+        searchBusy = false;
+        await search();
+        notice = `No catalog artist is named exactly ${name}. Pick the right one and use Follow.`;
+        return;
+      }
+      setFollowedList(r.artists);
+      suggestions = suggestions?.filter((s) => s.name !== name) ?? null;
+      notice = `Following ${name}.`;
+    } catch (e) {
+      suggestions = suggestions?.filter((s) => s.name !== name) ?? null;
       failure(e);
     }
   }
@@ -567,6 +628,16 @@
       if (!active) return;
       youtubeReady = s.youtubeReady;
       followNew = s.followNew;
+      // While a newly followed artist's discography is being recorded, refresh the list so the status moves on.
+      if (
+        shown &&
+        lane === 'following' &&
+        feedArtists.some((a) => a.checked === null) &&
+        Date.now() - lastFollowPoll > 4000
+      ) {
+        lastFollowPoll = Date.now();
+        void loadFollowing();
+      }
       // New releases arriving while the feed is on screen show at once (once per count, so a failure does not loop).
       if (s.followNew && s.followNew !== lastAutoFeed && shown && tab === 'discover' && lane === 'following') {
         lastAutoFeed = s.followNew;
@@ -1316,8 +1387,10 @@
           onartist={(id, type) => openArtist(id, undefined, type)}
           onalbums={openAlbums}
           {followed}
+          singles={followedSingles}
           {followNew}
           onfollow={setFollow}
+          onsingles={setSingles}
           {motion}
         />
         {#if mode === 'following'}<FollowingPanel
@@ -1331,6 +1404,11 @@
             oncheck={() => loadFeed(true)}
             onartist={openFollowed}
             onunfollow={(a) => setFollow(a.id, a.name, false)}
+            {autoWish}
+            {suggestions}
+            onautowish={setAutoWish}
+            onsuggest={loadSuggestions}
+            onfollowname={followName}
           />{/if}
         {#if mode === 'taste'}
           <DiscoveryTuning
@@ -1487,6 +1565,7 @@
                   pending={pendingId === r.id}
                   owned={isOwned(r)}
                   fresh={mode === 'following' && feedFresh.includes(r.id)}
+                  upcoming={mode === 'following' ? feedUpcoming[r.id] : undefined}
                   playable={playable(r)}
                   checking={checkingNow(r)}
                   lookup={lookupState(r)}

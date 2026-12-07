@@ -66,10 +66,20 @@ export type Found = {
 export type DiscoverMode = 'catalog' | 'following' | 'ask' | 'taste';
 
 /** An artist the listener follows; `checked` is null until their releases are first recorded. */
-export type FollowedArtist = { id: number; name: string; added: number; checked: number | null };
+export type FollowedArtist = { id: number; name: string; added: number; checked: number | null; singles: boolean };
+
+/** A library artist worth following: how much of them is owned, played and liked. */
+export type FollowSuggestion = { name: string; albums: number; plays: number; likes: number };
 
 /** The Following feed: followed artists and their new releases (`fresh`: arrived since the last visit). */
-export type FollowingFeed = { artists: FollowedArtist[]; records: DiscoveryRecord[]; fresh: string[] };
+export type FollowingFeed = {
+  artists: FollowedArtist[];
+  records: DiscoveryRecord[];
+  fresh: string[];
+  /** Release dates (YYYY-MM-DD) of records not out yet, by record id. */
+  upcoming: Record<string, string>;
+  autoWish: boolean;
+};
 
 /** Which empty-state card (if any) the discover tab shows. */
 export type EmptyKind = 'scope' | 'press' | 'ask' | 'search' | null;

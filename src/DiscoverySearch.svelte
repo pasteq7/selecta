@@ -72,7 +72,9 @@
     onalbums,
     followed = [],
     followNew = 0,
+    singles = [],
     onfollow,
+    onsingles,
     motion = 1,
   }: {
     mode: DiscoverMode;
@@ -105,12 +107,16 @@
     followed?: number[];
     /** New releases from followed artists not seen yet, shown on the Following lane. */
     followNew?: number;
+    /** Followed artists whose new singles are announced too. */
+    singles?: number[];
+    onsingles: (id: number, name: string, on: boolean) => void;
     onfollow: (id: number, name: string, follow: boolean) => void;
     motion?: number;
   } = $props();
   const current = $derived(LANES.find((l) => l.mode === mode) ?? LANES[0]);
   const artist = $derived(typeof pick === 'number' ? hits.find((h) => h.id === pick) : undefined);
   const following = $derived(!!artist && followed.includes(artist.id));
+  const singlesOn = $derived(!!artist && singles.includes(artist.id));
 </script>
 
 <div class="source-row dsc">
@@ -226,7 +232,17 @@
         onclick={() => artist && onfollow(artist.id, artist.name, !following)}
       >
         {#if !following}<Icon name="plus" size={13} />{/if}{following ? 'Following' : 'Follow'}
-      </button>{/if}
+      </button>{#if following}<button
+          class="follow singles"
+          class:on={singlesOn}
+          aria-pressed={singlesOn}
+          title={singlesOn
+            ? 'New singles show in Following too. Click for albums and EPs only.'
+            : 'Show new singles in Following too, not only albums and EPs'}
+          onclick={() => artist && onsingles(artist.id, artist.name, !singlesOn)}
+        >
+          {singlesOn ? '✓ Singles too' : 'Singles too'}
+        </button>{/if}{/if}
     {#if typeof pick === 'number' && counts.album + counts.ep + counts.single > 0}<div
         class="distance"
         role="radiogroup"
@@ -423,6 +439,13 @@
     font-size: 12px;
   }
   .follow.on {
+    border-color: color-mix(in srgb, var(--accent) 45%, transparent);
+    color: var(--accent);
+  }
+  .follow.singles:not(.on) {
+    color: var(--muted);
+  }
+  .follow.singles.on:hover {
     border-color: color-mix(in srgb, var(--accent) 45%, transparent);
     color: var(--accent);
   }

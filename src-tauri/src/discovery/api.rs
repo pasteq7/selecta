@@ -157,6 +157,17 @@ pub enum Action {
         #[serde(default)]
         check: bool,
     },
+    FollowSingles {
+        id: i64,
+        on: bool,
+    },
+    FollowAutoWish {
+        on: bool,
+    },
+    FollowSuggestions {},
+    FollowByName {
+        name: String,
+    },
     Send {
         id: String,
         program_id: u64,
@@ -293,6 +304,13 @@ pub async fn discovery_action(
             .following_feed(check)
             .await
             .and_then(|v| serde_json::to_value(v).map_err(err))
+            .map_err(Into::into);
+    }
+    if let Action::FollowByName { name } = &action {
+        let id = s.follow_by_name(name).await.map_err(Fault::from)?;
+        return s
+            .following()
+            .map(|artists| json!({ "followed": id, "artists": artists }))
             .map_err(Into::into);
     }
     if let Action::Follow { id, name } = &action {
@@ -454,6 +472,7 @@ pub async fn discovery_action(
             | Action::SearchCatalog { .. }
             | Action::ArtistAlbums { .. }
             | Action::Follow { .. }
+            | Action::FollowByName { .. }
             | Action::FollowingFeed { .. } => unreachable!(),
             Action::Export { csv } => export_wishlist(&s, &window, csv)?,
             Action::Unfollow { id } => {
@@ -461,6 +480,17 @@ pub async fn discovery_action(
                 serde_json::to_value(s.following()?).map_err(err)?
             }
             Action::Following {} => serde_json::to_value(s.following()?).map_err(err)?,
+            Action::FollowSingles { id, on } => {
+                s.set_singles(id, on)?;
+                serde_json::to_value(s.following()?).map_err(err)?
+            }
+            Action::FollowAutoWish { on } => {
+                s.set_auto_wish(on)?;
+                json!(on)
+            }
+            Action::FollowSuggestions {} => {
+                serde_json::to_value(s.follow_suggestions()?).map_err(err)?
+            }
             Action::Folders {
                 root_id,
                 offset,
