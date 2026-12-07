@@ -14,6 +14,7 @@ Older releases are archived by minor version: [0.1.x](docs/changelog/0.1.md).
 - Following can save new releases to your Wishlist, shows the date of releases not out yet, suggests artists from your library to follow, and has a Singles too switch on each followed artist's page.
 - One artist menu everywhere (Show, Play, Mix, Follow, Open discography): right-click an artist, use Artist ▸ in album and track menus, or click the artist's name in an open album, the player or Theater.
 - Track menus have Show album. Rows in Recent, the queue and Stats now have the same right-click menus as the Library.
+- Stats genres and Recap cards (top artist, tracks, albums, genres) have right-click menus too, with Show genre; choosing Show artist or Show album from a Recap closes it on the way.
 - A filter bar above the library shows every active filter with its own ×, and Show all returns to the whole library in one click.
 - Recent has a Liked view: your liked tracks, most recently liked first, with a ♥ to unlike. Tracks liked before this update are listed under Earlier.
 - Edit album metadata shows the genres already in your library under the Genre field: click one to use it, or type to narrow the list.

@@ -82,7 +82,7 @@
     <div class="card-head"><h2>Genres</h2></div>
     <ul class="genres">
       {#each data.topGenres as genre (genre.name)}
-        <li title={`${genre.name} · ${plural(genre.plays, 'play')} · ${hours(genre.heardMs)}`}>
+        <li title={`${genre.name} · ${plural(genre.plays, 'play')} · ${hours(genre.heardMs)}`} data-genre={genre.name}>
           <span class="name">
             <button class="gplay" aria-label={`Play ${genre.name}`} {disabled} onclick={() => onplaygenre(genre.name)}>
               ▶

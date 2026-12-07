@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount, tick } from 'svelte';
+  import { onMount, tick, untrack } from 'svelte';
   import { invoke } from '@tauri-apps/api/core';
   import { listen } from '@tauri-apps/api/event';
   import AlbumGrid from './AlbumGrid.svelte';
@@ -223,6 +223,17 @@
     };
   });
   let recap = $state<RecapPeriod | null>(null);
+  // Recap covers the window: a menu choice that moves elsewhere (Show artist, album or genre, Open discography)
+  // closes it so the destination is in view. Playing from it does not.
+  let recapPlace = '';
+  $effect(() => {
+    const place = [lib.screen, lib.artist, lib.albumKey, lib.genre, lib.unknownGenre, lib.composer, lib.conductor].join(
+      '|'
+    );
+    if (place === recapPlace) return;
+    recapPlace = place;
+    untrack(() => (recap = null));
+  });
   // Mood mix dialog from the sidebar button: it offers what the Library is showing as a source.
   function openMix() {
     const context: { label: string; filter: Partial<Filter> } | null =
@@ -242,6 +253,13 @@
     void addToPlaylist(null, { ids }, `${name} · ${new Date().toLocaleDateString()}`);
 </script>
 
+{#if recap}{#key recap.kind + recap.key}<Recap
+      period={recap}
+      disabled={lib.locked}
+      onclose={() => (recap = null)}
+      onplaytrack={playTopTrack}
+      onsave={saveTop}
+    />{/key}{/if}
 {#if lib.context}<ContextMenu
     x={lib.context.x}
     y={lib.context.y}
@@ -253,13 +271,6 @@
       if (restore) origin?.focus();
     }}
   />{/if}
-{#if recap}{#key recap.kind + recap.key}<Recap
-      period={recap}
-      disabled={lib.locked}
-      onclose={() => (recap = null)}
-      onplaytrack={playTopTrack}
-      onsave={saveTop}
-    />{/key}{/if}
 {#if lib.mixDialog}<MixDialog
     context={lib.mixDialog.context}
     seed={lib.mixDialog.seed ?? null}

@@ -4,6 +4,7 @@ import { lyricsView } from '../lyrics.svelte';
 import {
   playGenre,
   selectAlbum,
+  selectGenre,
   selectArtist,
   selectComposer,
   selectConductor,
@@ -84,7 +85,7 @@ export function shortcut(e: KeyboardEvent) {
   }
   if (e.key === 'ContextMenu' || (e.shiftKey && e.key === 'F10')) {
     const origin = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    if (origin?.closest('[data-track-id],.album-cover,.group-open,.genre-name[data-genre],[data-side]')) {
+    if (origin?.closest('[data-track-id],.album-cover,.group-open,[data-genre],[data-side]')) {
       e.preventDefault();
       const bounds = origin.getBoundingClientRect();
       origin.dispatchEvent(
@@ -122,9 +123,7 @@ export function shortcut(e: KeyboardEvent) {
 export function openContext(event: MouseEvent) {
   const origin =
     event.target instanceof Element
-      ? event.target.closest<HTMLElement>(
-          '[data-track-id],.album-cover,.group-open,.genre-name[data-genre],[data-side]'
-        )
+      ? event.target.closest<HTMLElement>('[data-track-id],.album-cover,.group-open,[data-genre],[data-side]')
       : null;
   if (!origin) {
     // Hide the browser's own menu (Back, Print, Inspect…) except in text fields.
@@ -157,6 +156,10 @@ export function openContext(event: MouseEvent) {
     const name = origin.dataset.genre;
     title = name || 'Unknown genre';
     actions = [
+      // The sidebar's genres show with a click; elsewhere (Stats, Recap) the menu offers it.
+      ...(origin.classList.contains('genre-name')
+        ? []
+        : [{ label: 'Show genre', run: () => void selectGenre(name, !name) }]),
       { label: 'Play genre', run: () => void playGenre(name) },
       { label: 'Add to playlist', submenu: playlistMenu({ request: libRequest({ genre: name }) }) },
       { label: 'Use as Discovery Reference', run: () => useReference({ kind: 'genre', name, label: title }) },
