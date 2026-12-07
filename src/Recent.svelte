@@ -1,6 +1,7 @@
 <script lang="ts">
   import { invoke } from '@tauri-apps/api/core';
   import AlbumGrid from './AlbumGrid.svelte';
+  import RecentLiked from './RecentLiked.svelte';
   import RecentPlayed from './RecentPlayed.svelte';
   import { dateBucket } from './lib/dateBuckets';
   import { libraryChanged, libraryWindow } from './lib/libraryPages';
@@ -32,14 +33,17 @@
     onplaytrack: (t: { id: number; title: string; albumKey: string | null }) => void;
     onplayalbum: (key: string, label: string) => void;
   } = $props();
-  let playedSummary = $state('');
-  // Recently added albums or recently played tracks; the choice is remembered.
+  let playedSummary = $state(''),
+    likedSummary = $state('');
+  // Recently added albums, recently played tracks or recently liked tracks; the choice is remembered.
+  type Mode = 'added' | 'played' | 'liked';
   const modeKey = 'selecta.recentMode';
-  let mode = $state<'added' | 'played'>('added');
+  let mode = $state<Mode>('added');
   try {
-    if (localStorage.getItem(modeKey) === 'played') mode = 'played';
+    const saved = localStorage.getItem(modeKey);
+    if (saved === 'played' || saved === 'liked') mode = saved;
   } catch {}
-  function pickMode(next: 'added' | 'played') {
+  function pickMode(next: Mode) {
     mode = next;
     try {
       localStorage.setItem(modeKey, next);
@@ -267,9 +271,13 @@
 <section class="recent results" aria-busy={loading}>
   <header class="heading">
     <div class="title">
-      <h1>{mode === 'added' ? 'Recently added' : 'Recently played'}</h1>
-      {#if mode === 'added' ? total : playedSummary}<small>
-          {mode === 'added' ? `${total.toLocaleString()} ${total === 1 ? 'album' : 'albums'}` : playedSummary}
+      <h1>{mode === 'added' ? 'Recently added' : mode === 'played' ? 'Recently played' : 'Recently liked'}</h1>
+      {#if mode === 'added' ? total : mode === 'played' ? playedSummary : likedSummary}<small>
+          {mode === 'added'
+            ? `${total.toLocaleString()} ${total === 1 ? 'album' : 'albums'}`
+            : mode === 'played'
+              ? playedSummary
+              : likedSummary}
         </small>{/if}
     </div>
     <div class="modes" role="group" aria-label="Recent view">
@@ -281,6 +289,12 @@
         onclick={() => pickMode('played')}
       >
         Played
+      </button><button
+        class:selected={mode === 'liked'}
+        aria-pressed={mode === 'liked'}
+        onclick={() => pickMode('liked')}
+      >
+        Liked
       </button>
     </div>
   </header>
@@ -302,6 +316,14 @@
       {onplaytrack}
       {onplayalbum}
       bind:summary={playedSummary}
+      onadded={() => pickMode('added')}
+    />{:else if mode === 'liked'}<RecentLiked
+      {disabled}
+      {currentId}
+      {revision}
+      {onplaytrack}
+      {onlike}
+      bind:summary={likedSummary}
       onadded={() => pickMode('added')}
     />{:else}
     {#if error}<div class="note" role="alert">

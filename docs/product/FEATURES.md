@@ -46,7 +46,7 @@ Current behaviour and the design decisions behind it, by area. Native boundaries
 
 - Genre Play (and All genres) plays the whole genre across roots in the saved shuffle mode, clears incompatible search/filters, expands the current album and scrolls to the track, even with Follow off. All genres uses a null genre filter, distinct from the empty-string Unknown genre.
 - During shuffled playback the Library reveals the current album even with Follow off, clearing filters only when needed. Non-shuffled playback follows the Follow preference. Automatic follow is skipped for 8 s after the reader scrolls the collection; short moves glide, long ones jump.
-- Recent is its own title-bar tab: albums newest-added first under Today / Yesterday / This week / This month / month headings; click opens the album in Library, ▶ plays it, and Library filters are left alone. Added times persist through rescans and moves.
+- Recent is its own title-bar tab: albums newest-added first under Today / Yesterday / This week / This month / month headings; click opens the album in Library, ▶ plays it, and Library filters are left alone. Added times persist through rescans and moves. Its Liked view lists liked tracks newest like first under the same date headings (tracks liked before like times were kept sit under Earlier); click plays one and the ♥ unlikes it.
 
 ### Library reliability
 

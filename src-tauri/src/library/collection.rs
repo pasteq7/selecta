@@ -177,6 +177,38 @@ pub fn like(lib: &Library, id: i64, liked: bool) -> Result<Value> {
     tx.commit().map_err(err)?;
     Ok(json!({"track":query::track(lib,id)?,"revision":rev}))
 }
+/// Liked tracks newest like first. Tracks liked before like times were kept have `at` 0 and
+/// come last. `before` is the previous page's last (at, id).
+pub fn recent_likes(lib: &Library, before: Option<(i64, i64)>, limit: i64) -> Result<Value> {
+    let limit = limit.clamp(1, 200);
+    let db = lib.connect()?;
+    let (at, id) = before.unwrap_or((i64::MAX, i64::MAX));
+    let rows = db
+        .prepare(
+            "SELECT id,liked_at,title,artist,album,art_key,album_key FROM library_tracks
+             WHERE removed=0 AND favorite=1 AND (liked_at<?1 OR (liked_at=?1 AND id<?2))
+             ORDER BY liked_at DESC,id DESC LIMIT ?3",
+        )
+        .map_err(err)?
+        .query_map(params![at, id, limit + 1], |r| {
+            Ok(json!({"id":r.get::<_,i64>(0)?,"at":r.get::<_,i64>(1)?,"title":r.get::<_,String>(2)?,
+                "artist":r.get::<_,String>(3)?,"album":r.get::<_,String>(4)?,
+                "artKey":r.get::<_,Option<String>>(5)?,"albumKey":r.get::<_,String>(6)?}))
+        })
+        .map_err(err)?
+        .collect::<std::result::Result<Vec<_>, _>>()
+        .map_err(err)?;
+    let more = rows.len() as i64 > limit;
+    let tracks: Vec<_> = rows.into_iter().take(limit as usize).collect();
+    let total: i64 = db
+        .query_row(
+            "SELECT count(*) FROM library_tracks WHERE removed=0 AND favorite=1",
+            [],
+            |r| r.get(0),
+        )
+        .map_err(err)?;
+    Ok(json!({"tracks":tracks,"more":more,"total":total}))
+}
 fn path_text(raw: &str) -> Option<String> {
     let raw = raw.trim().trim_matches('"');
     let path = if raw.to_ascii_lowercase().starts_with("file:") {

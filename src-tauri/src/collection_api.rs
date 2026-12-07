@@ -234,6 +234,11 @@ pub enum Action {
         before_at: Option<i64>,
         before_id: Option<i64>,
     },
+    /// Liked tracks, most recently liked first; `before_at`/`before_id` continue after the previous page.
+    RecentLikes {
+        before_at: Option<i64>,
+        before_id: Option<i64>,
+    },
     /// Months and years with enough plays for a recap.
     Recaps {
         offset: i64,
@@ -423,6 +428,10 @@ pub async fn collection_action(
                 before_at,
                 before_id,
             } => library::listens::recent(&lib, before_at.zip(before_id), 100),
+            Action::RecentLikes {
+                before_at,
+                before_id,
+            } => library::collection::recent_likes(&lib, before_at.zip(before_id), 100),
             Action::Recaps { offset } => library::listens::recaps(&lib, offset, 20),
             Action::Duplicates { offset } => library::duplicates::find(&lib, offset)
                 .and_then(|p| serde_json::to_value(p).map_err(library::err)),

@@ -103,6 +103,9 @@ pub fn initialize(db: &Connection) -> Result<()> {
         ("library_tracks", "performer", "TEXT NOT NULL DEFAULT ''"),
         // Unix seconds when the track was last flagged removed (set by trigger); 0 = unknown.
         ("library_tracks", "removed_at", "INTEGER NOT NULL DEFAULT 0"),
+        // Unix seconds when the track was last liked (set by trigger); 0 = not liked, or liked
+        // before this column existed.
+        ("library_tracks", "liked_at", "INTEGER NOT NULL DEFAULT 0"),
         ("library_tracks", "work", "TEXT NOT NULL DEFAULT ''"),
         ("library_tracks", "movement", "TEXT NOT NULL DEFAULT ''"),
         (
@@ -137,6 +140,8 @@ pub fn initialize(db: &Connection) -> Result<()> {
         CREATE INDEX IF NOT EXISTS idx_library_added ON library_tracks(removed,added_at DESC,id DESC);
         CREATE INDEX IF NOT EXISTS idx_library_art ON library_tracks(art_key,folder_id,id);
         CREATE TRIGGER IF NOT EXISTS tracks_removed_at AFTER UPDATE OF removed ON library_tracks WHEN new.removed=1 AND old.removed=0 BEGIN UPDATE library_tracks SET removed_at=CAST(strftime('%s','now') AS INTEGER) WHERE id=new.id; END;
+        CREATE TRIGGER IF NOT EXISTS tracks_liked_at AFTER UPDATE OF favorite ON library_tracks WHEN new.favorite!=old.favorite BEGIN UPDATE library_tracks SET liked_at=CASE WHEN new.favorite=1 THEN CAST(strftime('%s','now') AS INTEGER) ELSE 0 END WHERE id=new.id; END;
+        CREATE INDEX IF NOT EXISTS idx_library_liked ON library_tracks(removed,favorite,liked_at DESC,id DESC);
         CREATE INDEX IF NOT EXISTS idx_library_composer ON library_tracks(removed,composer_sort,album_sort,disc,track,id);
         CREATE INDEX IF NOT EXISTS idx_library_conductor ON library_tracks(removed,conductor_sort,album_sort,disc,track,id);
         -- Covers the genre facet: few distinct genres means it reads every row, and without `genre` in an index that is a full table read (about 1 s on a cold disk at 20k tracks).
@@ -292,6 +297,33 @@ mod tests {
             .unwrap();
         assert_eq!(purge_removed(&mut db, 1_000, 500).unwrap(), 0);
         assert_eq!(count(&db, "SELECT removed_at FROM library_tracks"), 1_000);
+    }
+
+    #[test]
+    fn liking_stamps_and_unliking_clears_the_like_time() {
+        let db = Connection::open_in_memory().unwrap();
+        initialize(&db).unwrap();
+        db.execute_batch("INSERT INTO roots(id,path,path_key,label,status) VALUES(1,'p','p','l','online');
+            INSERT INTO folders(id,root_id,relative,path_key,name) VALUES(1,1,'','','');
+            INSERT INTO library_tracks(id,root_id,folder_id,relative,path_key,folder_key,size,mtime,created,title,artist,album,album_artist,genre,format,metadata_status,album_key,edition,title_sort,artist_sort,album_sort,genre_sort,search_text,seen) VALUES(1,1,1,'1','1','',1,'1','1','t','a','b','a','g','wav','ok','k','','','','','','t',1);").unwrap();
+        let at = |db: &Connection| {
+            db.query_row("SELECT liked_at FROM library_tracks WHERE id=1", [], |r| {
+                r.get::<_, i64>(0)
+            })
+            .unwrap()
+        };
+        db.execute("UPDATE library_tracks SET favorite=1 WHERE id=1", [])
+            .unwrap();
+        assert!(at(&db) > 0, "trigger stamps like time");
+        // Rewriting the same flag (an edit, a rescan) keeps the original time.
+        db.execute("UPDATE library_tracks SET liked_at=5 WHERE id=1", [])
+            .unwrap();
+        db.execute("UPDATE library_tracks SET favorite=1 WHERE id=1", [])
+            .unwrap();
+        assert_eq!(at(&db), 5);
+        db.execute("UPDATE library_tracks SET favorite=0 WHERE id=1", [])
+            .unwrap();
+        assert_eq!(at(&db), 0);
     }
 
     #[test]
