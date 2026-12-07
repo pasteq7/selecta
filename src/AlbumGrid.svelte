@@ -4,6 +4,7 @@
   import { slide } from 'svelte/transition';
   import { glide, revealCollection, albumSpaceBefore, albumIndexAt } from './lib/collectionScroll';
   import Thumbnail from './Thumbnail.svelte';
+  import { menuUnder } from './lib/menuUnder';
   import { albumMorph } from './lib/albumMorph';
   import { largestCachedArtwork } from './lib/thumbnails';
   import { invoke } from '@tauri-apps/api/core';
@@ -62,13 +63,6 @@
     else if (inline) shown = inline;
   });
   const stale = $derived(!!shown && !inline);
-  // The artist's menu (show, follow, discography) opens under the name, from a click or the keyboard.
-  function artistMenu(e: MouseEvent & { currentTarget: HTMLElement }) {
-    const b = e.currentTarget.getBoundingClientRect();
-    e.currentTarget.dispatchEvent(
-      new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: b.left, clientY: b.bottom + 4 })
-    );
-  }
   // The album key's third part is the grouped artist; regrouping sets it to 'various artists' for compilations.
   const various = (album: Group) => {
     try {
@@ -533,9 +527,9 @@
                   class="album-artist"
                   data-side="artist"
                   data-label={album.artist}
-                  title={`${album.artist}: show, follow or open discography`}
+                  title={`${album.artist}: show, play or follow`}
                   aria-haspopup="menu"
-                  onclick={artistMenu}
+                  onclick={menuUnder}
                 >
                   {album.artist}
                 </button>

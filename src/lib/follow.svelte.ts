@@ -19,6 +19,11 @@ export function nameKey(name: string) {
 
 const NOT_ARTISTS = new Set(['variousartists', 'various', 'va', 'unknownartist', 'unknown', '']);
 
+/** False for "Various Artists", "Unknown artist" and empty names: not one artist to show or follow. */
+export function isArtistName(name: string) {
+  return !NOT_ARTISTS.has(nameKey(name));
+}
+
 /** The followed artist a library name stands for, if any. */
 export function followedNamed(name: string) {
   const key = nameKey(name);

@@ -16,6 +16,7 @@
   import AlbumMatch from './AlbumMatch.svelte';
   import Transfers from './Transfers.svelte';
   import Discovery from './Discovery.svelte';
+  import FilterBar from './FilterBar.svelte';
   import Sidebar from './Sidebar.svelte';
   import ViewPanel from './ViewPanel.svelte';
   import PlaylistDialog from './PlaylistDialog.svelte';
@@ -443,7 +444,7 @@
                 origin,
               };
             }}
-          />{/if}
+          />{:else}<FilterBar />{/if}
         <section class="collection" aria-busy={lib.loading}>
           <div
             class="results"

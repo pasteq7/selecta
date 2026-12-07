@@ -30,6 +30,11 @@ export function setViewMode(next: ViewMode) {
   else apply();
 }
 
+/** Show artist / album / composer come from Theater too: leave it so the library they open is in view. */
+function showLibraryView() {
+  if (lib.viewMode === 'theater') setViewMode('full');
+}
+
 // Global "Toggle Theater" hotkey: Theater ↔ Full.
 export function toggleTheater() {
   if (document.querySelector('dialog[open]')) return;
@@ -420,6 +425,12 @@ export async function selectArtist(name: string) {
   lib.composer = '';
   lib.conductor = '';
   lib.screen = 'library';
+  showLibraryView();
+  // In the Artists view the filter would leave a single card: show the artist's albums instead.
+  if (lib.view === 'artists') {
+    lib.view = 'albums';
+    lib.sort = 'album';
+  }
   await load(true, 'artist');
 }
 
@@ -436,6 +447,7 @@ export async function selectPerson(kind: 'composer' | 'conductor', name: string)
   lib.composer = kind === 'composer' ? name : '';
   lib.conductor = kind === 'conductor' ? name : '';
   lib.screen = 'library';
+  showLibraryView();
   await load(true, kind);
 }
 export const selectComposer = (name: string) => selectPerson('composer', name);
@@ -455,6 +467,7 @@ export async function selectAlbum(key: string, label = '') {
   lib.albumKey = key;
   lib.albumLabel = label;
   lib.screen = 'library';
+  showLibraryView();
   await load(true, 'album');
   if (lib.view === 'albums') {
     const group = lib.page?.groups.find((g) => g.key === key);
@@ -520,6 +533,33 @@ export function setQuality(value: string) {
   lib.quality = value;
   lib.screen = 'library';
   void load(true, 'quality filter');
+}
+
+export type FilterField =
+  'genre' | 'artist' | 'composer' | 'conductor' | 'album' | 'quality' | 'root' | 'years' | 'rating' | 'artwork';
+
+/** Removes one filter from the filter bar, keeping the others. */
+export function clearFilter(field: FilterField) {
+  clearTimeout(lib.debounce);
+  lib.followRequest++;
+  if (field === 'genre') {
+    lib.genre = '';
+    lib.unknownGenre = false;
+  } else if (field === 'artist') lib.artist = '';
+  else if (field === 'composer') lib.composer = '';
+  else if (field === 'conductor') lib.conductor = '';
+  else if (field === 'album') {
+    lib.albumKey = '';
+    lib.albumLabel = '';
+  } else if (field === 'quality') lib.quality = '';
+  else if (field === 'root') lib.rootId = null;
+  else if (field === 'years') {
+    lib.yearFrom = '';
+    lib.yearTo = '';
+  } else if (field === 'rating') lib.minRating = 0;
+  else lib.missingArtwork = false;
+  lib.screen = 'library';
+  void load(true, `clear ${field}`);
 }
 
 export function clearFilters() {

@@ -3,6 +3,7 @@
   import { fade, fly } from 'svelte/transition';
   import { artworkPalette, type RGB } from './lib/palette';
   import Thumbnail from './Thumbnail.svelte';
+  import { menuUnder } from './lib/menuUnder';
   import Icon from './Icon.svelte';
   import TheaterSpectrum from './TheaterSpectrum.svelte';
   import TheaterSmoke from './TheaterSmoke.svelte';
@@ -419,6 +420,9 @@
           data-track-id={session?.preview ? undefined : session?.current?.id}
           data-liked={session?.current?.favorite}
           data-title={session?.current?.title}
+          data-artist={session?.current?.artist}
+          data-album={session?.current?.album}
+          data-album-key={session?.current?.albumKey}
         >
           <span class="edge"></span><span class="sheen"></span>{#key pulse}{#if pulse > 0}<span class="flash"
               ></span>{/if}{/key}{#key session?.preview ? 'preview' : artKey}<div
@@ -441,11 +445,22 @@
               data-track-id={session.current.id}
               data-liked={session.current.favorite}
               data-title={session.current.title}
+              data-artist={session.current.artist}
+              data-album={session.current.album}
+              data-album-key={session.current.albumKey}
             >
               {session.current.title}
-            </strong>{#if session.current.artist}<span in:fade={{ duration: 500 }}>
+            </strong>{#if session.current.artist}<button
+                class="by"
+                in:fade={{ duration: 500 }}
+                data-side="artist"
+                data-label={session.current.artist}
+                aria-haspopup="menu"
+                title={`${session.current.artist}: show, play or follow`}
+                onclick={menuUnder}
+              >
                 {session.current.artist}
-              </span>{/if}{/key}{@render like()}{:else}<strong>Your music, ready.</strong><span>
+              </button>{/if}{/key}{@render like()}{:else}<strong>Your music, ready.</strong><span>
             Choose an album to get started.
           </span>{/if}
       </p>
@@ -915,7 +930,26 @@
     text-overflow: ellipsis;
     opacity: 0.72;
   }
-  .credit strong + span::before {
+  .credit .by {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    padding: 0;
+    border: 0;
+    background: none;
+    font: inherit;
+    color: inherit;
+    opacity: 0.72;
+    text-decoration: underline transparent;
+    text-underline-offset: 3px;
+  }
+  .credit .by:hover,
+  .credit .by:focus-visible {
+    opacity: 1;
+    text-decoration-color: currentColor;
+  }
+  .credit strong + span::before,
+  .credit strong + .by::before {
     content: '–';
     margin-right: 8px;
     opacity: 0.6;

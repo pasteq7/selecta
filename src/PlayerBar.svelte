@@ -2,6 +2,7 @@
   import { onMount, tick } from 'svelte';
   import { invoke } from '@tauri-apps/api/core';
   import Thumbnail from './Thumbnail.svelte';
+  import { menuUnder } from './lib/menuUnder';
   import { likeFxBar } from './lib/likeFx';
   import Equalizer from './Equalizer.svelte';
   import SignalPath from './SignalPath.svelte';
@@ -134,7 +135,7 @@
   const MINIMAL: Part[] = ['format', 'shuffle', 'likedOnly', 'eq', 'repeat', 'theater'];
   function openBarMenu(event: MouseEvent) {
     // Track details keep their own menu.
-    if (editing || (event.target instanceof Element && event.target.closest('[data-track-id]'))) return;
+    if (editing || (event.target instanceof Element && event.target.closest('[data-track-id],[data-side]'))) return;
     event.preventDefault();
     barMenu = { x: event.clientX, y: event.clientY };
   }
@@ -775,6 +776,9 @@
         data-track-id={session?.current?.id}
         data-liked={session?.current?.favorite}
         data-title={session?.current?.title}
+        data-artist={session?.current?.artist}
+        data-album={session?.current?.album}
+        data-album-key={session?.current?.albumKey}
         class="track-info"
         aria-label={`Details for ${session?.previewLabel ?? session?.current?.title ?? 'current track'}`}
         disabled={!session?.current || session.preview}
@@ -784,10 +788,17 @@
       >
         <strong>
           {session?.previewLabel ?? session?.current?.title ?? 'Your music, ready.'}
-        </strong>{#if !session?.preview}<small>
-            {session?.current?.artist ?? 'Choose an album to get started.'}
-          </small>{/if}
-      </button>{#if session?.preview}<span class="preview-tag">
+        </strong>{#if !session?.preview && !session?.current}<small>Choose an album to get started.</small>{/if}
+      </button>{#if !session?.preview && session?.current?.artist}<button
+          class="track-artist"
+          data-side="artist"
+          data-label={session.current.artist}
+          aria-haspopup="menu"
+          title={`${session.current.artist}: show, play or follow`}
+          onclick={menuUnder}
+        >
+          {session.current.artist}
+        </button>{/if}{#if session?.preview}<span class="preview-tag">
           <span class="preview-from"><Icon name="sparkle" size={10} />Discovery preview</span><button
             class="preview-exit"
             aria-label="Exit preview and return to your music"
@@ -1218,10 +1229,29 @@
     font-size: 13px;
     font-weight: 500;
   }
-  .track-info small {
+  .track-info small,
+  .track-artist {
     font-size: 11px;
     color: var(--muted);
     margin-top: 5px;
+  }
+  .track-artist {
+    display: block;
+    max-width: 100%;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    text-align: left;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    text-decoration: underline transparent;
+    text-underline-offset: 2px;
+  }
+  .track-artist:hover,
+  .track-artist:focus-visible {
+    color: var(--ink);
+    text-decoration-color: currentColor;
   }
   .transport {
     min-width: 0;
@@ -1652,7 +1682,8 @@
     .track-info strong {
       font-size: 12px;
     }
-    .track-info small {
+    .track-info small,
+    .track-artist {
       font-size: 10px;
     }
     .format-badge {

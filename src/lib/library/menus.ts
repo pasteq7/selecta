@@ -1,4 +1,4 @@
-import { type Filter, type View } from '../types';
+import { type Filter, type Group, type View } from '../types';
 import { lib, type MenuItem } from './store.svelte';
 import { lyricsView } from '../lyrics.svelte';
 import {
@@ -15,12 +15,42 @@ import {
   sidePlay,
   useReference,
 } from './navigation';
-import { followItems } from '../follow.svelte';
+import { followItems, isArtistName } from '../follow.svelte';
 import { exportPlaylist, moveItems, playlistMenu, removeFromPlaylist } from './playlists';
 import { expand, libRequest, request, reveal, scope } from './browse';
 import { enqueue, enqueueFilter, like, play, playFilter, revealFolder, revealGroupFolder } from './playback';
 
 const openMix = (label: string, filter: Partial<Filter>) => (lib.mixDialog = { context: { label, filter } });
+
+/**
+ * The one artist menu: the same items in the same order wherever an artist is right-clicked or clicked
+ * (Artists view, sidebar, an open album's artist, the player, and "Artist ▸" in album and track menus).
+ * `group` (Artists view) scopes play and queue to that exact artist group.
+ */
+export function artistActions(name: string, group?: Group): MenuItem[] {
+  const patch: Partial<Filter> = group ? { group: { kind: 'artist', key: group.key } } : { artist: name };
+  const items: MenuItem[] = [
+    { label: 'Show artist', run: () => void selectArtist(name) },
+    { label: 'Play artist', run: () => void playFilter(patch, name) },
+    { label: 'Add to queue', run: () => void enqueueFilter(patch) },
+    { label: 'Add to playlist', submenu: playlistMenu({ request: libRequest(patch) }) },
+    { label: 'Make a mix…', run: () => openMix(`Artist: ${name}`, patch) },
+  ];
+  if (group)
+    items.push({
+      label: 'Use as Discovery Reference',
+      run: () => useReference({ kind: 'artist', key: group.key, label: name }),
+    });
+  const [follow, ...rest] = followItems(name);
+  if (follow) items.push({ ...follow, separated: true }, ...rest);
+  return items;
+}
+
+/** "Artist: X ▸" in album and track menus, opening the artist menu; none for "Various Artists" and the like. */
+function artistEntry(name: string | null | undefined): MenuItem[] {
+  const clean = name?.trim() ?? '';
+  return isArtistName(clean) ? [{ label: `Artist: ${clean}`, submenu: artistActions(clean) }] : [];
+}
 
 export function shortcut(e: KeyboardEvent) {
   const viewKey = /^Digit([12])$/.exec(e.code)?.[1] ?? (['1', '2'].includes(e.key) ? e.key : '');
@@ -141,8 +171,8 @@ export function openContext(event: MouseEvent) {
       { label: 'Play album', run: () => void playFilter(patch, g.label) },
       { label: 'Add to queue', run: () => void enqueueFilter(patch) },
       { label: 'Add to playlist', submenu: playlistMenu({ request: libRequest(patch) }) },
+      ...artistEntry(g.artist),
       { label: 'Use as Discovery Reference', run: () => useReference({ kind: 'album', key: g.key, label: g.label }) },
-      ...followItems(g.artist ?? '', true),
       { label: 'Edit album metadata…', run: () => (lib.editingAlbum = g) },
       { label: 'Match album online…', run: () => (lib.matchingAlbum = g) },
       {
@@ -151,25 +181,25 @@ export function openContext(event: MouseEvent) {
       },
       { label: 'Open containing folder', run: () => void revealGroupFolder(g, true) },
     ];
-  } else if (group) {
+  } else if (group && lib.view === 'artists') {
     title = group.label;
-    const kind = lib.view === 'artists' ? 'artist' : 'album';
     actions = [
       { label: 'View tracks', run: () => void expand(group) },
-      { label: `Play ${kind}`, run: () => void play(false, null, scope(group)) },
+      ...artistActions(group.label, group),
+      { label: 'Open containing folder', separated: true, run: () => void revealGroupFolder(group) },
+    ];
+  } else if (group) {
+    title = group.label;
+    actions = [
+      { label: 'View tracks', run: () => void expand(group) },
+      { label: lib.view === 'albums' ? 'Play album' : 'Play folder', run: () => void play(false, null, scope(group)) },
       { label: 'Add to queue', run: () => void enqueue(null, scope(group)) },
       { label: 'Add to playlist', submenu: playlistMenu({ request: request(scope(group), 0, null) }) },
     ];
-    if (lib.view !== 'folders')
-      actions.push({
+    if (lib.view === 'albums')
+      actions.push(...artistEntry(group.artist), {
         label: 'Use as Discovery Reference',
-        run: () => useReference({ kind, key: group.key, label: group.label }),
-      });
-    if (lib.view === 'albums' && group.artist) actions.push(...followItems(group.artist, true));
-    if (lib.view === 'artists')
-      actions.push(...followItems(group.label), {
-        label: 'Make a mix…',
-        run: () => openMix(`Artist: ${group.label}`, { group: { kind: 'artist', key: group.key } }),
+        run: () => useReference({ kind: 'album', key: group.key, label: group.label }),
       });
     if (lib.view === 'albums')
       actions.push(
@@ -183,6 +213,9 @@ export function openContext(event: MouseEvent) {
     actions.push({ label: 'Open containing folder', run: () => void revealGroupFolder(group) });
   } else if (id > 0) {
     title = track?.title ?? origin.dataset.title ?? 'Current track';
+    const artist = track?.artist ?? origin.dataset.artist;
+    const albumKey = track?.albumKey ?? origin.dataset.albumKey;
+    const albumName = track?.album ?? origin.dataset.album ?? '';
     actions = [
       { label: 'Play track', run: () => void play(false, id) },
       { label: 'Add to queue', run: () => void enqueue(id) },
@@ -191,6 +224,16 @@ export function openContext(event: MouseEvent) {
         label: (track?.favorite ?? origin.dataset.liked === 'true') ? 'Unlike track' : 'Like track',
         run: () => void like(id, !(track?.favorite ?? origin.dataset.liked === 'true')),
       },
+      ...(albumKey
+        ? [
+            {
+              label: albumName ? `Show album: ${albumName}` : 'Show album',
+              separated: true,
+              run: () => void selectAlbum(albumKey, albumName),
+            },
+          ]
+        : []),
+      ...artistEntry(artist),
       { label: 'Use as Discovery Reference', run: () => useReference({ kind: 'track', id, label: title }) },
       { label: 'Make a mix like this…', run: () => (lib.mixDialog = { context: null, seed: id }) },
       {
@@ -238,17 +281,7 @@ export function sideActions(origin: HTMLElement): MenuItem[] {
       { label: 'Delete…', danger: true, run: () => (lib.playlistDialog = { mode: 'delete', playlist: target }) },
     ];
   }
-  if (side === 'artist') {
-    const patch: Partial<Filter> = { artist: label };
-    return [
-      { label: 'Play artist', run: () => void playFilter(patch, label) },
-      { label: 'Add to queue', run: () => void enqueueFilter(patch) },
-      { label: 'Add to playlist', submenu: playlistMenu({ request: libRequest(patch) }) },
-      { label: 'Make a mix…', run: () => openMix(`Artist: ${label}`, patch) },
-      { label: 'Show artist', separated: true, run: () => void selectArtist(label) },
-      ...followItems(label),
-    ];
-  }
+  if (side === 'artist') return artistActions(label);
   if (side === 'composer' || side === 'conductor') {
     const patch: Partial<Filter> = { [side]: label };
     const name = side === 'composer' ? 'Composer' : 'Conductor';
