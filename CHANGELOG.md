@@ -8,6 +8,8 @@ Older releases are archived by minor version: [0.1.x](docs/changelog/0.1.md).
 
 ## [Unreleased]
 
+- Stats shows how your library grew: a quiet month-by-month chart with total tracks, albums, length and size. Hover or use the arrow keys to read each month.
+
 ## [0.2.3] - 2026-12-07
 
 - Import starts at once after a program run instead of pausing a few seconds, and large libraries (over 10,000 folders) no longer refuse every import.

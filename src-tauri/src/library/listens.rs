@@ -181,6 +181,19 @@ fn streaks(mut days: Vec<i64>, today: i64) -> (i64, i64) {
     (current, best)
 }
 
+/// Tracks, albums, bytes and seconds that joined the library per local month (`?1` = UTC offset,
+/// `?2` = now). A track joined at the earliest of its file's created and modified times and
+/// Selecta's `added_at`: `added_at` alone is the first scan, so a library indexed in one go
+/// would have no history. Times before 1990 or in the future are ignored (DOS-epoch zips, bad
+/// clocks); an album joined with its first track. Only tracks still in the library count.
+const GROWTH_SQL: &str = "WITH t AS (SELECT album_key,size,duration,min(
+    CASE WHEN CAST(created AS INTEGER)/1000000000 BETWEEN 631152000 AND ?2 THEN CAST(created AS INTEGER)/1000000000 ELSE ?2 END,
+    CASE WHEN CAST(mtime AS INTEGER)/1000000000 BETWEEN 631152000 AND ?2 THEN CAST(mtime AS INTEGER)/1000000000 ELSE ?2 END,
+    CASE WHEN added_at BETWEEN 631152000 AND ?2 THEN added_at ELSE ?2 END) AS a FROM library_tracks WHERE removed=0),
+  joined AS (SELECT a,1 AS tracks,0 AS albums,size AS bytes,duration AS seconds FROM t
+    UNION ALL SELECT min(a),0,1,0,0 FROM t GROUP BY album_key)
+  SELECT strftime('%Y-%m',a+?1,'unixepoch') AS m,sum(tracks),sum(albums),sum(bytes),sum(seconds) FROM joined GROUP BY m ORDER BY m";
+
 /// Bounded listening summary since `from` (Unix seconds, 0 = all time); `offset` is the
 /// viewer's UTC offset in seconds so days and hours are local.
 pub fn stats(lib: &Library, from: i64, to: Option<i64>, offset: i64) -> Result<serde_json::Value> {
@@ -315,6 +328,12 @@ pub fn stats(lib: &Library, from: i64, to: Option<i64>, offset: i64) -> Result<s
                 "bytes":r.get::<_,i64>(2)?,"seconds":r.get::<_,f64>(3)?}))
         },
     )?;
+    let growth = rows(GROWTH_SQL, &[&offset, &unix_now()], &|r| {
+        Ok(
+            serde_json::json!({"month":r.get::<_,String>(0)?,"tracks":r.get::<_,i64>(1)?,"albums":r.get::<_,i64>(2)?,
+            "bytes":r.get::<_,i64>(3)?,"seconds":r.get::<_,f64>(4)?}),
+        )
+    })?;
     let since: Option<i64> = db
         .query_row("SELECT min(started_at) FROM listens", [], |r| r.get(0))
         .map_err(err)?;
@@ -325,7 +344,7 @@ pub fn stats(lib: &Library, from: i64, to: Option<i64>, offset: i64) -> Result<s
         "newArtists": new_artists, "discovery": discovery.into_iter().next(), "streak": streak, "bestStreak": best_streak,
         "libraryTracks": library_tracks, "playedTracks": played_tracks, "since": since, "paused": paused,
         "topTracks": top_tracks, "topArtists": top_artists, "topAlbums": top_albums, "topGenres": top_genres,
-        "hours": hours, "daily": daily, "monthly": monthly, "formats": formats,
+        "hours": hours, "daily": daily, "monthly": monthly, "formats": formats, "growth": growth,
     }))
 }
 
@@ -449,6 +468,60 @@ mod tests {
         assert_eq!(streaks(vec![100, 99, 98, 90, 89, 88, 87], 100), (3, 4));
         assert_eq!(streaks(vec![99, 98], 100), (2, 2));
         assert_eq!(streaks(vec![97, 96], 100), (0, 2));
+    }
+    #[test]
+    fn growth_uses_earliest_file_date_per_month() {
+        let profile = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(format!(
+            "../.local/tests/growth-{}-{}",
+            std::process::id(),
+            now()
+        ));
+        let lib = Library::new(&profile).unwrap();
+        let db = lib.connect().unwrap();
+        db.execute_batch(
+            "INSERT INTO roots(id,path,path_key,label,status) VALUES(1,'r','r','r','ok');
+            INSERT INTO folders(id,root_id,relative,path_key,name) VALUES(1,1,'','','f');",
+        )
+        .unwrap();
+        let ns = |t: i64| (t * 1_000_000_000).to_string();
+        let (jan, mar) = (1_704_067_200, 1_709_251_200); // 2024-01-01, 2024-03-01 UTC
+        let later = unix_now() - 60;
+        // (id, album, created, mtime, added_at, removed)
+        for (id, album, created, mtime, added, removed) in [
+            (1, "a", ns(mar), ns(jan + 86_400), later, 0), // modified before created: copied in March, older file
+            (2, "a", ns(mar), ns(mar), later, 0),          // album a already joined in January
+            (3, "b", String::new(), ns(4_102_444_800), later, 0), // no created, future mtime: added_at
+            (4, "c", ns(100), ns(mar), later, 0),                 // 1970 date ignored
+            (5, "d", ns(jan), ns(jan), later, 1),                 // removed tracks don't count
+        ] {
+            db.execute("INSERT INTO library_tracks(id,root_id,folder_id,relative,path_key,folder_key,size,mtime,created,title,artist,album,album_artist,genre,format,metadata_status,album_key,edition,title_sort,artist_sort,album_sort,genre_sort,search_text,seen,removed,added_at,duration) VALUES(?1,1,1,?1,?1,'',1000,?3,?4,'t','x',?2,'x','','flac','ok',?2,'','t','x',?2,'','t',1,?6,?5,60)",
+                rusqlite::params![id, album, mtime, created, added, removed]).unwrap();
+        }
+        let now_month: String = db
+            .query_row("SELECT strftime('%Y-%m',?1,'unixepoch')", [later], |r| {
+                r.get(0)
+            })
+            .unwrap();
+        drop(db);
+        let growth = stats(&lib, 0, None, 0).unwrap()["growth"].clone();
+        assert_eq!(growth[0]["month"], "2024-01");
+        assert_eq!(
+            (growth[0]["tracks"].as_i64(), growth[0]["albums"].as_i64()),
+            (Some(1), Some(1))
+        );
+        assert_eq!(growth[1]["month"], "2024-03");
+        assert_eq!(
+            (growth[1]["tracks"].as_i64(), growth[1]["albums"].as_i64()),
+            (Some(2), Some(1))
+        );
+        assert_eq!(growth[1]["bytes"], 2000);
+        assert_eq!(growth[2]["month"], now_month);
+        assert_eq!(
+            (growth[2]["tracks"].as_i64(), growth[2]["albums"].as_i64()),
+            (Some(1), Some(1))
+        );
+        assert_eq!(growth.as_array().unwrap().len(), 3);
+        let _ = std::fs::remove_dir_all(profile);
     }
     #[test]
     fn record_keeps_history_and_totals() {

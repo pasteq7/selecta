@@ -46,6 +46,7 @@ Library and collection behaviour and the design decisions behind it. Other areas
 - Genre Play (and All genres) plays the whole genre across roots in the saved shuffle mode, clears incompatible search/filters, expands the current album and scrolls to the track, even with Follow off. All genres uses a null genre filter, distinct from the empty-string Unknown genre.
 - During shuffled playback the Library reveals the current album even with Follow off, clearing filters only when needed. Non-shuffled playback follows the Follow preference. Automatic follow is skipped for 8 s after the reader scrolls the collection; short moves glide, long ones jump.
 - Recent is its own title-bar tab: albums newest-added first under Today / Yesterday / This week / This month / month headings; click opens the album in Library, ▶ plays it, and Library filters are left alone. Added times persist through rescans and moves. Its Liked view lists liked tracks newest like first under the same date headings (tracks liked before like times were kept sit under Earlier); click plays one and the ♥ unlikes it.
+- Stats > Your library > Growth: running track total per month with tracks, albums, length and size. A track joins at the earliest of its file's created and modified times and its first scan (`added_at` alone would put a library indexed at once in one month); dates before 1990 or in the future are ignored, and only tracks still in the library count. The chart starts where the library reached 1% of its size.
 
 ## Library reliability
 

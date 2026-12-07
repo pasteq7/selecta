@@ -1,9 +1,10 @@
 <script lang="ts">
   import type { Summary } from './lib/stats';
+  import StatsGrowth from './StatsGrowth.svelte';
   import { hours, percent, plural, size } from './lib/statsFormat';
   import './stats-shared.css';
 
-  // All-time library facts: how much has been played and what file types it holds.
+  // All-time library facts: how it grew, how much has been played and what file types it holds.
   let { data }: { data: Summary } = $props();
   const coverage = $derived(data.libraryTracks ? Math.round((data.playedTracks / data.libraryTracks) * 100) : 0);
   const formatTotal = $derived(data.formats.reduce((n, f) => n + f.tracks, 0));
@@ -14,6 +15,7 @@
   <h2>Your library</h2>
   <span class="hint">All time, ignores the range</span>
 </div>
+<StatsGrowth growth={data.growth ?? []} />
 <div class="lists">
   <section class="card">
     <div class="card-head">
