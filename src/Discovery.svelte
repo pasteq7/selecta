@@ -9,6 +9,7 @@
   import DiscoveryTuning from './DiscoveryTuning.svelte';
   import ErrorBanner from './ErrorBanner.svelte';
   import FollowingPanel from './FollowingPanel.svelte';
+  import { follows, refreshFollows } from './lib/follow.svelte';
   import ListenBar from './ListenBar.svelte';
   import ProviderGate from './ProviderGate.svelte';
   import ProviderSettings from './ProviderSettings.svelte';
@@ -207,12 +208,9 @@
     ownedIds = $state<string[]>([]),
     counts = $state({ album: 0, ep: 0, single: 0 }),
     kind = $state(''),
-    followed = $state<number[]>([]),
-    followedSingles = $state<number[]>([]),
     feedUpcoming = $state<Record<string, string>>({}),
     autoWish = $state(false),
     suggestions = $state<FollowSuggestion[] | null>(null),
-    feedArtists = $state<FollowedArtist[]>([]),
     feedFresh = $state<string[]>([]),
     feedLoaded = $state(false),
     feedChecking = $state(false),
@@ -279,7 +277,6 @@
       const f = await act<FollowingFeed>('followingFeed', { check });
       if (token !== searchEpoch || lane !== 'following') return;
       searchMode = true;
-      feedArtists = f.artists;
       setFollowedList(f.artists);
       feedUpcoming = f.upcoming;
       autoWish = f.autoWish;
@@ -343,18 +340,13 @@
     kind = '';
     showFound({ artists: [], records: albumMatches, owned: [], counts, kind });
   }
+  // Followed artists are shared with the Library menus (Follow / Unfollow there updates Discover too).
+  const followed = $derived(follows.list.map((a) => a.id));
+  const followedSingles = $derived(follows.list.filter((a) => a.singles).map((a) => a.id));
   function setFollowedList(list: FollowedArtist[]) {
-    followed = list.map((a) => a.id);
-    followedSingles = list.filter((a) => a.singles).map((a) => a.id);
-    if (lane === 'following') feedArtists = list;
+    follows.list = list;
   }
-  async function loadFollowing() {
-    try {
-      setFollowedList(await act<FollowedArtist[]>('following'));
-    } catch (e) {
-      failure(e);
-    }
-  }
+  const loadFollowing = refreshFollows;
   async function setFollow(id: number, name: string, follow: boolean) {
     try {
       const list = await act<FollowedArtist[]>(follow ? 'follow' : 'unfollow', follow ? { id, name } : { id });
@@ -632,7 +624,7 @@
       if (
         shown &&
         lane === 'following' &&
-        feedArtists.some((a) => a.checked === null) &&
+        follows.list.some((a) => a.checked === null) &&
         Date.now() - lastFollowPoll > 4000
       ) {
         lastFollowPoll = Date.now();
@@ -1394,7 +1386,7 @@
           {motion}
         />
         {#if mode === 'following'}<FollowingPanel
-            artists={feedArtists}
+            artists={follows.list}
             loaded={feedLoaded}
             busy={searchBusy}
             checking={feedChecking}

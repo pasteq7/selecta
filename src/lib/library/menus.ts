@@ -14,8 +14,8 @@ import {
   toggleLyrics,
   sidePlay,
   useReference,
-  openDiscography,
 } from './navigation';
+import { followItems } from '../follow.svelte';
 import { exportPlaylist, moveItems, playlistMenu, removeFromPlaylist } from './playlists';
 import { expand, libRequest, request, reveal, scope } from './browse';
 import { enqueue, enqueueFilter, like, play, playFilter, revealFolder, revealGroupFolder } from './playback';
@@ -142,6 +142,7 @@ export function openContext(event: MouseEvent) {
       { label: 'Add to queue', run: () => void enqueueFilter(patch) },
       { label: 'Add to playlist', submenu: playlistMenu({ request: libRequest(patch) }) },
       { label: 'Use as Discovery Reference', run: () => useReference({ kind: 'album', key: g.key, label: g.label }) },
+      ...followItems(g.artist ?? '', true),
       { label: 'Edit album metadata…', run: () => (lib.editingAlbum = g) },
       { label: 'Match album online…', run: () => (lib.matchingAlbum = g) },
       {
@@ -164,14 +165,12 @@ export function openContext(event: MouseEvent) {
         label: 'Use as Discovery Reference',
         run: () => useReference({ kind, key: group.key, label: group.label }),
       });
+    if (lib.view === 'albums' && group.artist) actions.push(...followItems(group.artist, true));
     if (lib.view === 'artists')
-      actions.push(
-        { label: 'Open discography', run: () => openDiscography(group.label) },
-        {
-          label: 'Make a mix…',
-          run: () => openMix(`Artist: ${group.label}`, { group: { kind: 'artist', key: group.key } }),
-        }
-      );
+      actions.push(...followItems(group.label), {
+        label: 'Make a mix…',
+        run: () => openMix(`Artist: ${group.label}`, { group: { kind: 'artist', key: group.key } }),
+      });
     if (lib.view === 'albums')
       actions.push(
         { label: 'Edit album metadata…', run: () => (lib.editingAlbum = group) },
@@ -247,6 +246,7 @@ export function sideActions(origin: HTMLElement): MenuItem[] {
       { label: 'Add to playlist', submenu: playlistMenu({ request: libRequest(patch) }) },
       { label: 'Make a mix…', run: () => openMix(`Artist: ${label}`, patch) },
       { label: 'Show artist', separated: true, run: () => void selectArtist(label) },
+      ...followItems(label),
     ];
   }
   if (side === 'composer' || side === 'conductor') {

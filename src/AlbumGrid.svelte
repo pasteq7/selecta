@@ -62,6 +62,13 @@
     else if (inline) shown = inline;
   });
   const stale = $derived(!!shown && !inline);
+  // The artist's menu (show, follow, discography) opens under the name, from a click or the keyboard.
+  function artistMenu(e: MouseEvent & { currentTarget: HTMLElement }) {
+    const b = e.currentTarget.getBoundingClientRect();
+    e.currentTarget.dispatchEvent(
+      new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: b.left, clientY: b.bottom + 4 })
+    );
+  }
   // The album key's third part is the grouped artist; regrouping sets it to 'various artists' for compilations.
   const various = (album: Group) => {
     try {
@@ -521,7 +528,18 @@
         <header class="album-heading">
           <div class="album-copy">
             <h2>{album.label}</h2>
-            <p title={album.detail}>{album.artist ?? album.detail}</p>
+            {#if album.artist && !various(album)}<p>
+                <button
+                  class="album-artist"
+                  data-side="artist"
+                  data-label={album.artist}
+                  title={`${album.artist}: show, follow or open discography`}
+                  aria-haspopup="menu"
+                  onclick={artistMenu}
+                >
+                  {album.artist}
+                </button>
+              </p>{:else}<p title={album.detail}>{album.artist ?? album.detail}</p>{/if}
             <small>
               {#if album.year}{album.year}<span aria-hidden="true"> · </span>{/if}{album.count}
               {album.count === 1 ? 'track' : 'tracks'}{#if shown?.discLayout && shown.discLayout.length > 1}<span
@@ -896,6 +914,23 @@
     color: var(--album-emphasis);
     margin: 0 0 9px;
     overflow-wrap: anywhere;
+  }
+  .album-artist {
+    display: inline;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    font: inherit;
+    color: inherit;
+    text-align: left;
+    cursor: pointer;
+    text-decoration: underline transparent;
+    text-underline-offset: 3px;
+    transition: text-decoration-color 0.15s;
+  }
+  .album-artist:hover,
+  .album-artist:focus-visible {
+    text-decoration-color: currentColor;
   }
   .album-heading small {
     font-size: 11px;
