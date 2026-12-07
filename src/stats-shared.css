@@ -119,3 +119,31 @@
 .stats .muted {
   color: var(--muted);
 }
+/* A track title button with its artist line, used by Top tracks and Rediscover. */
+.stats .track {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: transparent !important;
+  text-align: left;
+  color: var(--ink);
+}
+.stats .track strong,
+.stats .track small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.stats .track strong {
+  font-size: 12px;
+  font-weight: 500;
+}
+.stats .track small {
+  font-size: 10px;
+  color: var(--muted);
+}
+.stats .track:hover:enabled strong {
+  color: var(--accent);
+}

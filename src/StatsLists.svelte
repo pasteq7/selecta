@@ -135,33 +135,6 @@
     font-variant-numeric: tabular-nums;
     text-align: right;
   }
-  .track {
-    display: flex;
-    flex-direction: column;
-    min-width: 0;
-    padding: 0;
-    border: 0;
-    background: transparent !important;
-    text-align: left;
-    color: var(--ink);
-  }
-  .track strong,
-  .track small {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-  .track strong {
-    font-size: 12px;
-    font-weight: 500;
-  }
-  .track small {
-    font-size: 10px;
-    color: var(--muted);
-  }
-  .track:hover:enabled strong {
-    color: var(--accent);
-  }
   .genres li {
     display: grid;
     grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr) 32px;

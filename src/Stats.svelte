@@ -1,5 +1,5 @@
 <script module lang="ts">
-  import type { Range, Summary, TopTrack } from './lib/stats';
+  import type { Range, Summary } from './lib/stats';
 
   // The last summary of each range, kept across visits: coming back to Stats shows the
   // previous numbers at once while fresh ones load, instead of an empty page.
@@ -12,6 +12,7 @@
   import { periodLabel, type RecapPeriod } from './Recap.svelte';
   import StatsLibrary from './StatsLibrary.svelte';
   import StatsLists from './StatsLists.svelte';
+  import StatsRediscover from './StatsRediscover.svelte';
   import StatsShelves from './StatsShelves.svelte';
   import StatsTrends from './StatsTrends.svelte';
   import { hours, plural, tzOffset } from './lib/statsFormat';
@@ -36,7 +37,7 @@
     onplayalbum: (key: string, label: string) => void;
     onplayartist: (name: string) => void;
     onplaygenre: (name: string) => void;
-    onplaytrack: (track: TopTrack) => void;
+    onplaytrack: (track: { id: number; title: string; albumKey: string | null }) => void;
     onsave: (ids: number[], name: string) => void;
     onrecap: (period: RecapPeriod) => void;
   } = $props();
@@ -226,6 +227,7 @@
       <StatsLists {data} {rangeLabel} {disabled} {onplaygenre} {onplaytrack} {onsave} />
     {/if}
 
+    {#if data?.since}<StatsRediscover {data} {rangeLabel} {disabled} {onplaytrack} {onsave} />{/if}
     {#if data}
       <StatsLibrary {data} />
 

@@ -160,6 +160,8 @@ pub fn recent(lib: &Library, before: Option<(i64, i64)>, limit: i64) -> Result<s
 }
 
 const DAY: i64 = 86_400;
+/// Days away that make a track "back again" or "gone quiet" in Stats.
+const QUIET_DAYS: i64 = 90;
 /// Consecutive days with a counted play ending today (or yesterday), and the longest run.
 fn streaks(mut days: Vec<i64>, today: i64) -> (i64, i64) {
     days.sort_unstable_by(|a, b| b.cmp(a));
@@ -332,6 +334,33 @@ pub fn stats(lib: &Library, from: i64, to: Option<i64>, offset: i64) -> Result<s
             "bytes":r.get::<_,i64>(3)?,"seconds":r.get::<_,f64>(4)?}),
         )
     })?;
+    let rediscovered = |r: &rusqlite::Row<'_>| {
+        Ok(
+            serde_json::json!({"id":r.get::<_,i64>(0)?,"title":r.get::<_,String>(1)?,"artist":r.get::<_,String>(2)?,
+            "album":r.get::<_,String>(3)?,"artKey":r.get::<_,Option<String>>(4)?,"albumKey":r.get::<_,String>(5)?,
+            "plays":r.get::<_,i64>(6)?,"lastPlayed":r.get::<_,i64>(7)?,"awayDays":r.get::<_,i64>(8)?}),
+        )
+    };
+    // Played in the range after QUIET_DAYS or more without a counted play; the longest absence leads.
+    let back_again = rows(
+        "WITH l AS (SELECT track_id,started_at,started_at-lag(started_at) OVER (PARTITION BY track_id ORDER BY started_at) AS away
+           FROM listens WHERE counted=1 AND started_at<?3)
+         SELECT t.id,t.title,t.artist,t.album,t.art_key,t.album_key,coalesce(s.plays,0),max(l.started_at),max(l.away)/86400
+         FROM l JOIN library_tracks t ON t.id=l.track_id AND t.removed=0 LEFT JOIN track_stats s ON s.track_id=t.id
+         WHERE l.started_at>=?1 AND l.away>=?2*86400 GROUP BY t.id ORDER BY max(l.away) DESC,t.id LIMIT 50",
+        &[&from, &QUIET_DAYS, &to],
+        &rediscovered,
+    )?;
+    // Played often (or liked and played) and not since QUIET_DAYS ago, whatever the range.
+    let now = unix_now();
+    let gone_quiet = rows(
+        "SELECT t.id,t.title,t.artist,t.album,t.art_key,t.album_key,s.plays,s.last_played,(?1-s.last_played)/86400
+         FROM track_stats s JOIN library_tracks t ON t.id=s.track_id AND t.removed=0
+         WHERE s.last_played<?1-?2*86400 AND (s.plays>=3 OR (t.favorite=1 AND s.plays>=1))
+         ORDER BY s.plays+5*t.favorite DESC,s.last_played,t.id LIMIT 50",
+        &[&now, &QUIET_DAYS],
+        &rediscovered,
+    )?;
     let since: Option<i64> = db
         .query_row("SELECT min(started_at) FROM listens", [], |r| r.get(0))
         .map_err(err)?;
@@ -343,6 +372,7 @@ pub fn stats(lib: &Library, from: i64, to: Option<i64>, offset: i64) -> Result<s
         "libraryTracks": library_tracks, "playedTracks": played_tracks, "since": since, "paused": paused,
         "topTracks": top_tracks, "topArtists": top_artists, "topAlbums": top_albums, "topGenres": top_genres,
         "hours": hours, "daily": daily, "monthly": monthly, "formats": formats, "growth": growth,
+        "backAgain": back_again, "goneQuiet": gone_quiet, "quietDays": QUIET_DAYS,
     }))
 }
 
@@ -509,6 +539,68 @@ mod tests {
         assert_eq!(row(2), (Some(day + 86_400), 1, 0));
         assert_eq!(growth[1]["bytes"], 2000);
         assert_eq!(growth.as_array().unwrap().len(), 3);
+        let _ = std::fs::remove_dir_all(profile);
+    }
+    #[test]
+    fn rediscovery_finds_returns_and_quiet_favourites() {
+        let profile = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(format!(
+            "../.local/tests/rediscover-{}-{}",
+            std::process::id(),
+            now()
+        ));
+        let lib = Library::new(&profile).unwrap();
+        let db = lib.connect().unwrap();
+        db.execute_batch(
+            "INSERT INTO roots(id,path,path_key,label,status) VALUES(1,'r','r','r','ok');
+            INSERT INTO folders(id,root_id,relative,path_key,name) VALUES(1,1,'','','f');",
+        )
+        .unwrap();
+        for (id, liked, removed) in [(1, 0, 0), (2, 0, 0), (3, 1, 0), (4, 0, 0), (5, 0, 1)] {
+            db.execute("INSERT INTO library_tracks(id,root_id,folder_id,relative,path_key,folder_key,size,mtime,created,title,artist,album,album_artist,genre,format,metadata_status,album_key,edition,title_sort,artist_sort,album_sort,genre_sort,search_text,seen,removed,favorite,added_at) VALUES(?1,1,1,?1,?1,'',0,'','',?1,'x','b','x','','flac','ok','k','','t','x','b','','t',1,?3,?2,1)",
+                rusqlite::params![id, liked, removed]).unwrap();
+        }
+        let now = unix_now();
+        let ago = |days: i64| now - days * DAY;
+        // Track 1: back after 200 days, yesterday. Track 2: played 30 days apart (not away long enough).
+        // Track 5: back after 200 days but removed from the library.
+        for (track, at, counted) in [
+            (1, ago(201), 1),
+            (1, ago(1), 1),
+            (2, ago(31), 1),
+            (2, ago(1), 1),
+            (5, ago(201), 1),
+            (5, ago(1), 1),
+            (1, ago(100), 0),
+        ] {
+            db.execute("INSERT INTO listens(track_id,started_at,heard_ms,duration_ms,counted,skipped,title,artist,album,genre) VALUES(?1,?2,1,1,?3,0,'t','x','b','')",
+                rusqlite::params![track, at, counted]).unwrap();
+        }
+        // Quiet: track 3 liked with one play 120 days ago; track 4 with 5 plays 100 days ago;
+        // track 2 with 5 plays but played yesterday; track 1 with 2 plays and not liked.
+        db.execute_batch(&format!("INSERT INTO track_stats(track_id,plays,last_played) VALUES(3,1,{}),(4,5,{}),(2,5,{}),(1,2,{});",
+            ago(120), ago(100), ago(1), ago(200))).unwrap();
+        drop(db);
+        let summary = stats(&lib, ago(7), None, 0).unwrap();
+        let ids = |key: &str| {
+            summary[key]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|t| t["id"].as_i64().unwrap())
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(ids("backAgain"), vec![1]);
+        assert_eq!(summary["backAgain"][0]["awayDays"], 200);
+        // Liked counts as five plays: track 3 (1 + 5) leads track 4 (5).
+        assert_eq!(ids("goneQuiet"), vec![3, 4]);
+        assert_eq!(summary["goneQuiet"][1]["awayDays"], 100);
+        // A range that ends before the return shows nothing back again.
+        assert!(
+            stats(&lib, ago(300), Some(ago(150)), 0).unwrap()["backAgain"]
+                .as_array()
+                .unwrap()
+                .is_empty()
+        );
         let _ = std::fs::remove_dir_all(profile);
     }
     #[test]

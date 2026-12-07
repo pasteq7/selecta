@@ -9,6 +9,7 @@ Older releases are archived by minor version: [0.1.x](docs/changelog/0.1.md).
 ## [Unreleased]
 
 - Stats shows how your library has grown since Selecta first scanned it: total tracks, albums, length and size over a quiet chart (by day, week or month). Hover or use the arrow keys to read each point.
+- Stats has a Rediscover section: Back again shows tracks you returned to after three months or more, and Gone quiet shows favourites you haven't played in three months. Play any of them or save either list as a playlist.
 
 ## [0.2.3] - 2026-12-07
 

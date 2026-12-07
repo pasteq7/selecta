@@ -10,6 +10,20 @@ export type TopTrack = {
   albumKey: string | null;
 };
 
+/** A library track that came back after a long break, or has gone quiet since. */
+export type RediscoverTrack = {
+  id: number;
+  title: string;
+  artist: string;
+  album: string;
+  artKey: string | null;
+  albumKey: string;
+  plays: number;
+  lastPlayed: number;
+  /** Longest break before a return (back again), or days since the last play (gone quiet). */
+  awayDays: number;
+};
+
 export type Summary = {
   heardMs: number;
   plays: number;
@@ -42,6 +56,11 @@ export type Summary = {
   /** What Selecta added per local day (local midnight, Unix seconds; null = before added times
    * were kept), oldest first; tracks still in the library only. */
   growth: { day: number | null; tracks: number; albums: number; bytes: number; seconds: number }[];
+  /** Played in the range after `quietDays` or more away; longest break first. */
+  backAgain: RediscoverTrack[];
+  /** Played often or liked, and not for `quietDays`; ignores the range. */
+  goneQuiet: RediscoverTrack[];
+  quietDays: number;
 };
 
 export type Range = 'week' | 'month' | 'year' | 'all';
