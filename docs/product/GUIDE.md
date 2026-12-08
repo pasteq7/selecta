@@ -29,7 +29,7 @@ After changing watcher settings, stop the dev terminal with Ctrl+C and run `npm 
 
 Run the app against a separate named profile (`npm run desktop:run`) and keep another explicit profile for your actual music. The Rust tests generate their own tagged, Unicode, multi-disc and untagged WAVs; no test requires a real collection, credentials or network providers.
 
-All profiles, generated music, dependencies, caches, binaries and build outputs are Git-ignored. mpv provenance/checksums/licenses are in `third-party/mpv/`. One low build-only deepmerge advisory remains documented; npm currently offers no fix. Public distribution and complete component/source compliance remain future release work.
+All profiles, generated music, dependencies, caches, binaries and build outputs are Git-ignored. mpv provenance/checksums/licenses are in `third-party/mpv/`. Public distribution and complete component/source compliance remain future release work.
 
 Playback behaviour and output limits: [Playback](features/playback.md). Gapless and bit-perfect playback are not claimed.
 
