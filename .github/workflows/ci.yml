@@ -38,3 +38,14 @@ jobs:
       - run: npm run build
       - run: npm run lint
       - run: npm test
+
+  # Advisories, yanked crates, licenses and sources (src-tauri/deny.toml). Reads only the
+  # lockfile, so it runs on its own small Linux job and fails in seconds instead of after a build.
+  deny:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-deny
+      - run: cargo deny --manifest-path src-tauri/Cargo.toml check

@@ -1,0 +1,37 @@
+# cargo-deny: `cargo deny --manifest-path src-tauri/Cargo.toml check` (also run in CI).
+# Fails on security advisories, yanked crates, licenses not listed here and crates from
+# anywhere but crates.io. Add a license or an advisory ignore only on purpose, with a reason.
+
+[graph]
+# Selecta ships for Windows only, so Linux/macOS-only crates in the lockfile don't count.
+targets = ["x86_64-pc-windows-msvc"]
+
+[advisories]
+yanked = "deny"
+ignore = []
+
+[licenses]
+confidence-threshold = 0.9
+# Permissive licenses, plus MPL-2.0 (file-level copyleft, from Tauri's HTML/CSS parsing crates):
+# we ship those crates unmodified and their source is on crates.io.
+allow = [
+  "0BSD",
+  "Apache-2.0",
+  "BSD-3-Clause",
+  "CC0-1.0",
+  "MIT",
+  "MIT-0",
+  "MPL-2.0",
+  "Unicode-3.0",
+  "Unlicense",
+  "Zlib",
+]
+
+[bans]
+# Tauri pulls in some duplicate versions we can't control; report them, don't fail.
+multiple-versions = "warn"
+wildcards = "deny"
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"

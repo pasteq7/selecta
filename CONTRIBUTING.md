@@ -69,6 +69,7 @@ Run the checks that match your change before you push. CI runs them all:
 | UI only (Svelte, TypeScript, CSS) | `npm run format:check` and `npm run build` |
 | Rust | `npm run lint`, then `cargo test --locked --manifest-path src-tauri/Cargo.toml <module>` |
 | Native calls, dependencies, Tauri config or capabilities | `npm run desktop:build` |
+| Rust dependencies | `npm run deny` (advisories, yanked crates, licenses; install once with `cargo install cargo-deny --locked`) |
 | Docs | `npm run docs:check` (it also checks that relative links resolve) |
 
 `npm run format` fixes formatting.
