@@ -703,3 +703,138 @@ fn rip_logs_mark_their_folder_and_follow_changes() {
     let _ = std::fs::remove_dir_all(&base);
     let _ = std::fs::remove_dir_all(&music);
 }
+
+/// An unchanged rescan reparses nothing, yet still restores rows flagged removed, keeps a
+/// chosen cover, picks up a folder cover added since, and lets a later scan prune what left.
+#[test]
+fn unchanged_rescan_updates_only_what_changed() {
+    let base = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .parent()
+        .unwrap()
+        .join(".local/tests")
+        .join(format!(
+            "unchanged-rescan-{}-{}",
+            std::process::id(),
+            super::now()
+        ));
+    let lib = Library::new(&base).unwrap();
+    let music = base.with_extension("generated-music");
+    for name in ["A/01.wav", "A/02.wav", "B/03.wav"] {
+        fixtures::create_wav(&music.join(name), 0.2).unwrap();
+    }
+    lib.add_root(&music).unwrap();
+    lib.scan(None).unwrap();
+    let row = |title: &str| -> (i64, i64, Option<String>, String) {
+        lib.connect()
+            .unwrap()
+            .query_row(
+                "SELECT id,removed,art_key,art_origin FROM library_tracks WHERE title=?",
+                [title],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+            )
+            .unwrap()
+    };
+    let png = |edge: u32| {
+        let mut out = std::io::Cursor::new(Vec::new());
+        image::DynamicImage::ImageRgb8(image::RgbImage::from_fn(edge, edge, |x, y| {
+            image::Rgb([(x % 251) as u8, (y % 251) as u8, ((x ^ y) % 251) as u8])
+        }))
+        .write_to(&mut out, image::ImageFormat::Png)
+        .unwrap();
+        out.into_inner()
+    };
+    let db = lib.connect().unwrap();
+    db.execute(
+        "UPDATE library_tracks SET removed=1 WHERE id=?",
+        [row("01").0],
+    )
+    .unwrap();
+    let chosen = artwork::cache(&lib.art_dir, &png(300)).unwrap().unwrap();
+    db.execute(
+        "INSERT INTO selected_artwork(track_id,art_key) VALUES(?1,?2)",
+        params![row("02").0, chosen],
+    )
+    .unwrap();
+    drop(db);
+    std::fs::write(music.join("B/cover.png"), png(400)).unwrap();
+
+    lib.update(|j| *j = Default::default());
+    lib.scan(None).unwrap();
+    let job = lib.status().unwrap();
+    assert_eq!((job.parsed, job.unchanged), (0, 3), "nothing reparsed");
+    let first = row("01");
+    assert_eq!((first.1, first.2, first.3.as_str()), (0, None, "none"));
+    let second = row("02");
+    assert_eq!(
+        (second.2.as_deref(), second.3.as_str()),
+        (Some(chosen.as_str()), "selected")
+    );
+    let third = row("03");
+    assert!(third.2.is_some(), "the new folder cover is used");
+    assert_eq!(third.3, "folder");
+    let meta = |key: &str| -> i64 {
+        lib.connect()
+            .unwrap()
+            .query_row("SELECT value FROM library_meta WHERE key=?", [key], |r| {
+                r.get(0)
+            })
+            .unwrap()
+    };
+    let current = || meta("summary_revision") == meta("revision");
+    assert!(current(), "those changes rebuilt the summaries");
+
+    // Nothing changed: the collection keeps its revision and summaries.
+    let revision = meta("revision");
+    lib.scan(None).unwrap();
+    assert_eq!(meta("revision"), revision, "no change, no new revision");
+    // Summaries already behind (a like bumps the revision alone) are rebuilt.
+    lib.connect()
+        .unwrap()
+        .execute(
+            "UPDATE library_meta SET value=value+1 WHERE key='revision'",
+            [],
+        )
+        .unwrap();
+    lib.scan(None).unwrap();
+    assert!(current(), "summaries behind the revision are rebuilt");
+    // After a scan that did not finish, rows committed in batches may be missing from the
+    // summaries: the next scan rebuilds them even when it changes nothing.
+    let albums = || -> i64 {
+        lib.connect()
+            .unwrap()
+            .query_row(
+                "SELECT count(*) FROM library_groups WHERE view='albums'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap()
+    };
+    let shown = albums();
+    assert!(shown > 0);
+    let db = lib.connect().unwrap();
+    db.execute("UPDATE roots SET status='interrupted'", [])
+        .unwrap();
+    db.execute("DELETE FROM library_groups", []).unwrap();
+    drop(db);
+    lib.scan(None).unwrap();
+    assert_eq!(
+        albums(),
+        shown,
+        "an unfinished root's summaries are rebuilt"
+    );
+
+    let revision = meta("revision");
+    std::fs::remove_file(music.join("A/02.wav")).unwrap();
+    lib.scan(None).unwrap();
+    assert_eq!(row("02").1, 1, "a file gone since is pruned");
+    assert_eq!(row("01").1, 0);
+    assert_eq!(row("03").1, 0);
+    assert!(
+        meta("revision") > revision && current(),
+        "a prune is a change"
+    );
+
+    drop(lib);
+    let _ = std::fs::remove_dir_all(&base);
+    let _ = std::fs::remove_dir_all(&music);
+}

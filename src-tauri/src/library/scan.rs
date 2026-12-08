@@ -219,6 +219,27 @@ fn folder_cues(
     }
     out
 }
+/// Identity and modified time of a folder in the walk, read through one short-lived handle
+/// opened as `reliability` opens folders (the link itself, never its target). The walk has
+/// just checked the whole path for junctions with `reject_reparse`.
+fn open_folder(path: &Path) -> Result<(String, SystemTime)> {
+    use std::os::windows::fs::OpenOptionsExt;
+    use windows_sys::Win32::Storage::FileSystem::{
+        FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT, FILE_SHARE_DELETE,
+        FILE_SHARE_READ, FILE_SHARE_WRITE,
+    };
+    let file = fs::OpenOptions::new()
+        .read(true)
+        .share_mode(FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE)
+        .custom_flags(FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT)
+        .open(path)
+        .map_err(err)?;
+    let meta = file.metadata().map_err(err)?;
+    if !meta.is_dir() || meta.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0 {
+        return Err("Not a plain folder".into());
+    }
+    Ok((reliability::identity(&file)?, meta.modified().map_err(err)?))
+}
 /// Version of the CUE splitting rules, stored in each split row's `cue_stamp`.
 const CUE_RULES: &str = "c2";
 /// The `cue_stamp` of a file split by its own embedded sheet: it changes with the file.
@@ -654,6 +675,16 @@ fn release_writer(db: &Connection, w: &mut Writer) -> Result<()> {
     Ok(())
 }
 
+/// The outcome of one root's walk.
+struct Walked {
+    generation: String,
+    complete: bool,
+    /// Whether the walk wrote anything the collection shows: a parsed or moved track, a row
+    /// restored or given another cover, a folder added, restored, renamed or re-covered, or
+    /// changed rip logs. Rows only marked seen do not count.
+    changed: bool,
+}
+
 struct ScanGuard<'a>(&'a std::sync::atomic::AtomicU64);
 impl<'a> ScanGuard<'a> {
     fn new(counter: &'a std::sync::atomic::AtomicU64) -> Self {
@@ -747,6 +778,15 @@ impl Library {
             params![identity, root_id],
         )
         .map_err(err)?;
+        // Only a root whose last scan finished can skip rebuilding the collection summaries:
+        // after a crash, cancel or partial walk, rows committed in batches may not be in them.
+        let finished: bool = db
+            .query_row(
+                "SELECT status='online' FROM roots WHERE id=?1",
+                [root_id],
+                |r| r.get(0),
+            )
+            .map_err(err)?;
         db.execute(
             "UPDATE roots SET status='scanning',error=NULL WHERE id=?1",
             [root_id],
@@ -755,7 +795,11 @@ impl Library {
         db.execute_batch("BEGIN IMMEDIATE").map_err(err)?;
         let result = self.walk(&db, root_id, &root, published, cancel);
         match result {
-            Ok((generation, complete)) => {
+            Ok(Walked {
+                generation,
+                complete,
+                changed,
+            }) => {
                 if self.cancel.load(Ordering::Relaxed)
                     || cancel.is_some_and(|c| c.load(Ordering::Relaxed))
                 {
@@ -763,13 +807,16 @@ impl Library {
                     db.execute("UPDATE roots SET status='cancelled',error='Cancelled; existing entries retained' WHERE id=?1",[root_id]).map_err(err)?;
                     return Err("Cancelled; existing entries retained".into());
                 }
+                let mut changed = changed || !finished;
                 if complete && published.is_none() {
                     let removed=db.execute("UPDATE library_tracks SET removed=1 WHERE root_id=?1 AND seen<>?2 AND removed=0",params![root_id,generation]).map_err(err)?;
-                    db.execute(
-                        "UPDATE folders SET removed=1 WHERE root_id=?1 AND seen<>?2",
-                        params![root_id, generation],
-                    )
-                    .map_err(err)?;
+                    let folders = db
+                        .execute(
+                            "UPDATE folders SET removed=1 WHERE root_id=?1 AND seen<>?2 AND removed=0",
+                            params![root_id, generation],
+                        )
+                        .map_err(err)?;
+                    changed |= removed > 0 || folders > 0;
                     self.update(|j| j.removed += removed as u64);
                 }
                 db.execute(
@@ -786,15 +833,28 @@ impl Library {
                     ],
                 )
                 .map_err(err)?;
-                db.execute(
-                    "UPDATE library_meta SET value=value+1 WHERE key='revision'",
-                    [],
-                )
-                .map_err(err)?;
-                groups::rebuild(&db)?;
-                db.execute_batch("COMMIT").map_err(err)?;
-                db.execute_batch("ANALYZE library_tracks; ANALYZE folders;")
+                // A rescan that changed nothing leaves the collection, its summaries and the
+                // planner statistics as they were, unless the summaries were already behind.
+                let current: bool = db
+                    .query_row(
+                        "SELECT (SELECT value FROM library_meta WHERE key='summary_revision')=(SELECT value FROM library_meta WHERE key='revision')",
+                        [],
+                        |r| r.get(0),
+                    )
                     .map_err(err)?;
+                if changed || !current {
+                    db.execute(
+                        "UPDATE library_meta SET value=value+1 WHERE key='revision'",
+                        [],
+                    )
+                    .map_err(err)?;
+                    groups::rebuild(&db)?;
+                }
+                db.execute_batch("COMMIT").map_err(err)?;
+                if changed {
+                    db.execute_batch("ANALYZE library_tracks; ANALYZE folders;")
+                        .map_err(err)?;
+                }
                 Ok(())
             }
             Err(e) => {
@@ -822,7 +882,7 @@ impl Library {
         root: &Path,
         published: Option<&[PathBuf]>,
         cancel: Option<&AtomicBool>,
-    ) -> Result<(String, bool)> {
+    ) -> Result<Walked> {
         let generation = SystemTime::now()
             .duration_since(SystemTime::UNIX_EPOCH)
             .unwrap_or_default()
@@ -830,8 +890,15 @@ impl Library {
             .to_string();
         let mut stack = vec![root.to_owned()];
         let mut complete = true;
+        // Whether this walk wrote anything the collection shows (see `Walked::changed`).
+        let mut changed = false;
         let start = std::time::Instant::now();
         let mut writer = Writer::new();
+        // Cached covers known to carry the quality marker, and cached covers' sizes: an
+        // unchanged track's cover is checked against these instead of the disk each time.
+        let mut marked: std::collections::HashSet<String> = std::collections::HashSet::new();
+        let mut qualities: std::collections::HashMap<String, (u32, u64)> =
+            std::collections::HashMap::new();
         while let Some(dir) = stack.pop() {
             self.cancelled()?;
             release_writer(db, &mut writer)?;
@@ -842,6 +909,21 @@ impl Library {
                 self.update(|j| j.skipped += 1);
                 continue;
             }
+            // Read before the listing, so a change made while the folder is indexed still
+            // shows as a changed time to the folder polling.
+            let (directory_identity, directory_stamp) = match open_folder(&dir) {
+                Ok(found) => found,
+                Err(e) => {
+                    complete = false;
+                    self.update(|j| {
+                        if j.errors.len() < 25 {
+                            j.errors
+                                .push(format!("Cannot read folder {}: {e}", display_path(&dir)));
+                        }
+                    });
+                    continue;
+                }
+            };
             let rel = relative(root, &dir)?;
             if rel.split('/').count() > 64 {
                 complete = false;
@@ -868,25 +950,39 @@ impl Library {
                     continue;
                 }
             };
+            // One listing serves the cover lookup, CUE sheets, rip logs and the files below.
+            let entries: Vec<_> = entries.collect();
+            let listing = artwork::Listing::new(&entries);
             let key = path_key(&rel);
-            let old: Option<(Option<String>, Option<String>)> = db
+            let old: Option<(Option<String>, Option<String>, String, bool)> = db
                 .query_row(
-                    "SELECT art_key,art_stamp FROM folders WHERE root_id=?1 AND path_key=?2",
+                    "SELECT art_key,art_stamp,relative,removed FROM folders WHERE root_id=?1 AND path_key=?2",
                     params![root_id, key],
-                    |r| Ok((r.get(0)?, r.get(1)?)),
+                    |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
                 )
                 .optional()
                 .map_err(err)?;
-            let (old_key, old_stamp) = old.unwrap_or_default();
-            let (art, art_stamp) = artwork::folder(root, &dir, &self.art_dir, old_key, old_stamp)
-                .unwrap_or((None, "unavailable".into()));
-            let folder_id:i64=db.query_row("INSERT INTO folders(root_id,relative,path_key,name,art_key,art_stamp,seen) VALUES(?1,?2,?3,?4,?5,?6,?7) ON CONFLICT(root_id,path_key) DO UPDATE SET relative=excluded.relative,art_key=excluded.art_key,art_stamp=excluded.art_stamp,seen=excluded.seen,removed=0 RETURNING id",params![root_id,rel,key,text(&dir.file_name().unwrap_or_default().to_string_lossy()),art,art_stamp,generation],|r|r.get(0)).map_err(err)?;
-            let directory_identity = self.remember_directory(root_id, folder_id, &dir)?;
-            db.execute(
-                "UPDATE folders SET file_identity=? WHERE id=?",
-                params![directory_identity, folder_id],
+            // What the folders view shows of this folder: whether it is listed, its path and
+            // its cover. A new, restored, renamed or re-covered folder changes the collection.
+            let shown = old
+                .as_ref()
+                .map(|(key, _, relative, removed)| (key.clone(), relative.clone(), *removed));
+            let (old_key, old_stamp) = old.map(|(k, s, _, _)| (k, s)).unwrap_or_default();
+            let (art, art_stamp) = artwork::folder_listed(
+                root,
+                &dir,
+                &self.art_dir,
+                old_key,
+                old_stamp,
+                Some(&listing),
             )
-            .map_err(err)?;
+            .unwrap_or((None, "unavailable".into()));
+            let (folder_id, known_rip):(i64,String)=db.query_row("INSERT INTO folders(root_id,relative,path_key,name,art_key,art_stamp,seen,file_identity) VALUES(?1,?2,?3,?4,?5,?6,?7,?8) ON CONFLICT(root_id,path_key) DO UPDATE SET relative=excluded.relative,art_key=excluded.art_key,art_stamp=excluded.art_stamp,seen=excluded.seen,removed=0,file_identity=excluded.file_identity RETURNING id,rip_stamp",params![root_id,rel,key,text(&dir.file_name().unwrap_or_default().to_string_lossy()),art,art_stamp,generation,directory_identity],|r|Ok((r.get(0)?,r.get(1)?))).map_err(err)?;
+            self.directory_stamps
+                .lock()
+                .map_err(|_| "Folder tracking unavailable")?
+                .insert((root_id, folder_id), directory_stamp);
+            changed |= shown != Some((art.clone(), rel.clone(), false));
             let edition_parent = edition_folder(&rel);
             let art = if edition_parent != rel {
                 let parent=db.query_row("SELECT art_key FROM folders WHERE root_id=?1 AND path_key=?2 AND seen=?3 AND removed=0",params![root_id,path_key(&edition_parent),generation],|r|r.get::<_,Option<String>>(0)).optional().map_err(err)?.flatten();
@@ -904,15 +1000,7 @@ impl Library {
             // or changed files in this folder are parsed on a few threads up front. The loop
             // below stays sequential for all database writes and falls back to parsing inline
             // for anything not prepared here (or changed since).
-            let entries: Vec<_> = entries.collect();
             let cues = folder_cues(root, &entries);
-            let known_rip: String = db
-                .query_row(
-                    "SELECT rip_stamp FROM folders WHERE id=?",
-                    [folder_id],
-                    |r| r.get(0),
-                )
-                .map_err(err)?;
             if let Some((rip_stamp, logs)) = folder_rip_logs(root, &entries, &known_rip) {
                 let status = logs.iter().map(|l| l.status).max().unwrap_or(riplog::NONE);
                 let json = if logs.is_empty() {
@@ -925,8 +1013,13 @@ impl Library {
                     params![rip_stamp, status, json, folder_id],
                 )
                 .map_err(err)?;
+                changed = true;
             }
             let mut parsed: std::collections::HashMap<PathBuf, (u64, String, Result<Metadata>)> =
+                std::collections::HashMap::new();
+            // In a folder with nothing to parse, each music file is stat'ed once: the pass below
+            // keeps what it read for the loop after it, moments later.
+            let mut stats: std::collections::HashMap<PathBuf, fs::Metadata> =
                 std::collections::HashMap::new();
             {
                 let mut todo: Vec<(PathBuf, u64, String)> = Vec::new();
@@ -987,8 +1080,15 @@ impl Library {
                     }
                     let unchanged = found.unwrap_or(false);
                     if !unchanged {
-                        todo.push((path, meta.len(), mtime));
+                        todo.push((path.clone(), meta.len(), mtime));
                     }
+                    stats.insert(path, meta);
+                }
+                // Parsing can take a while, and a file may change meanwhile: where anything
+                // is parsed, the loop below reads every file again, as close to its write as
+                // before.
+                if !todo.is_empty() {
+                    stats.clear();
                 }
                 if todo.len() > 1 {
                     // Parsing touches no database, so let other writers (metadata edits,
@@ -1047,7 +1147,16 @@ impl Library {
                 }) {
                     continue;
                 }
-                let meta = match fs::symlink_metadata(&path) {
+                let audio = FORMATS.contains(&ext_key(&path).as_str());
+                let meta = match stats.remove(&path) {
+                    Some(m) => Ok(m),
+                    // Anything else is only told apart (folder, link, other file): the listing's
+                    // own record says that without a stat, and the walk checks each folder
+                    // again when it gets there.
+                    None if !audio => entry.metadata(),
+                    None => fs::symlink_metadata(&path),
+                };
+                let meta = match meta {
                     Ok(m) => m,
                     Err(_) => {
                         complete = false;
@@ -1145,12 +1254,37 @@ impl Library {
                         && *old_mtime == mtime
                         && *old_created == created
                         && !stored_identity.is_empty()
-                        && previous
-                            .as_ref()
-                            .is_none_or(|k| self.art_dir.join(format!("{k}.hq")).is_file())
+                        && previous.as_ref().is_none_or(|k| {
+                            // Every track of an album shares its cover: check each once.
+                            marked.contains(k) || {
+                                let found = self.art_dir.join(format!("{k}.hq")).is_file();
+                                if found {
+                                    marked.insert(k.clone());
+                                }
+                                found
+                            }
+                        })
                     {
+                        // `artwork::prefer_embedded`, reading each cached cover's size once, and
+                        // not at all when the answer needs no sizes: with no folder cover, or the
+                        // folder cover being the stored one, the stored cover always stays.
                         let keep_embedded = previous.as_ref().is_some_and(|key| {
-                            artwork::prefer_embedded(&self.art_dir, key, art.as_deref())
+                            if art.as_deref().is_none_or(|folder| folder == key) {
+                                return true;
+                            }
+                            // A cover not cached yet may be cached later in this scan, so only
+                            // sizes that were read are kept.
+                            let mut quality = |key: &str| {
+                                if let Some(q) = qualities.get(key) {
+                                    return *q;
+                                }
+                                let q = artwork::master_quality(&self.art_dir, key);
+                                if q != (0, 0) {
+                                    qualities.insert(key.to_owned(), q);
+                                }
+                                q
+                            };
+                            quality(key) >= art.as_deref().map_or((0, 0), quality)
                         });
                         let row_ids = if cue_here.is_some() || embedded {
                             cue_rows.clone()
@@ -1158,13 +1292,23 @@ impl Library {
                             vec![*id]
                         };
                         for row in row_ids {
-                            db.prepare_cached("UPDATE library_tracks SET seen=?1,removed=0,
+                            db.prepare_cached("UPDATE library_tracks SET seen=?1 WHERE id=?2")
+                                .map_err(err)?
+                                .execute(params![generation, row])
+                                .map_err(err)?;
+                            // SQLite rewrites a column's index entries whenever an UPDATE sets
+                            // it, even to the same value, and `removed` and `art_key` lead many
+                            // indexes: set them only on the rows where they change.
+                            changed |= db.prepare_cached("UPDATE library_tracks SET seen=?1,removed=0,
                                 art_key=coalesce((SELECT art_key FROM selected_artwork WHERE track_id=?3), CASE WHEN art_origin='embedded' AND ?4 THEN art_key ELSE ?2 END),
                                 art_origin=CASE WHEN EXISTS(SELECT 1 FROM selected_artwork WHERE track_id=?3) THEN 'selected' WHEN art_origin='embedded' AND ?4 THEN art_origin WHEN ?2 IS NULL THEN 'none' ELSE 'folder' END
-                                WHERE id=?3")
+                                WHERE id=?3 AND (removed<>0
+                                    OR art_key IS NOT coalesce((SELECT art_key FROM selected_artwork WHERE track_id=?3), CASE WHEN art_origin='embedded' AND ?4 THEN art_key ELSE ?2 END)
+                                    OR art_origin IS NOT CASE WHEN EXISTS(SELECT 1 FROM selected_artwork WHERE track_id=?3) THEN 'selected' WHEN art_origin='embedded' AND ?4 THEN art_origin WHEN ?2 IS NULL THEN 'none' ELSE 'folder' END)")
                                 .map_err(err)?
                                 .execute(params![generation, art, row, keep_embedded])
-                                .map_err(err)?;
+                                .map_err(err)?
+                                > 0;
                         }
                         self.update(|j| j.unchanged += 1);
                         continue;
@@ -1176,6 +1320,7 @@ impl Library {
                     // Hardlinks are separate indexed paths, not moves.
                     if !root.join(&old_relative).exists() {
                         reliability::relocate_track(db, id, &relative, &rel)?;
+                        changed = true;
                         db.execute(
                             "UPDATE library_tracks SET folder_id=?1 WHERE id=?2",
                             params![folder_id, id],
@@ -1300,11 +1445,16 @@ impl Library {
                         personal::apply(db, id)?;
                     }
                     writer.rows += 1;
+                    changed = true;
                     self.update(|j| j.parsed += 1);
                 }
             }
         }
-        Ok((generation, complete))
+        Ok(Walked {
+            generation,
+            complete,
+            changed,
+        })
     }
 }
 

@@ -260,13 +260,42 @@ pub fn cache(dir: &Path, bytes: &[u8]) -> Result<Option<String>> {
 }
 const COVER_STEMS: [&str; 5] = ["cover", "folder", "front", "album", "artwork"];
 const IMAGE_EXTS: [&str; 3] = ["jpg", "jpeg", "png"];
+/// A folder's entries as one directory listing already read them, so looking for covers
+/// needs no stat per conventional name.
+pub struct Listing {
+    /// Lower-cased names of every entry (Windows names are case-insensitive).
+    names: std::collections::HashSet<String>,
+    /// Names of the regular files, as listed.
+    files: Vec<String>,
+}
+impl Listing {
+    pub fn new(entries: &[std::io::Result<std::fs::DirEntry>]) -> Self {
+        let mut names = std::collections::HashSet::new();
+        let mut files = Vec::new();
+        for entry in entries.iter().flatten() {
+            let name = entry.file_name();
+            names.insert(name.to_string_lossy().to_lowercase());
+            if entry.file_type().is_ok_and(|t| t.is_file()) {
+                if let Ok(name) = name.into_string() {
+                    files.push(name);
+                }
+            }
+        }
+        Self { names, files }
+    }
+}
 fn probe(
     root: &Path,
     folder: &Path,
     name: &str,
+    listing: Option<&Listing>,
     candidates: &mut Vec<std::fs::File>,
     stamp: &mut String,
 ) -> Result<()> {
+    // A name the listing lacks is not there; anything it shows still gets the exact check.
+    if listing.is_some_and(|l| !l.names.contains(&name.to_lowercase())) {
+        return Ok(());
+    }
     let path = folder.join(name);
     if !path.is_file() {
         return Ok(());
@@ -294,6 +323,17 @@ pub fn folder(
     old_key: Option<String>,
     old_stamp: Option<String>,
 ) -> Result<(Option<String>, String)> {
+    folder_listed(root, folder, dir, old_key, old_stamp, None)
+}
+/// [`folder`], looking for covers in `listing` (the folder's own entries) when given.
+pub fn folder_listed(
+    root: &Path,
+    folder: &Path,
+    dir: &Path,
+    old_key: Option<String>,
+    old_stamp: Option<String>,
+    listing: Option<&Listing>,
+) -> Result<(Option<String>, String)> {
     let mut candidates = Vec::new();
     let mut stamp = String::from("v6");
     // Conventional names win; any other image is used only when none exist.
@@ -303,18 +343,25 @@ pub fn folder(
                 root,
                 folder,
                 &format!("{stem}.{ext}"),
+                listing,
                 &mut candidates,
                 &mut stamp,
             )?;
         }
     }
     if candidates.is_empty() {
-        let mut others: Vec<String> = std::fs::read_dir(folder)
+        let listed = match listing {
+            Some(l) => l.files.clone(),
+            None => std::fs::read_dir(folder)
+                .into_iter()
+                .flatten()
+                .flatten()
+                .filter(|e| e.file_type().is_ok_and(|t| t.is_file()))
+                .filter_map(|e| e.file_name().into_string().ok())
+                .collect(),
+        };
+        let mut others: Vec<String> = listed
             .into_iter()
-            .flatten()
-            .flatten()
-            .filter(|e| e.file_type().is_ok_and(|t| t.is_file()))
-            .filter_map(|e| e.file_name().into_string().ok())
             .filter(|n| {
                 Path::new(n)
                     .extension()
@@ -325,7 +372,7 @@ pub fn folder(
         others.sort();
         others.truncate(16);
         for name in others {
-            probe(root, folder, &name, &mut candidates, &mut stamp)?;
+            probe(root, folder, &name, listing, &mut candidates, &mut stamp)?;
         }
     }
     if old_stamp.as_deref() == Some(&stamp)
@@ -379,21 +426,23 @@ pub fn read(dir: &Path, key: &str) -> Result<Option<String>> {
 
 // Prefer real resolution when a folder cover competes with a small embedded thumbnail.
 pub fn prefer_embedded(dir: &Path, embedded: &str, folder: Option<&str>) -> bool {
-    let quality = |key: &str| -> (u32, u64) {
-        if key.len() != 64
-            || !key
-                .bytes()
-                .all(|c| c.is_ascii_hexdigit() && !c.is_ascii_uppercase())
-        {
-            return (0, 0);
-        }
-        let path = master_path(dir, key);
-        if crate::profile::reject_reparse(&path).is_err() {
-            return (0, 0);
-        }
-        image::image_dimensions(path)
-            .map(|(w, h)| (w.min(h), u64::from(w) * u64::from(h)))
-            .unwrap_or((0, 0))
-    };
+    let quality = |key: &str| master_quality(dir, key);
     quality(embedded) >= folder.map(quality).unwrap_or((0, 0))
+}
+/// (shorter edge, pixel count) of a cached master, or (0, 0) when it cannot be read.
+pub fn master_quality(dir: &Path, key: &str) -> (u32, u64) {
+    if key.len() != 64
+        || !key
+            .bytes()
+            .all(|c| c.is_ascii_hexdigit() && !c.is_ascii_uppercase())
+    {
+        return (0, 0);
+    }
+    let path = master_path(dir, key);
+    if crate::profile::reject_reparse(&path).is_err() {
+        return (0, 0);
+    }
+    image::image_dimensions(path)
+        .map(|(w, h)| (w.min(h), u64::from(w) * u64::from(h)))
+        .unwrap_or((0, 0))
 }
