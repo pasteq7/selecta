@@ -184,7 +184,11 @@
       await tick();
       await new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => r())));
       document.getElementById('app')?.classList.add('ready');
-      document.getElementById('splash')?.classList.add('gone');
+      const splash = document.getElementById('splash');
+      splash?.classList.add('gone');
+      // Remove it once faded (0.35 s): a hidden splash would keep its loading bar animating,
+      // and WebView2 repainting, for as long as the window is open.
+      setTimeout(() => splash?.remove(), 600);
     })();
     // Rust pings on job progress and library changes while the window is visible (nothing while
     // hidden or minimized); showing the window reads once to catch up.

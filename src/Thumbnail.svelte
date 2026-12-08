@@ -61,11 +61,8 @@
     />{:else if artKey && failedKey !== artKey && seed}<img
       src={seed}
       alt=""
-    />{:else if artKey && failedKey !== artKey}<span class="skeleton" aria-hidden="true"></span>{:else}<span
-      class="blank"
-      style:--hue={hue}
-      aria-hidden="true"
-    >
+    />{:else if artKey && failedKey !== artKey}<span class="skeleton" class:waiting={!near} aria-hidden="true"
+    ></span>{:else}<span class="blank" style:--hue={hue} aria-hidden="true">
       <svg viewBox="0 0 100 100">
         <circle class="disc" cx="50" cy="50" r="34" /><circle class="groove" cx="50" cy="50" r="30" /><circle
           class="groove"
@@ -120,6 +117,10 @@
     to {
       background-position: -100% 0;
     }
+  }
+  /* Off-screen covers don't load, so they would shimmer forever and keep WebView2 animating. */
+  .skeleton.waiting {
+    animation: none;
   }
   @media (prefers-reduced-motion: reduce) {
     .skeleton {

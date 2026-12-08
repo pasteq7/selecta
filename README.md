@@ -63,6 +63,21 @@ Full list: [FEATURES](docs/product/FEATURES.md).
 </tr>
 </table>
 
+## Performance
+
+Measured on a real library of 20,200 tracks (481 GB, mostly FLAC, with cover art) on a USB hard disk, with a mid-range laptop (Core i5-12450H):
+
+| | |
+| --- | --- |
+| ⚡ **Startup** | Library on screen 1.1 s after launch |
+| 🔍 **Search** | 38 ms per keystroke across all 20,200 tracks |
+| 📂 **First scan** | 16 min from the USB hard disk; 44 s for 20,000 tracks on an internal SSD |
+| 💾 **Memory** | About 120 MB with the window open, 30–45 MB minimized (whole app, WebView2 and mpv included) |
+| 🔋 **CPU** | About 4% of one core idle or playing minimized; under 2% idle for a library on an internal disk |
+| 📦 **Download** | 40 MB installer |
+
+Method, full results and how to repeat them: [PERFORMANCE](docs/product/PERFORMANCE.md).
+
 ## Built with
 
 | | |

@@ -122,10 +122,14 @@ impl Service {
             .map_err(err)?;
         Ok(())
     }
-    pub(super) fn preferences(&self) -> Result<rusqlite::Connection> {
-        let path = self.lib.profile.join("preferences.sqlite3");
-        crate::profile::reject_reparse(&path)?;
-        Ok(crate::sqlite::open(&path)?)
+    /// A preferences connection, reused from earlier calls when one is idle. Leave no
+    /// per-connection state behind; see [`crate::sqlite::Pool`].
+    pub(super) fn preferences(&self) -> Result<crate::sqlite::Pooled> {
+        self.prefs.get(|| -> Result<rusqlite::Connection> {
+            let path = self.lib.profile.join("preferences.sqlite3");
+            crate::profile::reject_reparse(&path)?;
+            Ok(crate::sqlite::open(&path)?)
+        })
     }
     pub(super) fn initialize_preferences(&self) -> Result<()> {
         let db = self.preferences()?;

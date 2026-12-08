@@ -369,6 +369,8 @@ pub struct Service {
     preview_cancel: Mutex<Arc<AtomicBool>>,
     sources_cancel: Mutex<Arc<AtomicBool>>,
     release_cancel: Mutex<Arc<AtomicBool>>,
+    /// Reused connections to preferences.sqlite3: Discover reads its status every second.
+    prefs: Arc<crate::sqlite::Pool>,
 }
 pub fn timestamp() -> u64 {
     std::time::SystemTime::now()
@@ -433,6 +435,7 @@ impl Service {
             preview_cancel: Mutex::new(Arc::new(AtomicBool::new(false))),
             sources_cancel: Mutex::new(Arc::new(AtomicBool::new(false))),
             release_cancel: Mutex::new(Arc::new(AtomicBool::new(false))),
+            prefs: Arc::default(),
         });
         service.initialize_preferences()?;
         Ok(service)

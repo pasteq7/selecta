@@ -382,9 +382,8 @@ fn run(
             // The root itself was renamed or moved (no event inside it): relink promptly.
             if checked.elapsed() >= Duration::from_secs(2) {
                 checked = Instant::now();
-                let moved = safe_fs::handle_path(directory).is_ok_and(|now| {
-                    path_key(&now.to_string_lossy()) != path_key(&opened.to_string_lossy())
-                });
+                let moved =
+                    safe_fs::handle_path(directory).is_ok_and(|now| !same_place(&now, opened));
                 if moved {
                     changes.record(root, |p| p.relink = true);
                 }
@@ -402,6 +401,12 @@ fn run(
             unsafe { std::slice::from_raw_parts(buffer.as_ptr().cast::<u8>(), bytes as usize) };
         record(root, data, changes);
     }
+}
+
+/// Whether two spellings name the same folder. The handle's path comes back verbatim
+/// (`\\?\C:\…`) while roots are opened by their display path (`C:\…`), so compare display forms.
+fn same_place(a: &Path, b: &Path) -> bool {
+    path_key(&display_path(a)) == path_key(&display_path(b))
 }
 
 /// Reads FILE_NOTIFY_INFORMATION records into `changes`.
@@ -504,6 +509,44 @@ mod tests {
                 PathBuf::from(r"Other\02.flac")
             ]
         );
+    }
+
+    #[test]
+    fn watch_same_place_ignores_verbatim_prefix_and_case() {
+        assert!(same_place(
+            Path::new(r"\\?\C:\Music\Albums"),
+            Path::new(r"c:\music\albums")
+        ));
+        assert!(same_place(
+            Path::new(r"\\?\UNC\server\share\Music"),
+            Path::new(r"\\server\share\music")
+        ));
+        assert!(!same_place(
+            Path::new(r"\\?\C:\Music\Albums"),
+            Path::new(r"C:\Music\Albums 2")
+        ));
+    }
+
+    /// Roots reach the watch by their display path (`Library::roots`), not the verbatim one:
+    /// a quiet root must not ask for a relink every 2 s.
+    #[test]
+    fn watch_on_display_path_stays_quiet() {
+        let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .parent()
+            .unwrap()
+            .join(".local/tests")
+            .join(format!("watch-quiet-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let shown = PathBuf::from(display_path(&std::fs::canonicalize(&dir).unwrap()));
+        let changes = Arc::new(Changes::default());
+        let watch = start(3, &shown, changes.clone()).expect("watch starts");
+        std::thread::sleep(Duration::from_millis(2600));
+        assert!(
+            !changes.take_relink(Duration::ZERO),
+            "quiet root asked for a relink"
+        );
+        drop(watch);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
