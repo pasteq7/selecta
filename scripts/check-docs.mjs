@@ -19,7 +19,9 @@ const limits = {
   'docs/product/GUIDE.md': 16 * KB,
 };
 const DEFAULT_LIMIT = 16 * KB;
-const MAX_LINE = { 'CHANGELOG.md': 140 }; // changelog entries are one-liners, not essays
+const MAX_CHANGELOG_LINE = 140; // changelog entries are one-liners, not essays
+// The changelog and its per-minor archives: the Updates panel shows them as one list, so they share one format.
+const isChangelog = (rel) => rel === 'CHANGELOG.md' || rel.startsWith('docs/changelog/');
 // Keep a Changelog groups, in the order a release lists them.
 const CHANGE_GROUPS = ['Added', 'Changed', 'Deprecated', 'Removed', 'Fixed', 'Security'];
 const problems = [];
@@ -72,13 +74,14 @@ for (const file of markdown(root)) {
     if (!target || /^[a-z]+:/i.test(target)) continue; // anchors and external links
     if (!existsSync(join(dirname(file), decodeURIComponent(target)))) problems.push(`${rel}: broken link ${m[1]}`);
   }
-  const maxLine = MAX_LINE[rel];
-  if (maxLine) {
+  if (isChangelog(rel)) {
     text.split(/\r?\n/).forEach((line, i) => {
-      if (line.length > maxLine) problems.push(`${rel}:${i + 1}: line is ${line.length} chars, limit ${maxLine}.`);
+      if (line.length > MAX_CHANGELOG_LINE) {
+        problems.push(`${rel}:${i + 1}: line is ${line.length} chars, limit ${MAX_CHANGELOG_LINE}.`);
+      }
     });
+    checkChangelog(rel, text);
   }
-  if (rel === 'CHANGELOG.md') checkChangelog(rel, text);
 }
 
 if (problems.length) {
