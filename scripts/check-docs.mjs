@@ -19,7 +19,33 @@ const limits = {
   'docs/product/GUIDE.md': 16 * KB,
 };
 const DEFAULT_LIMIT = 16 * KB;
-const MAX_LINE = { 'CHANGELOG.md': 240 }; // changelog entries are one-liners, not essays
+const MAX_LINE = { 'CHANGELOG.md': 140 }; // changelog entries are one-liners, not essays
+// Keep a Changelog groups, in the order a release lists them.
+const CHANGE_GROUPS = ['Added', 'Changed', 'Deprecated', 'Removed', 'Fixed', 'Security'];
+const problems = [];
+
+/** Every bullet of a release sits under a known `### Group`, each group once and in order. */
+function checkChangelog(rel, text) {
+  let release = null;
+  let last = -1;
+  text.split(/\r?\n/).forEach((line, i) => {
+    const at = `${rel}:${i + 1}`;
+    if (/^## /.test(line)) {
+      release = line;
+      last = -1;
+    } else if (/^### /.test(line)) {
+      const group = CHANGE_GROUPS.indexOf(line.slice(4).trim());
+      if (!release) problems.push(`${at}: group heading before any release.`);
+      else if (group < 0) problems.push(`${at}: unknown group "${line.slice(4)}"; use ${CHANGE_GROUPS.join(', ')}.`);
+      else if (group <= last) problems.push(`${at}: groups go in the order ${CHANGE_GROUPS.join(', ')}, once each.`);
+      else last = group;
+    } else if (/^#{4,} /.test(line)) {
+      problems.push(`${at}: only ## releases and ### groups.`);
+    } else if (release && /^\s*[-*] /.test(line) && last < 0) {
+      problems.push(`${at}: change listed outside a ### group.`);
+    }
+  });
+}
 
 function* markdown(dir) {
   for (const name of readdirSync(dir)) {
@@ -30,7 +56,6 @@ function* markdown(dir) {
   }
 }
 
-const problems = [];
 const LINK = /\[[^\]]*\]\(([^)\s]+)\)/g;
 
 for (const file of markdown(root)) {
@@ -53,6 +78,7 @@ for (const file of markdown(root)) {
       if (line.length > maxLine) problems.push(`${rel}:${i + 1}: line is ${line.length} chars, limit ${maxLine}.`);
     });
   }
+  if (rel === 'CHANGELOG.md') checkChangelog(rel, text);
 }
 
 if (problems.length) {

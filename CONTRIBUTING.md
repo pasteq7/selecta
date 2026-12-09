@@ -78,12 +78,12 @@ Run the checks that match your change before you push. CI runs them all:
 
 Nothing ships from a merge to `main`. Users get an update only when a release is published.
 
-1. Add one line per user-visible change under `## [Unreleased]` in `CHANGELOG.md` as you merge.
-2. In a commit of its own, `Release X.Y.Z`, bump the version in `package.json`, `src-tauri/tauri.conf.json`, `src-tauri/Cargo.toml` and both lockfiles, and rename `[Unreleased]` to `## [X.Y.Z] - date` and update the compare links at the bottom. Keep real changes out of it.
-3. Tag it with an **annotated** tag whose message is the changelog lines (they become the release notes and the updater notes). Put those lines in a scratch file outside the repo (for example `.local/notes.txt`), then tag from it and push the commit and the tag together:
+1. Add one line per user-visible change under `## [Unreleased]` in `CHANGELOG.md` as you merge, in its `### Added`, `Changed`, `Deprecated`, `Removed`, `Fixed` or `Security` group.
+2. Pick the version by [Semantic Versioning](https://semver.org/): anything under `Added` bumps the minor version (0.2.4 → 0.3.0), fixes and small changes alone bump the patch. In a commit of its own, `Release X.Y.Z`, bump the version in `package.json`, `src-tauri/tauri.conf.json`, `src-tauri/Cargo.toml` and both lockfiles, and rename `[Unreleased]` to `## [X.Y.Z] - date` and update the compare links at the bottom. Keep real changes out of it.
+3. Tag it with an **annotated** tag whose message is the release's changelog section, `###` group headings included (they become the release notes and the updater notes). Put it in a scratch file outside the repo (for example `.local/notes.txt`), then tag from it and push the commit and the tag together. `--cleanup=whitespace` keeps the `###` lines, which git otherwise strips as comments:
 
    ```powershell
-   git tag -a vX.Y.Z -F .local/notes.txt
+   git tag -a vX.Y.Z --cleanup=whitespace -F .local/notes.txt
    git push origin main vX.Y.Z
    ```
 
@@ -104,7 +104,7 @@ Never move or re-push a tag once its release is published; ship a new patch vers
 
 ## Keeping docs small
 
-- **CHANGELOG** lists user-visible changes only: one short line each, under the release that ships it (or `Unreleased`). Do not log refactors, CI tweaks, test commands, "verified" or "not eyeballed" notes; those belong in the commit message or pull request.
+- **CHANGELOG** follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and lists user-visible changes only: one short line each (140 characters at most), under its group in the release that ships it (or `Unreleased`). Do not log refactors, CI tweaks, test commands, "verified" or "not eyeballed" notes; those belong in the commit message or pull request.
 - When a new minor version ships (say 0.3.0), move the previous minor's sections and compare links (0.2.x) into `docs/changelog/0.2.md` and link it from the CHANGELOG intro. The Updates panel reads every file in `docs/changelog`, so no notes are lost. If one minor version's notes outgrow the limit before then, that's the cue for a minor bump, not a higher limit.
 - **FEATURES** describes current behaviour, and **ARCHITECTURE** describes current design. Rewrite a section when behaviour changes; do not append history. When a FEATURES area page outgrows its limit, split it into another page under `docs/product/features/` and list it in the FEATURES index.
 - No planning notes, status files or session logs in the repository (`.local/` is ignored and is the place for those).

@@ -100,7 +100,7 @@ jobs:
           REPO: ${{ github.repository }}
         run: |
           git fetch --force origin "refs/tags/$($env:TAG):refs/tags/$($env:TAG)"
-          if ((git cat-file -t "refs/tags/$($env:TAG)") -ne 'tag') { throw "Tag $($env:TAG) is not annotated. Tag with: git tag -a $($env:TAG) -F notes.txt" }
+          if ((git cat-file -t "refs/tags/$($env:TAG)") -ne 'tag') { throw "Tag $($env:TAG) is not annotated. Tag with: git tag -a $($env:TAG) --cleanup=whitespace -F notes.txt" }
           $notes = (git for-each-ref "refs/tags/$($env:TAG)" --format='%(contents)' | Out-String).Trim()
           $setup = @(Get-ChildItem src-tauri/target/release/bundle/nsis/*-setup.exe)
           if ($setup.Count -ne 1) { throw "Expected one installer, found $($setup.Count)" }
@@ -127,7 +127,7 @@ jobs:
           }
           $manifest | ConvertTo-Json -Depth 5 | Set-Content .local/latest.json -Encoding utf8NoBOM
           # Published straight away, so there is no draft to add notes to later.
-          if (-not $notes) { throw "Tag $($env:TAG) has no message. Tag with: git tag -a $($env:TAG) -F notes.txt" }
+          if (-not $notes) { throw "Tag $($env:TAG) has no message. Tag with: git tag -a $($env:TAG) --cleanup=whitespace -F notes.txt" }
           Set-Content .local/release-notes.md -Value $notes -Encoding utf8NoBOM
       # The build runs alongside CI; publishing waits for CI's tests and lint on this commit.
       - name: Wait for CI to pass on this commit
