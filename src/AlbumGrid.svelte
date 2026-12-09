@@ -1,5 +1,6 @@
 <script lang="ts">
   import { likeFx } from './lib/likeFx';
+  import { isArtistName } from './lib/follow.svelte';
   import { onMount, tick, untrack } from 'svelte';
   import { slide } from 'svelte/transition';
   import { glide, revealCollection, albumSpaceBefore, albumIndexAt } from './lib/collectionScroll';
@@ -77,7 +78,7 @@
   // track artist differs from the album artist, trimmed to "feat. X" when it just adds a guest.
   function credit(album: Group, artist: string, albumArtist: string) {
     const own = fold(artist);
-    if (!own || own === 'various artists') return '';
+    if (!isArtistName(artist)) return '';
     if (various(album)) return artist.trim();
     const lead = fold(albumArtist);
     if (!lead || own === lead) return '';

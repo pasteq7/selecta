@@ -19,6 +19,10 @@ Leave out empty groups. One user-visible change per line, written for users; the
 
 - Retrying a program run uses the program's current settings, so a fixed command line applies without starting a new run.
 
+### Fixed
+
+- An album's track list no longer shows "Unknown artist" beside tracks without an artist tag.
+
 ## [0.2.4] - 2026-12-09
 
 ### Added
