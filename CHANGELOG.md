@@ -8,6 +8,8 @@ Older releases are archived by minor version: [0.1.x](docs/changelog/0.1.md).
 
 ## [Unreleased]
 
+## [0.2.4] - 2026-12-09
+
 - Rescanning a library where nothing changed is about two to three times faster, on a USB hard disk as well as an internal one.
 - Selecta uses far less CPU in the background: music folders on local disks are no longer rechecked every 2 seconds, and neither the faded-out splash screen nor off-screen album covers keep redrawing the window.
 - Stats shows how your library has grown since Selecta first scanned it: total tracks, albums, length and size over a quiet chart (by day, week or month). Hover or use the arrow keys to read each point.
@@ -64,7 +66,8 @@ Older releases are archived by minor version: [0.1.x](docs/changelog/0.1.md).
 - While a Discover preview plays, the player bar is tinted and shows a "Discovery preview" tag; its × returns you to your music.
 - A Discover card's ⋯ menu stays inside the window, opening upward when there's no room below.
 
-[Unreleased]: https://github.com/pasteq7/selecta/compare/v0.2.3...HEAD
+[Unreleased]: https://github.com/pasteq7/selecta/compare/v0.2.4...HEAD
+[0.2.4]: https://github.com/pasteq7/selecta/compare/v0.2.3...v0.2.4
 [0.2.3]: https://github.com/pasteq7/selecta/compare/v0.2.2...v0.2.3
 [0.2.2]: https://github.com/pasteq7/selecta/compare/v0.2.1...v0.2.2
 [0.2.1]: https://github.com/pasteq7/selecta/compare/v0.2.0...v0.2.1

@@ -3,7 +3,7 @@
   "description": "Selecta: a local-first music player and library manager for Windows.",
   "license": "MIT",
   "private": true,
-  "version": "0.2.3",
+  "version": "0.2.4",
   "type": "module",
   "engines": {
     "node": ">=22.12"
