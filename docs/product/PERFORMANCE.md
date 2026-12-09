@@ -42,12 +42,12 @@ The first launch after scanning the real library took 3.6 s, with a cold disk an
 | | Real library (USB hard disk) | Generated library (NVMe SSD) |
 | --- | --- | --- |
 | First scan | 16.5 min (20 tracks/s) | 44 s (456 tracks/s) |
-| Rescan with nothing changed | 2 min 15 s | 18 s |
+| Rescan with nothing changed | 1 min 17 s | 6.5 s |
 | Search, per keystroke (one page of 50 results) | 38 ms median, 263 ms p95 | 46 ms median, 133 ms p95 |
 | Album grid, first page | 12 ms | 0.7 ms |
 | Library database on disk | 80 MB (4.0 KB per track) | 55 MB (2.8 KB per track) |
 
-On the hard disk, scanning is limited by the disk, not the processor: each file means seeks to read its tags and cover. Expect much faster scans from an internal SSD. Search covers typing four queries one letter at a time in the Tracks and Albums views, including single letters that match thousands of tracks. The real library was searched for generic words ("love", "night", "the best").
+On the hard disk, scanning is limited by the disk, not the processor: each file means seeks to read its tags and cover. Expect much faster scans from an internal SSD. The rescan figures were taken later, at commit `f74a13a`, after rescans stopped redoing unchanged work (they were 2 min 15 s and 18 s). On the hard disk, a rescan right after a first scan mostly waits for file records that the 481 GB first scan pushed out of memory; once they are cached again, a rescan takes about 6 s. Search covers typing four queries one letter at a time in the Tracks and Albums views, including single letters that match thousands of tracks. The real library was searched for generic words ("love", "night", "the best").
 
 ### Memory and CPU (whole app: Selecta, its WebView2 processes and mpv)
 
