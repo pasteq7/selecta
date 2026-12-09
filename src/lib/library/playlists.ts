@@ -303,6 +303,30 @@ export async function exportPlaylist(id: number, name: string) {
   }
 }
 
+export async function importPlaylist() {
+  try {
+    const r = await invoke<{
+      playlist: number;
+      name: string;
+      added: number;
+      unmatched: number;
+      ambiguous: number;
+      remote: number;
+    } | null>('collection_action', { action: { kind: 'playlistImport' } });
+    if (!r) return;
+    await refreshPlaylists();
+    openPlaylist(r.playlist);
+    const n = (v: number, one: string, many: string) => `${v.toLocaleString()} ${v === 1 ? one : many}`;
+    const skipped = [
+      r.unmatched + r.remote && `${n(r.unmatched + r.remote, 'entry', 'entries')} not in your library`,
+      r.ambiguous && `${n(r.ambiguous, 'entry', 'entries')} matching more than one file`,
+    ].filter(Boolean);
+    lib.notice = `Imported “${r.name}” with ${n(r.added, 'track', 'tracks')}${skipped.length ? `. Skipped ${skipped.join(' and ')}` : ''}.`;
+  } catch (e) {
+    lib.error = message(e);
+  }
+}
+
 export function moveItems(id: number): MenuItem[] {
   if (
     lib.playlistId === null ||

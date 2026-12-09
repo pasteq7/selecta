@@ -93,6 +93,7 @@
     refreshSmart,
     movePlaylistTrack,
     openPlaylist,
+    importPlaylist,
     allPlaylists,
     showPlaylists,
     resumePlaylist,
@@ -583,6 +584,7 @@
           onnew={() => (lib.playlistDialog = { mode: 'create' })}
           onnewsmart={() => (lib.smartDialog = { playlist: null })}
           onnewmix={() => openMix()}
+          onimport={() => void importPlaylist()}
         />
       </div>
     {:else if lib.screen === 'recent'}

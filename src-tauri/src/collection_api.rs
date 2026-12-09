@@ -210,6 +210,8 @@ pub enum Action {
         id: i64,
         name: String,
     },
+    /// Picks an M3U/M3U8 file and creates a playlist from its tracks found in the library.
+    PlaylistImport {},
     /// Listening summary since `from` (Unix seconds, 0 = all time) in the viewer's UTC `offset` seconds.
     Stats {
         from: i64,
@@ -419,6 +421,19 @@ pub async fn collection_action(
                     .save_file();
                 match file {
                     Some(path) => library::playlists::export(&lib, id, &path),
+                    None => Ok(Value::Null),
+                }
+            }
+            Action::PlaylistImport {} => {
+                let file = rfd::FileDialog::new()
+                    .set_parent(&window)
+                    .set_title("Import a playlist from an M3U or M3U8 file")
+                    .add_filter("Playlists", &["m3u8", "m3u"])
+                    .pick_file();
+                match file {
+                    Some(path) => {
+                        crate::sqlite::retry_busy(|| library::playlists::import(&lib, &path))
+                    }
                     None => Ok(Value::Null),
                 }
             }

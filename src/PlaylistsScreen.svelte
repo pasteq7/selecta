@@ -16,6 +16,7 @@
     onnew,
     onnewsmart,
     onnewmix,
+    onimport,
   }: {
     playlists: Playlist[];
     openId: number | null;
@@ -29,6 +30,7 @@
     onnew: () => void;
     onnewsmart: () => void;
     onnewmix: () => void;
+    onimport: () => void;
   } = $props();
 
   const sections = $derived(
@@ -72,7 +74,12 @@
       {#if playlists.length}<small>{playlists.length.toLocaleString()}</small>{/if}
     </div>
     <div class="actions">
-      <button title="A playlist built from calm or energetic tracks that refreshes daily" onclick={onnewmix}>
+      <button
+        title="Make a playlist from an M3U or M3U8 file, using the tracks found in your library"
+        onclick={onimport}
+      >
+        <Icon name="import" size={14} /> Import
+      </button><button title="A playlist built from calm or energetic tracks that refreshes daily" onclick={onnewmix}>
         <Icon name="sparkle" size={14} /> Mood mix
       </button><button title="Fills itself from rules such as liked, unplayed or recently added" onclick={onnewsmart}>
         <Icon name="sliders" size={14} /> Smart playlist
@@ -82,7 +89,9 @@
 
   {#if !playlists.length}<div class="empty">
       <p>No playlists yet.</p>
-      <small>Right-click any track, album or artist and choose Add to playlist, or start one here.</small>
+      <small>
+        Right-click any track, album or artist and choose Add to playlist, start one here, or import an M3U playlist.
+      </small>
     </div>{/if}
 
   {#each sections as section (section.label)}

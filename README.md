@@ -46,7 +46,7 @@ Plays **FLAC, MP3, AAC/M4A, ALAC, Ogg, Opus, WAV, AIFF, APE** and **WavPack**.
 | 📚 **Library** | Albums, artists, tracks and folders, with instant search, filters and cover art |
 | 🎧 **Playback** | Gapless, ReplayGain, EQ, exclusive mode, global hotkeys, mini player |
 | 🌌 **Theater** | Full-screen visuals that react to the music, coloured by the album art |
-| 🎶 **Playlists** | Drag to reorder, M3U8 export, mood mixes (Calm, Focus, Upbeat…) |
+| 🎶 **Playlists** | Drag to reorder, M3U import and M3U8 export, mood mixes (Calm, Focus, Upbeat…) |
 | 🏷️ **Tags** | Likes, ratings and notes stay in the app; optional safe tag editing |
 | 📊 **Stats** | History, top lists, heatmap, shareable recap cards, ListenBrainz scrobbling |
 | 📥 **Import** | Drop folders or ZIPs: checked, then added, never overwriting |

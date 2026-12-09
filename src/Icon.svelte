@@ -38,6 +38,7 @@
     expand: 'M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7',
     collapse: 'M14 4v6h6M10 20v-6H4M14 10l7-7M3 21l7-7',
     close: 'M6 6l12 12M18 6 6 18',
+    import: 'M12 3v12M7 10l5 5 5-5M4 15v4a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-4',
     plus: 'M12 5v14M5 12h14',
     pin: 'M12 17v5M9 4h6M10 4v6l-3 4v3h10v-3l-3-4V4',
     search: 'M21 21l-5-5M18 10a8 8 0 1 0-16 0 8 8 0 0 0 16 0',

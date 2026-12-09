@@ -13,6 +13,7 @@ Leave out empty groups. One user-visible change per line, written for users; the
 
 ### Added
 
+- Playlists › Import makes a playlist from an M3U or M3U8 file, in its order, from the tracks found in your library.
 - Activity › Start fresh… deletes what a stopped or failed program run left in its working folder, then runs it again.
 
 ### Changed

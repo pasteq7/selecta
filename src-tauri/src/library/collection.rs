@@ -320,126 +320,155 @@ pub fn export_m3u(
     std::fs::write(path, out).map_err(err)?;
     Ok(json!({"count":count,"name":path.file_name().unwrap_or_default().to_string_lossy()}))
 }
+/// What an M3U/M3U8 file matched in the library.
+pub(super) struct M3uMatch {
+    /// Library revision the matches were read at.
+    pub revision: i64,
+    /// Matched track ids in file order, each once.
+    pub ids: Vec<i64>,
+    /// File name and counts (entries, matched, unmatched, ambiguous, duplicates, remote) with up to 20 examples.
+    pub summary: Value,
+}
+/// Reads an M3U/M3U8 playlist (UTF-8 or UTF-16, at most 8 MiB and 100,000 entries) and matches
+/// each entry to an indexed track: by full path, then relative to the playlist, then by the
+/// last folders of the path, then by file name. A key that fits more than one track is ambiguous
+/// and skipped; web addresses are counted as remote.
+pub(super) fn read_m3u(lib: &Library, path: &Path) -> Result<M3uMatch> {
+    if !path
+        .extension()
+        .is_some_and(|v| v.eq_ignore_ascii_case("m3u") || v.eq_ignore_ascii_case("m3u8"))
+    {
+        return Err("Choose an M3U or M3U8 playlist".into());
+    }
+    crate::profile::reject_reparse(path)?;
+    let file = std::fs::File::open(path).map_err(err)?;
+    if file.metadata().map_err(err)?.len() > 8 * 1024 * 1024 {
+        return Err("Playlist exceeds 8 MiB".into());
+    }
+    let mut bytes = Vec::new();
+    file.take(8 * 1024 * 1024 + 1)
+        .read_to_end(&mut bytes)
+        .map_err(err)?;
+    if bytes.len() > 8 * 1024 * 1024 {
+        return Err("Playlist exceeds 8 MiB".into());
+    }
+    let content = decode(bytes)?;
+    let db = lib.connect()?;
+    // One read snapshot for the revision and the index; rolled back when dropped.
+    let tx = db.unchecked_transaction().map_err(err)?;
+    let rev = revision(&tx)?;
+    let mut exact = HashMap::new();
+    let mut suffix = HashMap::new();
+    let mut names = HashMap::new();
+    let mut stmt = tx
+        .prepare("SELECT t.id,r.path,t.relative FROM library_tracks t JOIN roots r ON r.id=t.root_id WHERE t.removed=0")
+        .map_err(err)?;
+    let rows = stmt
+        .query_map([], |r| {
+            Ok((
+                r.get::<_, i64>(0)?,
+                r.get::<_, String>(1)?,
+                r.get::<_, String>(2)?,
+            ))
+        })
+        .map_err(err)?;
+    for row in rows {
+        let (id, root, relative) = row.map_err(err)?;
+        let full = path_text(&format!("{root}/{relative}")).ok_or("Invalid indexed path")?;
+        add_index(&mut exact, full, id);
+        let relative = path_text(&relative).ok_or("Invalid relative path")?;
+        let parts: Vec<_> = relative.split('/').filter(|p| !p.is_empty()).collect();
+        for start in parts.len().saturating_sub(5)..parts.len().saturating_sub(1) {
+            add_index(&mut suffix, parts[start..].join("/"), id);
+        }
+        if let Some(name) = parts.last() {
+            add_index(&mut names, (*name).into(), id);
+        }
+    }
+    drop(stmt);
+    drop(tx);
+    let mut ids = Vec::new();
+    let mut seen = HashSet::new();
+    let (mut entries, mut unmatched, mut ambiguous, mut duplicates, mut remote) = (0, 0, 0, 0, 0);
+    let mut examples = Vec::new();
+    for raw in content.lines() {
+        let raw = raw.trim();
+        if raw.is_empty() || raw.starts_with('#') {
+            continue;
+        }
+        entries += 1;
+        if entries > 100_000 || raw.len() > 32768 {
+            return Err("Playlist exceeds 100,000 entries or a path is too long".into());
+        }
+        let Some(key) = path_text(raw) else {
+            remote += 1;
+            continue;
+        };
+        let based = path.parent().unwrap_or(Path::new("")).join(raw);
+        let absolute = path_text(&based.to_string_lossy());
+        let mut found = exact
+            .get(&key)
+            .copied()
+            .or_else(|| absolute.as_ref().and_then(|s| exact.get(s).copied()));
+        let parts: Vec<_> = key
+            .split('/')
+            .filter(|p| !p.is_empty() && *p != ".")
+            .collect();
+        if found.is_none() {
+            for start in parts.len().saturating_sub(5)..parts.len().saturating_sub(1) {
+                if let Some(value) = suffix.get(&parts[start..].join("/")) {
+                    found = Some(*value);
+                    break;
+                }
+            }
+        }
+        if found.is_none() {
+            found = parts.last().and_then(|name| names.get(*name).copied());
+        }
+        match found {
+            Some(Some(id)) => {
+                if seen.insert(id) {
+                    ids.push(id);
+                } else {
+                    duplicates += 1;
+                }
+            }
+            Some(None) => {
+                ambiguous += 1;
+                if examples.len() < 20 {
+                    examples.push(json!({"file":parts.last(),"status":"ambiguous"}));
+                }
+            }
+            None => {
+                unmatched += 1;
+                if examples.len() < 20 {
+                    examples.push(json!({"file":parts.last(),"status":"unmatched"}));
+                }
+            }
+        }
+    }
+    let summary = json!({"name":path.file_name().unwrap_or_default().to_string_lossy(),"entries":entries,"matched":ids.len(),"unmatched":unmatched,"ambiguous":ambiguous,"duplicates":duplicates,"remote":remote,"examples":examples});
+    Ok(M3uMatch {
+        revision: rev,
+        ids,
+        summary,
+    })
+}
 impl LikePlans {
     pub fn prepare(&mut self, lib: &Library, path: &Path) -> Result<Value> {
-        if !path
-            .extension()
-            .is_some_and(|v| v.eq_ignore_ascii_case("m3u") || v.eq_ignore_ascii_case("m3u8"))
-        {
-            return Err("Choose an M3U or M3U8 playlist".into());
-        }
-        crate::profile::reject_reparse(path)?;
-        let file = std::fs::File::open(path).map_err(err)?;
-        if file.metadata().map_err(err)?.len() > 8 * 1024 * 1024 {
-            return Err("Playlist exceeds 8 MiB".into());
-        }
-        let mut bytes = Vec::new();
-        file.take(8 * 1024 * 1024 + 1)
-            .read_to_end(&mut bytes)
-            .map_err(err)?;
-        if bytes.len() > 8 * 1024 * 1024 {
-            return Err("Playlist exceeds 8 MiB".into());
-        }
-        let content = decode(bytes)?;
-        let db = lib.connect()?;
-        db.execute_batch("BEGIN").map_err(err)?;
-        let rev = revision(&db)?;
-        let mut exact = HashMap::new();
-        let mut suffix = HashMap::new();
-        let mut names = HashMap::new();
-        let mut stmt=db.prepare("SELECT t.id,r.path,t.relative FROM library_tracks t JOIN roots r ON r.id=t.root_id WHERE t.removed=0").map_err(err)?;
-        let rows = stmt
-            .query_map([], |r| {
-                Ok((
-                    r.get::<_, i64>(0)?,
-                    r.get::<_, String>(1)?,
-                    r.get::<_, String>(2)?,
-                ))
-            })
-            .map_err(err)?;
-        for row in rows {
-            let (id, root, relative) = row.map_err(err)?;
-            let full = path_text(&format!("{root}/{relative}")).ok_or("Invalid indexed path")?;
-            add_index(&mut exact, full, id);
-            let relative = path_text(&relative).ok_or("Invalid relative path")?;
-            let parts: Vec<_> = relative.split('/').filter(|p| !p.is_empty()).collect();
-            for start in parts.len().saturating_sub(5)..parts.len().saturating_sub(1) {
-                add_index(&mut suffix, parts[start..].join("/"), id);
-            }
-            if let Some(name) = parts.last() {
-                add_index(&mut names, (*name).into(), id);
-            }
-        }
-        let mut ids = HashSet::new();
-        let (mut entries, mut unmatched, mut ambiguous, mut duplicates, mut remote) =
-            (0, 0, 0, 0, 0);
-        let mut examples = Vec::new();
-        for raw in content.lines() {
-            let raw = raw.trim();
-            if raw.is_empty() || raw.starts_with('#') {
-                continue;
-            }
-            entries += 1;
-            if entries > 100_000 || raw.len() > 32768 {
-                return Err("Playlist exceeds 100,000 entries or a path is too long".into());
-            }
-            let Some(key) = path_text(raw) else {
-                remote += 1;
-                continue;
-            };
-            let based = path.parent().unwrap_or(Path::new("")).join(raw);
-            let absolute = path_text(&based.to_string_lossy());
-            let mut found = exact
-                .get(&key)
-                .copied()
-                .or_else(|| absolute.as_ref().and_then(|s| exact.get(s).copied()));
-            let parts: Vec<_> = key
-                .split('/')
-                .filter(|p| !p.is_empty() && *p != ".")
-                .collect();
-            if found.is_none() {
-                for start in parts.len().saturating_sub(5)..parts.len().saturating_sub(1) {
-                    if let Some(value) = suffix.get(&parts[start..].join("/")) {
-                        found = Some(*value);
-                        break;
-                    }
-                }
-            }
-            if found.is_none() {
-                found = parts.last().and_then(|name| names.get(*name).copied());
-            }
-            match found {
-                Some(Some(id)) => {
-                    if !ids.insert(id) {
-                        duplicates += 1;
-                    }
-                }
-                Some(None) => {
-                    ambiguous += 1;
-                    if examples.len() < 20 {
-                        examples.push(json!({"file":parts.last(),"status":"ambiguous"}));
-                    }
-                }
-                None => {
-                    unmatched += 1;
-                    if examples.len() < 20 {
-                        examples.push(json!({"file":parts.last(),"status":"unmatched"}));
-                    }
-                }
-            }
-        }
-        db.execute_batch("COMMIT").map_err(err)?;
+        let found = read_m3u(lib, path)?;
         self.next += 1;
         let id = self.next;
-        let summary = json!({"id":id,"name":path.file_name().unwrap_or_default().to_string_lossy(),"entries":entries,"matched":ids.len(),"unmatched":unmatched,"ambiguous":ambiguous,"duplicates":duplicates,"remote":remote,"examples":examples});
+        let mut summary = found.summary;
+        summary["id"] = json!(id);
         if self.plans.len() >= 8 {
             self.plans.clear();
         }
         self.plans.insert(
             id,
             LikePlan {
-                revision: rev,
-                ids: ids.into_iter().collect(),
+                revision: found.revision,
+                ids: found.ids,
                 summary: summary.clone(),
             },
         );
