@@ -47,7 +47,10 @@ $report = [ordered]@{
     sampledAtUtc = [DateTime]::UtcNow.ToString('O')
     cpuIntervalSeconds = $elapsed
     logicalProcessors = [Environment]::ProcessorCount
-    normalizedCpuPercent = 100.0 * $cpuSeconds / $elapsed / [Environment]::ProcessorCount
+    # Share of one logical processor: the unit PERFORMANCE.md quotes.
+    cpuPercentOfOneCore = 100.0 * $cpuSeconds / $elapsed
+    # Share of all logical processors: the unit Task Manager shows.
+    cpuPercentOfWholeCpu = 100.0 * $cpuSeconds / $elapsed / [Environment]::ProcessorCount
     privateWorkingSetBytes = ($memory | Measure-Object privateWorkingSetBytes -Sum).Sum
     privateBytes = ($memory | Measure-Object PrivateBytes -Sum).Sum
     workingSetBytes = ($memory | Measure-Object workingSetBytes -Sum).Sum

@@ -51,14 +51,16 @@ On the hard disk, scanning is limited by the disk, not the processor: each file 
 
 ### Memory and CPU (whole app: Selecta, its WebView2 processes and mpv)
 
-| State | Real library: memory | Real library: CPU | Generated library: memory | Generated library: CPU |
+| State | Real library: memory | Real library: CPU (one core / whole CPU) | Generated library: memory | Generated library: CPU (one core / whole CPU) |
 | --- | --- | --- | --- | --- |
-| Window open, nothing playing | 116 MB | 4.7% | 128 MB | 1.6% |
-| Window minimized, nothing playing | 30 MB | 3.7% | 32 MB | 0.5% |
-| Playing, window open | 160–220 MB | 21% (12–29%) | 144 MB | 13% |
-| Playing, window minimized | 44 MB | 4.3% | 42 MB | 4% |
+| Window open, nothing playing | 116 MB | 4.7% / 0.4% | 128 MB | 1.6% / 0.1% |
+| Window minimized, nothing playing | 30 MB | 3.7% / 0.3% | 32 MB | 0.5% / under 0.1% |
+| Playing, window open | 160–220 MB | 21% / 1.8% (range 12–29% / 1.0–2.4%) | 144 MB | 13% / 1.1% |
+| Playing, window minimized | 44 MB | 4.3% / 0.4% | 42 MB | 4% / 0.3% |
 
-Memory is the private working set, which Task Manager's Memory column shows. Committed memory (private bytes) is about 205–500 MB depending on state. CPU is a share of one core.
+Memory is the private working set, which Task Manager's Memory column shows. Committed memory (private bytes) is about 205–500 MB depending on state.
+
+CPU is given in two units. **One core** is the share of a single logical processor; the rest of this page uses it. **Whole CPU** is the share of all 12 logical processors, the unit Task Manager uses, so it is the one-core figure divided by 12. Task Manager can still read somewhat lower: it shows one moment, refreshed about once a second, while these figures are averages over 20 s that include the spikes; and its Processes tab scales CPU time by clock speed, which is below base speed under light load.
 
 - **Minimized**, WebView2 stops painting and releases memory, and its CPU use drops to zero.
 - **While playing**, mpv decoding uses about 2% of a core. With the window open, the backend and WebView2 also drive the live playhead and visuals. Changing track jumps the library to the new album and loads its full-size cover, which causes the spikes.
@@ -81,4 +83,4 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts/measure-process.ps1 
 - The library benchmark (`src-tauri/src/library/bench_tests.rs`) generates the library under `.local/bench` on its first run, then prints `SELECTA_BENCH` lines. Set `SELECTA_BENCH_TRACKS` for another size. It leaves an app profile with that library in `.local/profiles/bench-<tracks>`, including a 10-minute CD-quality track named Benchmark Playback for the playing measurements.
 - To measure your own music instead, set `SELECTA_BENCH_ROOT` to its folder (`$env:SELECTA_BENCH_ROOT = 'E:\Music'` before the `cargo test` line). The folder is only read, as for any library. The profile goes to `.local/profiles/bench-real`; use `bench-real` with the other commands.
 - `measure-startup.mjs` launches the release build with WebView2's DevTools port turned on for its own runs only. It reads first paint and the moment the library is ready from the page.
-- `measure-process.ps1` adds up CPU and memory across the app's whole process tree. Run it once per state you want to measure (idle, playing, minimized), with only one copy of the release build running.
+- `measure-process.ps1` adds up CPU and memory across the app's whole process tree. It reports CPU in both units: `cpuPercentOfOneCore` and `cpuPercentOfWholeCpu`. Run it once per state you want to measure (idle, playing, minimized), with only one copy of the release build running.
