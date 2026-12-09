@@ -364,6 +364,7 @@ impl Service {
             program: Box::new(program),
             url,
             cwd,
+            clear: None,
         });
         d.revision += 1;
         self.wake.notify_all();
@@ -412,6 +413,7 @@ impl Service {
         program: Program,
         url: String,
         cwd: PathBuf,
+        clear: Option<Vec<fs::Entry>>,
     ) {
         let cancel = self
             .data()
@@ -435,6 +437,36 @@ impl Service {
             }
             let cwd = fs::canonical(&cwd)?;
             let _cwd = fs::pin_dirs(&cwd)?;
+            if let Some(clear) = clear {
+                self.update(id, |j| {
+                    j.phase = "Clearing what earlier attempts left".into()
+                });
+                let (deleted, kept) = fs::clear_created(&cwd, &clear, &cancel)?;
+                self.append(
+                    id,
+                    &format!(
+                        "Cleared {deleted} item(s) earlier attempts left in the working folder\n"
+                    ),
+                );
+                if kept > 0 {
+                    let note = format!(
+                        "Start fresh kept {kept} item(s) that changed or could not be deleted; they stay in {} and are not part of this run",
+                        library::display_path(&cwd)
+                    );
+                    self.append(id, &format!("{note}\n"));
+                    self.update(id, |j| j.warnings.push(note));
+                }
+                // Starting over: what is in the folder now, kept items included, is the new
+                // baseline, so only what this attempt writes counts as its output.
+                self.update(id, |j| j.phase = "Snapshotting existing output".into());
+                let fresh = fs::snapshot(&cwd, &cancel)?;
+                if let Some(retry) = self.data()?.retries.get_mut(&id) {
+                    retry.baseline = fresh;
+                }
+                if let Ok(mut watchers) = self.watchers.lock() {
+                    watchers.remove(&id);
+                }
+            }
             // A retry keeps the first attempt's baseline, so files the program
             // started before it was stopped still count as new output.
             let prior = self.data()?.retries.get(&id).cloned();
@@ -451,6 +483,7 @@ impl Service {
                             cwd: cwd.clone(),
                             baseline: before.clone(),
                             attempt: 0,
+                            plan: None,
                         },
                     );
                     before
@@ -514,23 +547,7 @@ impl Service {
             self.update(id, |j| {
                 j.phase = "Detecting only newly created output".into()
             });
-            let after = fs::snapshot(&cwd, &cancel)?;
-            let paths = before
-                .iter()
-                .map(|e| e.relative.to_lowercase())
-                .collect::<std::collections::HashSet<_>>();
-            let identities = before
-                .iter()
-                .filter(|e| !e.directory)
-                .map(|e| e.identity.clone())
-                .collect::<std::collections::HashSet<_>>();
-            let new = after
-                .into_iter()
-                .filter(|e| {
-                    !paths.contains(&e.relative.to_lowercase())
-                        && (e.directory || !identities.contains(&e.identity))
-                })
-                .collect::<Vec<_>>();
+            let new = created(&before, fs::snapshot(&cwd, &cancel)?);
             let files = new
                 .iter()
                 .filter(|e| !e.directory)
@@ -744,28 +761,92 @@ impl Service {
     /// output is collected again from the first attempt's baseline, so files from every attempt
     /// import together; output held for review is dropped in favour of the new attempt's.
     pub fn retry_run(&self, id: u64) -> Result<()> {
+        self.requeue(id, false)
+    }
+    /// Lists what Start fresh would delete: everything the run's attempts added to its working
+    /// folder since the first one began. Only what this lists may be deleted when it is confirmed.
+    pub fn fresh_plan(&self, id: u64) -> Result<FreshPlan> {
+        let (cwd, baseline) = {
+            let d = self.data()?;
+            stopped_run(&d, id)?;
+            let retry = d.retries.get(&id).ok_or("This run cannot start fresh")?;
+            (retry.cwd.clone(), retry.baseline.clone())
+        };
+        let entries = created(&baseline, fs::snapshot(&cwd, &AtomicBool::new(false))?);
+        let mut files = entries.iter().filter(|e| !e.directory).collect::<Vec<_>>();
+        files.sort_by(|a, b| a.relative.cmp(&b.relative));
+        let new_dirs = entries
+            .iter()
+            .filter(|e| e.directory)
+            .map(|e| e.relative.to_lowercase())
+            .collect::<std::collections::HashSet<_>>();
+        // Show each new folder once, not every file or folder inside it.
+        let tops = entries
+            .iter()
+            .filter(|e| {
+                e.relative
+                    .rsplit_once('/')
+                    .is_none_or(|(parent, _)| !new_dirs.contains(&parent.to_lowercase()))
+            })
+            .collect::<Vec<_>>();
+        let plan = FreshPlan {
+            folder: library::display_path(&cwd),
+            files: files.len(),
+            folders: new_dirs.len(),
+            bytes: files.iter().map(|e| e.bytes).sum(),
+            paths: tops
+                .iter()
+                .take(FreshPlan::SHOWN)
+                .map(|e| {
+                    if e.directory {
+                        format!("{}/", e.relative)
+                    } else {
+                        e.relative.clone()
+                    }
+                })
+                .collect(),
+            more: tops.len().saturating_sub(FreshPlan::SHOWN),
+        };
         let mut d = self.data()?;
-        let job = d.jobs.iter().find(|j| j.id == id).ok_or("Unknown job")?;
-        if job.kind != "program"
-            || !["failed", "cancelled", "complete", "awaitingReview"].contains(&job.state.as_str())
-        {
-            return Err("Only a finished, stopped or failed program run can be retried".into());
-        }
+        stopped_run(&d, id)?;
+        d.retries
+            .get_mut(&id)
+            .ok_or("This run cannot start fresh")?
+            .plan = Some(entries);
+        Ok(plan)
+    }
+    /// Deletes what `fresh_plan` last listed, as far as it is unchanged, then runs the program
+    /// again with a new baseline, so nothing from the earlier attempts is resumed or imported.
+    pub fn start_fresh(&self, id: u64) -> Result<()> {
+        self.requeue(id, true)
+    }
+    fn requeue(&self, id: u64, fresh: bool) -> Result<()> {
+        let mut d = self.data()?;
+        stopped_run(&d, id)?;
         if d.queue.len() >= 32 {
             return Err("Activity queue is full".into());
         }
-        if !d.retries.contains_key(&id) {
-            return Err("This run cannot be retried".into());
-        }
-        if d.chain == Some(id) {
-            d.chain = None;
-        }
-        if d.review.as_ref().is_some_and(|r| r.from_run == Some(id)) {
-            d.review = None;
-        }
-        d.outputs.remove(&id);
-        d.working.remove(&id);
+        let saved = d
+            .retries
+            .get(&id)
+            .ok_or("This run cannot be retried")?
+            .program
+            .id;
+        // A program edited since the run began, say with a fixed command line, applies from now.
+        let current = d.programs.iter().find(|p| p.id == saved).cloned();
         let retry = d.retries.get_mut(&id).ok_or("This run cannot be retried")?;
+        let plan = retry.plan.take();
+        let clear = if fresh {
+            Some(plan.ok_or("Review what Start fresh deletes first")?)
+        } else {
+            None
+        };
+        let updated = current.as_ref().is_some_and(|p| {
+            p.executable != retry.program.executable || p.arguments != retry.program.arguments
+        });
+        if let Some(program) = current {
+            retry.program = program;
+        }
         retry.attempt += 1;
         let (attempt, task) = (
             retry.attempt,
@@ -774,12 +855,26 @@ impl Service {
                 program: Box::new(retry.program.clone()),
                 url: retry.url.clone(),
                 cwd: retry.cwd.clone(),
+                clear,
             },
         );
+        if d.chain == Some(id) {
+            d.chain = None;
+        }
+        if d.review.as_ref().is_some_and(|r| r.from_run == Some(id)) {
+            d.review = None;
+        }
+        d.outputs.remove(&id);
+        d.working.remove(&id);
         d.cancel.insert(id, Arc::new(AtomicBool::new(false)));
         if let Some(j) = d.jobs.iter_mut().find(|j| j.id == id) {
             j.state = "queued".into();
-            j.phase = "Queued to retry".into();
+            j.phase = if fresh {
+                "Queued to start fresh"
+            } else {
+                "Queued to retry"
+            }
+            .into();
             j.error = None;
             j.exit_code = None;
             j.output_count = 0;
@@ -788,14 +883,13 @@ impl Service {
         d.queue.push_back(task);
         d.revision += 1;
         drop(d);
-        self.append(
-            id,
-            &format!(
-                "
---- Retry {attempt} ---
-"
-            ),
-        );
+        let heading = if fresh { "Fresh start" } else { "Retry" };
+        let note = if updated {
+            "Using the program's updated command line\n"
+        } else {
+            ""
+        };
+        self.append(id, &format!("\n--- {heading} {attempt} ---\n{note}"));
         self.wake.notify_all();
         Ok(())
     }
@@ -840,4 +934,50 @@ impl Service {
         self.wake.notify_all();
         Ok(())
     }
+}
+/// What Start fresh will delete from a run's working folder, for the person to confirm.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FreshPlan {
+    pub folder: String,
+    pub files: usize,
+    pub folders: usize,
+    pub bytes: u64,
+    /// New folders (ending in `/`) and loose new files, at most `SHOWN` of them.
+    pub paths: Vec<String>,
+    /// How many more of those there are than `paths` shows.
+    pub more: usize,
+}
+impl FreshPlan {
+    const SHOWN: usize = 50;
+}
+/// Only a program run that is not queued, running or being imported can run again.
+fn stopped_run(d: &Data, id: u64) -> Result<()> {
+    let job = d.jobs.iter().find(|j| j.id == id).ok_or("Unknown job")?;
+    if job.kind != "program"
+        || !["failed", "cancelled", "complete", "awaitingReview"].contains(&job.state.as_str())
+    {
+        return Err("Only a finished, stopped or failed program run can run again".into());
+    }
+    Ok(())
+}
+/// What a run added to its working folder since `before` was taken: new paths, leaving out files
+/// that are only an older file moved or renamed.
+fn created(before: &[fs::Entry], after: Vec<fs::Entry>) -> Vec<fs::Entry> {
+    let paths = before
+        .iter()
+        .map(|e| e.relative.to_lowercase())
+        .collect::<std::collections::HashSet<_>>();
+    let identities = before
+        .iter()
+        .filter(|e| !e.directory)
+        .map(|e| e.identity.clone())
+        .collect::<std::collections::HashSet<_>>();
+    after
+        .into_iter()
+        .filter(|e| {
+            !paths.contains(&e.relative.to_lowercase())
+                && (e.directory || !identities.contains(&e.identity))
+        })
+        .collect()
 }

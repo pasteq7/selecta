@@ -26,6 +26,12 @@ pub enum Action {
     Retry {
         id: u64,
     },
+    FreshPlan {
+        id: u64,
+    },
+    StartFresh {
+        id: u64,
+    },
     ChooseProgram {
         choice_kind: String,
     },
@@ -132,6 +138,13 @@ pub async fn transfer_action(
                 } else {
                     serde_json::to_value(service.retry(id)?).map_err(err)?
                 }
+            }
+            Action::FreshPlan { id } => {
+                serde_json::to_value(service.fresh_plan(id)?).map_err(err)?
+            }
+            Action::StartFresh { id } => {
+                service.start_fresh(id)?;
+                serde_json::Value::Null
             }
             Action::ChooseProgram { choice_kind } => {
                 let picker = rfd::FileDialog::new().set_parent(&window);

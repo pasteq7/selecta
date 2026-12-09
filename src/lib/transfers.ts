@@ -65,6 +65,16 @@ export type TransferStatus = {
   revision: number;
   reviewError: string | null;
 };
+/** What Start fresh deletes from a program run's working folder; see `transfer::programs::FreshPlan`. */
+export type FreshPlan = {
+  folder: string;
+  files: number;
+  folders: number;
+  bytes: number;
+  /** New folders (ending in `/`) and loose new files. */
+  paths: string[];
+  more: number;
+};
 export type TransferTab = 'imports' | 'activity' | 'ai';
 /** A file a program run created in its working folder; see `transfer::watch`. */
 export type WatchedFile = {

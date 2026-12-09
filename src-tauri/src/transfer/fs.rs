@@ -493,6 +493,90 @@ pub fn remove_working(
     }
     Ok(kept)
 }
+/// Delete one file only while it is still the very file a listing saw: same volume and file index,
+/// same size, a single name, not a link. Unlike `delete_verified` it reads no content, so clearing
+/// gigabytes of partial downloads stays instant.
+fn delete_identified(path: &Path, expected: &Entry) -> Result<bool> {
+    let _parents = pin_dirs(path.parent().ok_or("Missing parent")?)?;
+    let f = OpenOptions::new()
+        .access_mode(GENERIC_READ | DELETE)
+        .share_mode(FILE_SHARE_READ)
+        .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT)
+        .open(path)
+        .map_err(err)?;
+    let m = f.metadata().map_err(err)?;
+    let mut info: BY_HANDLE_FILE_INFORMATION = unsafe { std::mem::zeroed() };
+    if unsafe { GetFileInformationByHandle(f.as_raw_handle(), &mut info) } == 0 {
+        return Err(err(std::io::Error::last_os_error()));
+    }
+    let identity = format!(
+        "{}:{}:{}",
+        info.dwVolumeSerialNumber, info.nFileIndexHigh, info.nFileIndexLow
+    );
+    if !m.is_file()
+        || m.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0
+        || info.nNumberOfLinks != 1
+        || identity != expected.identity
+        || m.len() != expected.bytes
+    {
+        return Ok(false);
+    }
+    let disposition = FILE_DISPOSITION_INFO { DeleteFile: true };
+    if unsafe {
+        SetFileInformationByHandle(
+            f.as_raw_handle(),
+            FileDispositionInfo,
+            &disposition as *const _ as _,
+            std::mem::size_of_val(&disposition) as u32,
+        )
+    } == 0
+    {
+        return Err(err(std::io::Error::last_os_error()));
+    }
+    Ok(true)
+}
+/// Clear what a stopped program run left in its working folder so it can start over: each listed
+/// file only while it is still the same file at the same size, then each listed folder only once
+/// empty, deepest first. Returns how many entries were deleted and how many were kept.
+pub fn clear_created(
+    folder: &Path,
+    entries: &[Entry],
+    cancel: &AtomicBool,
+) -> Result<(usize, usize)> {
+    crate::profile::reject_reparse(folder)?;
+    let (mut deleted, mut kept) = (0, 0);
+    for entry in entries.iter().filter(|e| !e.directory) {
+        if cancel.load(Ordering::Relaxed) {
+            return Err("Stopped while clearing; the rest of the run's files were kept".into());
+        }
+        let path = folder.join(relative(&entry.relative)?);
+        match delete_identified(&path, entry) {
+            Ok(true) => deleted += 1,
+            Err(_) if !path.exists() => {}
+            _ => kept += 1,
+        }
+    }
+    let mut dirs = entries
+        .iter()
+        .filter(|e| e.directory)
+        .map(|e| e.relative.clone())
+        .collect::<Vec<_>>();
+    dirs.sort_by_key(|d| std::cmp::Reverse(d.matches('/').count()));
+    for dir in dirs {
+        let path = folder.join(relative(&dir)?);
+        if !path.exists() {
+            continue;
+        }
+        // remove_dir never recurses: a folder that still holds anything is kept.
+        let _parent = pin_dirs(path.parent().ok_or("Missing parent")?)?;
+        if crate::profile::reject_reparse(&path).is_err() || std::fs::remove_dir(&path).is_err() {
+            kept += 1;
+        } else {
+            deleted += 1;
+        }
+    }
+    Ok((deleted, kept))
+}
 pub fn writable_stage(path: &Path, expected_identity: &str) -> Result<File> {
     let f = OpenOptions::new()
         .read(true)

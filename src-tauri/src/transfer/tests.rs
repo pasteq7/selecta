@@ -1064,6 +1064,97 @@ fn failed_program_run_retries_in_place_with_first_baseline() {
     assert!(service.retry_run(id).is_err());
     service.shutdown();
 }
+#[test]
+fn start_fresh_clears_only_confirmed_run_output_and_uses_current_program() {
+    let lib = lib("program-fresh");
+    let service = Service::new(lib.clone()).unwrap();
+    let cwd = lib.profile.join("generated/Fresh work");
+    disk::create_dir_all(cwd.join("Existing")).unwrap();
+    wave(&cwd.join("old.wav"));
+    let windir = std::env::var_os("SystemRoot").unwrap();
+    let exe = PathBuf::from(windir).join("System32/where.exe");
+    let (exe, _) = service.choice(exe, "executable").unwrap();
+    let (dir, _) = service.choice(cwd.clone(), "directory").unwrap();
+    let draft = |id, arguments| ProgramDraft {
+        id,
+        label: "Generated failing".into(),
+        executable_choice: Some(exe),
+        arguments,
+        directory_choice: Some(dir),
+        selected_root: false,
+        root_id: None,
+        auto_open: false,
+    };
+    let program = service
+        .save_program(draft(None, vec!["{url}".into()]))
+        .unwrap();
+    let id = service
+        .enqueue_run(program.id, "https://example.invalid/a".into(), None)
+        .unwrap();
+    assert_eq!(wait(&service, id).state, "failed");
+    // What a stopped download leaves behind, next to what was there before the run.
+    disk::create_dir(cwd.join("Album")).unwrap();
+    wave(&cwd.join("Album/01.wav"));
+    disk::write(cwd.join("Album/02.wav.part"), b"half a track").unwrap();
+    wave(&cwd.join("Existing/new.wav"));
+    wave(&cwd.join("loose.wav"));
+    wave(&cwd.join("changed.wav"));
+    assert!(
+        service.start_fresh(id).is_err(),
+        "nothing is deleted before the person has seen the list"
+    );
+    let plan = service.fresh_plan(id).unwrap();
+    assert_eq!((plan.files, plan.folders, plan.more), (5, 1, 0));
+    assert_eq!(
+        plan.paths,
+        ["Album/", "Existing/new.wav", "changed.wav", "loose.wav"]
+    );
+    // Changed or added after the check: neither was confirmed, so both stay.
+    disk::OpenOptions::new()
+        .append(true)
+        .open(cwd.join("changed.wav"))
+        .unwrap()
+        .write_all(b"more")
+        .unwrap();
+    wave(&cwd.join("late.wav"));
+    // A command line fixed since the run began applies to the fresh start.
+    service
+        .save_program(draft(Some(program.id), vec!["/Q".into(), "{url}".into()]))
+        .unwrap();
+    service.start_fresh(id).unwrap();
+    assert!(
+        service.start_fresh(id).is_err(),
+        "a queued run cannot restart"
+    );
+    let job = wait(&service, id);
+    assert_eq!(job.state, "failed", "{:?}", job.error);
+    assert!(!cwd.join("Album").exists());
+    assert!(!cwd.join("loose.wav").exists());
+    assert!(!cwd.join("Existing/new.wav").exists());
+    assert!(cwd.join("Existing").is_dir() && cwd.join("old.wav").exists());
+    assert!(cwd.join("changed.wav").exists() && cwd.join("late.wav").exists());
+    assert!(job.warnings.iter().any(|w| w.contains("kept 1 item")));
+    let log = service.log(id).unwrap();
+    assert!(log.contains("--- Fresh start 1 ---"));
+    assert!(log.contains("updated command line"));
+    {
+        let d = service.data().unwrap();
+        let retry = &d.retries[&id];
+        assert_eq!(retry.program.arguments, ["/Q", "{url}"]);
+        assert!(retry.plan.is_none());
+        // Kept files belong to the new baseline, so the fresh attempt does not import them.
+        assert!(retry.baseline.iter().any(|e| e.relative == "late.wav"));
+        assert!(retry.baseline.iter().any(|e| e.relative == "changed.wav"));
+    }
+    assert!(job
+        .error
+        .is_some_and(|e| e.contains("no new importable output")));
+    // A plain retry after a fresh start still resumes in place.
+    service.retry_run(id).unwrap();
+    assert_eq!(wait(&service, id).state, "failed");
+    assert!(service.log(id).unwrap().contains("--- Retry 2 ---"));
+    service.shutdown();
+}
 fn tagged(path: &Path, genre: &str, artist: &str) {
     use lofty::{
         file::{AudioFile, TaggedFileExt},

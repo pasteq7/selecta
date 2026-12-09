@@ -156,6 +156,9 @@ enum Task {
         program: Box<Program>,
         url: String,
         cwd: PathBuf,
+        /// Start fresh: what the person confirmed deleting before the run starts over with a new
+        /// baseline. None resumes in place.
+        clear: Option<Vec<fs::Entry>>,
     },
 }
 // What a stopped or failed program run needs to start again in place.
@@ -166,6 +169,8 @@ struct RetrySpec {
     cwd: PathBuf,
     baseline: Vec<fs::Entry>,
     attempt: u32,
+    /// What Start fresh last showed the person it would delete; only these entries may go.
+    plan: Option<Vec<fs::Entry>>,
 }
 struct Data {
     jobs: Vec<Job>,
@@ -768,7 +773,8 @@ impl Service {
                         program,
                         url,
                         cwd,
-                    } => self.run_program(job, *program, url, cwd),
+                        clear,
+                    } => self.run_program(job, *program, url, cwd, clear),
                 }
             }
         }

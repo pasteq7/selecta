@@ -11,6 +11,14 @@ Leave out empty groups. One user-visible change per line, written for users; the
 
 ## [Unreleased]
 
+### Added
+
+- Activity › Start fresh… deletes what a stopped or failed program run left in its working folder, then runs it again.
+
+### Changed
+
+- Retrying a program run uses the program's current settings, so a fixed command line applies without starting a new run.
+
 ## [0.2.4] - 2026-12-09
 
 ### Added

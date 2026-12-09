@@ -13,6 +13,7 @@
     rememberedOptions,
     jobTone,
     type FolderWatch,
+    type FreshPlan,
     type TransferJob as Job,
     type TransferStatus as Status,
     type TransferTab,
@@ -60,7 +61,8 @@
     selected = $state<number | null>(null),
     log = $state(''),
     logTab = $state(false),
-    removeJob = $state<Job | null>(null);
+    removeJob = $state<Job | null>(null),
+    fresh = $state<{ id: number; plan: FreshPlan } | null>(null);
   let programId = $state(''),
     url = $state(''),
     runRoot = $state(''),
@@ -593,10 +595,20 @@
                       </button>{:else if current.kind === 'program' && current.retryable}<button
                         class:primary={['failed', 'cancelled'].includes(current.state)}
                         disabled={pending}
-                        title="Run the same command again in the same folder, before importing: files from every attempt import together as one album"
+                        title="Run again in the same folder with the program's current settings, keeping what earlier attempts downloaded: files from every attempt import together as one album"
                         onclick={() => run('retry', { id: current!.id })}
                       >
                         Retry
+                      </button><button
+                        disabled={pending}
+                        title="Delete what earlier attempts left in the working folder, then run again from scratch with the program's current settings"
+                        onclick={async () => {
+                          const id = current!.id;
+                          const plan = (await run('freshPlan', { id })) as FreshPlan | null;
+                          if (plan) fresh = { id, plan };
+                        }}
+                      >
+                        Start fresh…
                       </button>{/if}
                   </header>
                   {#if current.kind === 'program' && runView === 'terminal'}<div class="terminal-pane">
@@ -729,6 +741,32 @@
       >
         Remove from collection
       </button><button onclick={() => (removeJob = null)}>Cancel</button>
+    </div>
+  </dialog>{/if}
+{#if fresh}<dialog class="remove-confirm" use:openRemoval onclose={() => (fresh = null)}>
+    <h2>Start this run fresh?</h2>
+    {#if fresh.plan.files || fresh.plan.folders}<p>
+        Deletes what earlier attempts left in <strong>{fresh.plan.folder}</strong>: {fresh.plan.files}
+        {fresh.plan.files === 1 ? 'file' : 'files'} ({fileSize(fresh.plan.bytes)}){#if fresh.plan.folders}
+          and {fresh.plan.folders} {fresh.plan.folders === 1 ? 'folder' : 'folders'}{/if}. Anything that was there
+        before the run, or has changed since this check, is kept.
+      </p>
+      <ul class="fresh-paths" aria-label="What will be deleted">
+        {#each fresh.plan.paths as path (path)}<li>{path}</li>{/each}
+        {#if fresh.plan.more}<li class="quiet">…and {fresh.plan.more} more</li>{/if}
+      </ul>{:else}<p>Earlier attempts left nothing in <strong>{fresh.plan.folder}</strong>.</p>{/if}
+    <p>The program then runs again from scratch with its current settings.</p>
+    <div class="buttons">
+      <button
+        class="primary"
+        onclick={async () => {
+          const id = fresh!.id;
+          fresh = null;
+          await run('startFresh', { id });
+        }}
+      >
+        {fresh.plan.files || fresh.plan.folders ? 'Delete and run again' : 'Run again'}
+      </button><button onclick={() => (fresh = null)}>Cancel</button>
     </div>
   </dialog>{/if}
 
@@ -1277,6 +1315,22 @@
     border: 1px solid var(--line);
     border-radius: 8px;
     padding: 24px;
+  }
+  .fresh-paths {
+    max-height: 30vh;
+    overflow: auto;
+    margin: 0 0 12px;
+    padding: 8px 12px;
+    list-style: none;
+    font:
+      12px/1.6 Consolas,
+      monospace;
+    background: var(--field);
+    border: 1px solid var(--line);
+    border-radius: 6px;
+  }
+  .fresh-paths li {
+    overflow-wrap: anywhere;
   }
   .remove-confirm::backdrop {
     background: #0008;
