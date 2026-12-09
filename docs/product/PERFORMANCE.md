@@ -47,7 +47,7 @@ The first launch after scanning the real library took 3.6 s, with a cold disk an
 | Album grid, first page | 12 ms | 0.7 ms |
 | Library database on disk | 80 MB (4.0 KB per track) | 55 MB (2.8 KB per track) |
 
-On the hard disk, scanning is limited by the disk, not the processor: each file means seeks to read its tags and cover. Expect much faster scans from an internal SSD. The rescan figures were taken later, at commit `f74a13a`, after rescans stopped redoing unchanged work (they were 2 min 15 s and 18 s). On the hard disk, a rescan right after a first scan mostly waits for file records that the 481 GB first scan pushed out of memory; once they are cached again, a rescan takes about 6 s. Search covers typing four queries one letter at a time in the Tracks and Albums views, including single letters that match thousands of tracks. The real library was searched for generic words ("love", "night", "the best").
+On the hard disk, scanning is limited by the disk, not the processor: each file means seeks to read its tags and cover. Expect much faster scans from an internal SSD. The rescan figures were taken with 0.2.4. On the hard disk, a rescan right after a large first scan is slower while the disk cache warms up; after that it takes about 6 s. Search covers typing four queries one letter at a time in the Tracks and Albums views, including single letters that match thousands of tracks. The real library was searched for generic words ("love", "night", "the best").
 
 ### Memory and CPU (whole app: Selecta, its WebView2 processes and mpv)
 
@@ -66,13 +66,7 @@ Memory is the private working set, which Task Manager's Memory column shows. Com
 
 These figures exclude the first-run mood and loudness analysis, which was paused for the measurement. After you add music, that analysis decodes part of each track in Windows background mode at a low duty cycle until every track is done. You can pause it in **Settings › Library**.
 
-### Fixed while measuring
-
-Taking these measurements found three background costs, all fixed before the figures above. Before the fixes, the app used about 15% of a core while idle and 21–24% while playing on the generated library, and 10–24% while idle on the real one:
-
-- The folder watcher compared a root's path in two spellings (`C:\…` and `\\?\C:\…`). It took every root on a local disk for a moved one and rechecked every library folder every 2 seconds.
-- The splash screen's loading bar kept animating, hidden, after startup, so WebView2 redrew the window 60 times a second.
-- Album covers rendered just off screen showed an animated loading placeholder that never finished, because those covers only load once they near the screen.
+Taking these measurements found three background costs, fixed in 0.2.4 (see the [changelog](../../CHANGELOG.md)). Before them, the app used about 15% of a core while idle.
 
 ## Repeat the measurements
 

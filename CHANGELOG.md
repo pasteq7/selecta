@@ -36,6 +36,9 @@ Leave out empty groups. One user-visible change per line, written for users; the
 ### Fixed
 
 - Artist folders in Music/Artist/… layouts are no longer imported as genres.
+- Libraries on an internal disk were rechecked every 2 seconds, as if their folder had moved.
+- The splash screen's loading bar kept animating out of sight, redrawing the window 60 times a second.
+- Covers just off screen showed a loading animation that never stopped.
 
 ## [0.2.3] - 2026-12-07
 
