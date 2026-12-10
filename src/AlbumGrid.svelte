@@ -3,10 +3,11 @@
   import { artistNames, isCompilation, splitCredits } from './lib/credits';
   import { onMount, tick, untrack } from 'svelte';
   import { slide } from 'svelte/transition';
-  import { glide, revealCollection, albumSpaceBefore, albumIndexAt } from './lib/collectionScroll';
+  import { glide, fadeThrough, revealCollection, albumSpaceBefore, albumIndexAt } from './lib/collectionScroll';
   import Thumbnail from './Thumbnail.svelte';
   import { menuUnder } from './lib/menuUnder';
   import { albumMorph } from './lib/albumMorph';
+  import { albumSide } from './lib/albumSide';
   import { largestCachedArtwork } from './lib/thumbnails';
   import { invoke } from '@tauri-apps/api/core';
   import { appearance } from './lib/appearance.svelte';
@@ -110,41 +111,8 @@
   let reduced = $state(false);
   let portrait = $state(false);
   let layoutAfter = $state(-1);
-  // Measure the actual disclosed rows, rather than assuming a track count or font size.
-  function artworkSpace(node: HTMLElement) {
-    let frame = 0;
-    const measure = () => {
-      cancelAnimationFrame(frame);
-      frame = requestAnimationFrame(() => {
-        const art = node.querySelector<HTMLElement>('.expanded-art');
-        const rows = node.querySelector<HTMLElement>('.track-rows');
-        const tracks = node.querySelector<HTMLElement>('.album-tracks');
-        const room =
-          art && rows && tracks && rows.offsetHeight > art.offsetHeight + 12 && !node.classList.contains('compact')
-            ? Math.max(0, Math.min(art.offsetHeight * 0.6, tracks.offsetHeight - art.offsetHeight - 12))
-            : 0;
-        node.style.setProperty('--reflection-height', `${room}px`);
-        node.dataset.reflection = String(room > 0 && !!node.querySelector('.expanded-art img'));
-      });
-    };
-    const sizes = new ResizeObserver(measure);
-    const observe = () => {
-      sizes.disconnect();
-      sizes.observe(node);
-      node.querySelectorAll('.expanded-art,.track-rows,.album-tracks').forEach((element) => sizes.observe(element));
-      measure();
-    };
-    const changes = new MutationObserver(observe);
-    changes.observe(node, { childList: true, subtree: true });
-    observe();
-    return {
-      destroy() {
-        cancelAnimationFrame(frame);
-        sizes.disconnect();
-        changes.disconnect();
-      },
-    };
-  }
+  // Closing behind a fade: the band goes at once instead of folding shut.
+  let fading = $state(false);
   // A continuous full-height list with at most 150 native rows retained.
   function autoTracks(
     node: HTMLElement,
@@ -411,12 +379,42 @@
   }
   async function close() {
     const key = expanded;
+    // Deep inside, the album's tile is far off screen: fade to it rather than fly the cover across a jumping list.
+    if (grid.querySelector<HTMLElement>('.album-band')?.dataset.past === 'true') return closeFar(key);
     albumMorph(bandArt() ?? null, () => tileFor(key)?.querySelector<HTMLElement>('.cover'), onclose);
     await tick();
     const cover = Array.from(grid.querySelectorAll<HTMLButtonElement>('.album-cover')).find(
       (b) => b.dataset.key === key
     );
     cover?.focus({ preventScroll: true });
+  }
+  async function closeFar(key: string | null) {
+    fading = true;
+    try {
+      await fadeThrough(grid.closest<HTMLElement>('.results'), false, async () => {
+        onclose();
+        await tick();
+        // The band leaves and the rows below it close up before the tile is placed.
+        await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+        const tile = tileFor(key) ?? null;
+        tile?.focus({ preventScroll: true });
+        revealCollection(tile, null, { instant: true });
+      });
+    } finally {
+      fading = false;
+    }
+    if (reduced) return;
+    // Point out where the album went.
+    tileFor(key)
+      ?.querySelector<HTMLElement>('.cover')
+      ?.animate(
+        [
+          { boxShadow: '0 0 0 3px var(--accent)' },
+          { boxShadow: '0 0 0 3px var(--accent)', offset: 0.4 },
+          { boxShadow: '0 0 0 3px transparent' },
+        ],
+        { duration: 900, easing: 'ease-out' }
+      );
   }
   async function closed() {
     if (expanded === null) layoutAfter = -1;
@@ -479,8 +477,8 @@
   {#if selected >= 0}
     {@const album = groups[selected]}
     <section
-      use:artworkSpace
-      transition:slide={{ duration: reduced || movingWindow ? 0 : 240 }}
+      use:albumSide
+      transition:slide={{ duration: reduced || movingWindow || fading ? 0 : 240 }}
       onoutroend={closed}
       style:grid-row={Math.floor(selected / columns) + 2}
       id="album-tracks"
@@ -497,10 +495,20 @@
     >
       <div class="band-glow" aria-hidden="true"><Thumbnail artKey={album.artKey} label={album.label} /></div>
       <div class="album-summary">
-        <div class="expanded-art">
-          <Thumbnail artKey={album.artKey} label={album.label} seed={seed?.key === album.key ? seed.url : null} />
+        <div class="album-side">
+          <div class="expanded-art">
+            <Thumbnail artKey={album.artKey} label={album.label} seed={seed?.key === album.key ? seed.url : null} />
+          </div>
+          <div class="art-reflection" aria-hidden="true"><Thumbnail artKey={album.artKey} label={album.label} /></div>
+          <!-- Stands in for the heading once it has scrolled away. -->
+          <div class="side-title">
+            <div aria-hidden="true">
+              <strong title={album.label}>{album.label}</strong>
+              <small>{album.artist ?? album.detail}</small>
+            </div>
+            <button class="close-album" aria-label="Close album tracks" onclick={close}>×</button>
+          </div>
         </div>
-        <div class="art-reflection" aria-hidden="true"><Thumbnail artKey={album.artKey} label={album.label} /></div>
       </div>
       <div class="album-tracks">
         <header class="album-heading">
@@ -811,6 +819,56 @@
   .album-summary {
     align-self: stretch;
   }
+  /* The cover stays in view beside a long tracklist and leaves with the end of the album. */
+  .album-side {
+    position: sticky;
+    top: 16px;
+  }
+  /* Too low for the whole cover: it scrolls away as usual and only the title under it sticks. */
+  .album-band:global([data-short='true']) .album-side {
+    display: contents;
+  }
+  .side-title {
+    position: sticky;
+    top: 16px;
+    display: none;
+    align-items: flex-start;
+    gap: 8px;
+    padding-top: 12px;
+    opacity: 0;
+    visibility: hidden;
+    transition:
+      opacity 0.2s,
+      visibility 0.2s;
+  }
+  .album-band:global([data-room='true']) .side-title {
+    display: flex;
+  }
+  .album-band:global([data-past='true']) .side-title {
+    opacity: 1;
+    visibility: visible;
+  }
+  .side-title > div {
+    flex: 1;
+    min-width: 0;
+  }
+  .side-title strong,
+  .side-title small {
+    display: block;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+  .side-title strong {
+    font-size: 14px;
+    font-weight: 600;
+    line-height: 1.4;
+  }
+  .side-title small {
+    font-size: 12px;
+    line-height: 1.5;
+    color: var(--album-muted);
+  }
   .track-rows.stale {
     opacity: 0.45;
     transition: opacity 0.15s;
@@ -860,6 +918,9 @@
   }
   .album-band:global([data-reflection='true']) .art-reflection {
     opacity: 0.2;
+  }
+  .album-band:global([data-past='true']) .art-reflection {
+    opacity: 0;
   }
   .album-heading {
     display: flex;
@@ -1102,6 +1163,9 @@
     justify-self: center;
     overflow: visible;
   }
+  .compact .album-side {
+    position: static;
+  }
   .compact .art-reflection {
     display: none;
   }
@@ -1119,6 +1183,7 @@
   }
   @media (prefers-reduced-motion: reduce) {
     .art-reflection,
+    .side-title,
     .album-track,
     .album-track .track-like {
       transition: none;

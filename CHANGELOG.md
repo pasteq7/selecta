@@ -18,6 +18,8 @@ Leave out empty groups. One user-visible change per line, written for users; the
 
 ### Changed
 
+- The cover of an open album stays in view as you scroll its tracks, with the title and a close button under it.
+- Closing an album from deep in its tracks fades back to its cover in the grid, briefly outlined, instead of gliding there.
 - The collapsed Activity bar shows the latest output line of the running program instead of "1 running".
 - Retrying a program run uses the program's current settings, so a fixed command line applies without starting a new run.
 - An album's track list names only the guest artists beside a track, in square brackets, not the album's own artist again.
