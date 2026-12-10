@@ -3,6 +3,7 @@
   import { invoke } from '@tauri-apps/api/core';
   import Thumbnail from './Thumbnail.svelte';
   import { menuUnder } from './lib/menuUnder';
+  import { creditLine } from './lib/credits';
   import { likeFxBar } from './lib/likeFx';
   import Equalizer from './Equalizer.svelte';
   import SignalPath from './SignalPath.svelte';
@@ -388,6 +389,7 @@
   let volumeTarget = $state<number | null>(null);
   let volumeSending = false;
   let session = $state<Session | null>(null);
+  const artistLine = $derived(session?.current ? creditLine(session.current.artist, session.current.albumArtist) : '');
   // The queue still is the mood mix while its current track belongs to the mix and the queue
   // is at least as long (another selection that happens to contain the track is shorter).
   const mixActive = $derived(
@@ -789,15 +791,15 @@
         <strong>
           {session?.previewLabel ?? session?.current?.title ?? 'Your music, ready.'}
         </strong>{#if !session?.preview && !session?.current}<small>Choose an album to get started.</small>{/if}
-      </button>{#if !session?.preview && session?.current?.artist}<button
+      </button>{#if !session?.preview && session?.current && artistLine}<button
           class="track-artist"
           data-side="artist"
           data-label={session.current.artist}
           aria-haspopup="menu"
-          title={`${session.current.artist}: show, play or follow`}
+          title={`${artistLine}: show, play or follow`}
           onclick={menuUnder}
         >
-          {session.current.artist}
+          {artistLine}
         </button>{/if}{#if session?.preview}<span class="preview-tag">
           <span class="preview-from"><Icon name="sparkle" size={10} />Discovery preview</span><button
             class="preview-exit"

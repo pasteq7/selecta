@@ -2,6 +2,7 @@
   import { likeFx } from './lib/likeFx';
   import Thumbnail from './Thumbnail.svelte';
   import Icon from './Icon.svelte';
+  import { creditLine } from './lib/credits';
   import { duration, resolution, suspectLabels, workLine, type Track } from './lib/types';
   let {
     tracks,
@@ -83,7 +84,7 @@
         </th><th class="actions"><span class="sr-only">Actions</span></th>
       </tr>
     </thead><tbody>
-      {#each tracks as track, index (track.id)}<tr
+      {#each tracks as track, index (track.id)}{@const by = creditLine(track.artist, track.albumArtist)}<tr
           data-track-id={track.id}
           class:playing={track.id === currentId}
           class:drop-before={drag?.over === track.id && !drag.after && drag.id !== track.id}
@@ -127,7 +128,7 @@
               <div>
                 <button class="track-title" {disabled} onclick={() => onplay(track.id)} title={`Play ${track.title}`}>
                   {track.title}
-                </button><small class="by">{track.artist}{track.album ? ` · ${track.album}` : ''}</small><small
+                </button><small class="by">{[by, track.album].filter(Boolean).join(' · ')}</small><small
                   class="meta"
                   title={`${track.rootLabel} / ${track.relative}`}
                 >
@@ -143,7 +144,7 @@
               if (!disabled) onplay(track.id);
             }}
             title={[
-              track.artist,
+              by,
               track.composer && `Composer: ${track.composer}`,
               workLine(track),
               track.conductor && `Conductor: ${track.conductor}`,
@@ -153,7 +154,7 @@
               .filter(Boolean)
               .join(' / ')}
           >
-            <span>{track.artist}</span><small>{track.composer ? `${track.composer} · ` : ''}{track.album}</small>
+            {#if by}<span>{by}</span>{/if}<small>{track.composer ? `${track.composer} · ` : ''}{track.album}</small>
           </td><td class="genre">{track.genre}</td><td class="year">{track.year ?? '—'}</td><td
             class="audio"
             title={[
