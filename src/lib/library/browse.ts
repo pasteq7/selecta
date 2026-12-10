@@ -9,6 +9,7 @@ import {
   slideHighlight,
 } from '../collectionScroll';
 import { libraryChanged, libraryWindow } from '../libraryPages';
+import { albumArrivals } from '../albumArrivals';
 import { emptyFilter, message, type Filter, type Request, type Page, type Group, type GroupFilter } from '../types';
 import { lib } from './store.svelte';
 import { libraryScrolled, playlistScrolled, resetFocus } from './navigation';
@@ -480,7 +481,9 @@ export async function synchronizeCollection() {
     opened = lib.inlineRequest;
   const stale = () =>
     !lib.active || epoch !== lib.browseEpoch || generation !== lib.windowGeneration || opened !== lib.inlineRequest;
-  const count = lib.view === 'tracks' ? lib.page.tracks.length : lib.page.groups.length;
+  const rows = lib.view === 'tracks' ? lib.page.tracks.length : lib.page.groups.length;
+  // A window that reaches the end keeps reaching it, so an added album does not push the last one out of the grid.
+  const count = lib.offset + rows >= lib.page.total ? 150 : rows;
   const retained = (req: Request, count: number) => libraryWindow(req, count, stale);
   try {
     for (let attempt = 0; ; attempt++) {
@@ -499,14 +502,27 @@ export async function synchronizeCollection() {
         if (stale()) return;
         const node = document.querySelector<HTMLElement>('.results');
         const top = node?.scrollTop ?? 0;
+        const edge = node?.getBoundingClientRect().top ?? 0;
+        // Deep inside an open album its band is what the reader sees, so it holds still rather than the covers after it.
+        const openBand = () => {
+          const band = node?.querySelector<HTMLElement>('.album-band');
+          const rect = band?.getBoundingClientRect();
+          return band && rect && rect.top <= edge && rect.bottom > edge + 1 ? band : undefined;
+        };
+        const band = openBand();
+        // At the very top with nothing open, stay there: albums added above show up instead of scrolling out of view.
+        const pinned = lib.offset === 0 && top <= 1 && !lib.expanded;
         const anchor =
-          node &&
-          Array.from(node.querySelectorAll<HTMLElement>('.album-cover,.group-open,tr[data-track-id]')).find(
-            (el) => el.getBoundingClientRect().bottom > node.getBoundingClientRect().top + 1
-          );
+          node && !pinned
+            ? (band ??
+              Array.from(node.querySelectorAll<HTMLElement>('.album-cover,.group-open,tr[data-track-id]')).find(
+                (el) => el.getBoundingClientRect().bottom > edge + 1
+              ))
+            : undefined;
         const key = anchor?.dataset.key ?? anchor?.dataset.trackId,
           position = anchor?.getBoundingClientRect().top;
         const glides = glide.count;
+        const arrive = node && lib.view === 'albums' ? albumArrivals(node) : undefined;
         lib.page = next;
         lib.inline = nextInline;
         if (lib.expanded && !group && lib.view !== 'tracks') {
@@ -515,12 +531,17 @@ export async function synchronizeCollection() {
         }
         await tick();
         if (stale() || !node || glides !== glide.count) break;
-        const kept = Array.from(node.querySelectorAll<HTMLElement>('.album-cover,.group-open,tr[data-track-id]')).find(
-          (el) => (el.dataset.key ?? el.dataset.trackId) === key
-        );
+        const kept = band
+          ? band.isConnected
+            ? band
+            : undefined
+          : Array.from(node.querySelectorAll<HTMLElement>('.album-cover,.group-open,tr[data-track-id]')).find(
+              (el) => (el.dataset.key ?? el.dataset.trackId) === key
+            );
         const scale = node.getBoundingClientRect().height / Math.max(1, node.clientHeight);
         node.scrollTop =
           top + (kept && position !== undefined ? (kept.getBoundingClientRect().top - position) / scale : 0);
+        arrive?.();
         break;
       } catch (e) {
         if (!stale() && libraryChanged(e) && attempt < 2) continue;

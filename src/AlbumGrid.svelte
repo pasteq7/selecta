@@ -1104,16 +1104,20 @@
     border-radius: var(--artwork-radius, 3%);
     overflow: hidden;
   }
+  /* An inline cover leaves a text-baseline gap under it, where the caption would hang below the artwork. */
+  [data-artwork-mode='overlay'] .album-cover :global(.cover) {
+    display: flex;
+  }
+  /* The tile does the clipping. A rounded clip on the caption itself cuts its blur off from the cover behind it, and
+     the 1px overhang keeps fractional tile widths from leaving an untinted sliver at the edges. */
   [data-artwork-mode='overlay'] .album-caption {
     position: absolute;
-    bottom: 0;
-    left: 0;
-    right: 0;
-    padding: 30px 12px 10px;
+    bottom: -1px;
+    left: -1px;
+    right: -1px;
+    padding: 30px 13px 11px;
     isolation: isolate;
     color: #fff;
-    overflow: hidden;
-    border-radius: 0 0 var(--artwork-radius, 3%) var(--artwork-radius, 3%);
     /* eased tint: stays dark behind the text, vanishes smoothly (no grey band on light art) */
     background: linear-gradient(
       to top,
@@ -1125,7 +1129,7 @@
       rgba(12, 12, 22, 0) 100%
     );
   }
-  /* progressive blur: a light layer reaches higher, a strong layer stays near the text */
+  /* progressive blur: a light layer reaches higher, a strong layer covers the text up to the top of the title */
   [data-artwork-mode='overlay'] .album-caption:before,
   [data-artwork-mode='overlay'] .album-caption:after {
     content: '';
@@ -1135,11 +1139,11 @@
   }
   [data-artwork-mode='overlay'] .album-caption:before {
     backdrop-filter: blur(5px);
-    mask-image: linear-gradient(to top, #000 25%, transparent 95%);
+    mask-image: linear-gradient(to top, #000 60%, transparent 100%);
   }
   [data-artwork-mode='overlay'] .album-caption:after {
     backdrop-filter: blur(16px);
-    mask-image: linear-gradient(to top, #000 30%, transparent 70%);
+    mask-image: linear-gradient(to top, #000 58%, transparent 88%);
   }
   [data-artwork-mode='overlay'] .album-caption small {
     color: #f0ecf6;

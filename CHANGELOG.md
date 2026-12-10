@@ -20,6 +20,7 @@ Leave out empty groups. One user-visible change per line, written for users; the
 
 - The cover of an open album stays in view as you scroll its tracks, with the title and a close button under it.
 - Closing an album from deep in its tracks fades back to its cover in the grid, briefly outlined, instead of gliding there.
+- Albums added by a scan or import fade into the Library where you are, instead of reloading it from the top.
 - The collapsed Activity bar shows the latest output line of the running program instead of "1 running".
 - Retrying a program run uses the program's current settings, so a fixed command line applies without starting a new run.
 - An album's track list names only the guest artists beside a track, in square brackets, not the album's own artist again.
@@ -28,6 +29,7 @@ Leave out empty groups. One user-visible change per line, written for users; the
 
 ### Fixed
 
+- Titles over covers: the blur behind the text works with rounded covers, reaches the title and ends at the cover's edge.
 - Untagged tracks no longer show "Unknown artist" in albums, the track table, playback views, Stats, Recap and Recent.
 - Stats and Recap no longer rank "Unknown artist" among the top artists.
 - Stats, Recap and Recent credit an album with changing guests to its album artist, not "Various artists".

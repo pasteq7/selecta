@@ -4,6 +4,14 @@ import { lib } from './store.svelte';
 import { facets, load, refreshGenres, synchronizeCollection } from './browse';
 import { refreshPlaylists } from './playlists';
 
+// New or changed files reach the view in place: scroll position, open album and filters stay. Only a view with nothing
+// left to keep (never loaded, or its rows are gone from the library) starts over at the top.
+async function showChanges(action: string) {
+  if (lib.page) await synchronizeCollection();
+  const page = lib.page;
+  if (!page || (lib.offset > 0 && !page.tracks.length && !page.groups.length)) await load(true, action);
+}
+
 export function transferComplete() {
   lib.discoveryVersion++;
   void (async () => {
@@ -11,7 +19,7 @@ export function transferComplete() {
       await refreshRoots();
       await facets('genre');
       await facets('artist');
-      await load(true, 'import completed');
+      await showChanges('import completed');
       lib.playerToken++;
     } catch (e) {
       lib.error = message(e);
@@ -98,13 +106,14 @@ export async function poll() {
     const { revision, ...next } = await invoke<Job & { revision: number }>('library_job');
     if (!lib.active) return;
     lib.job = next;
-    const busy = lib.loading || lib.loadingWindow || lib.inlineLoading || lib.navigating || lib.liking;
+    const busy =
+      lib.loading || lib.loadingWindow || lib.inlineLoading || lib.navigating || lib.liking || lib.synchronizing;
     // A change that lands while the view is busy is picked up once it settles; no push follows it.
-    if (lib.page && lib.page.revision !== revision && busy) retry = setTimeout(() => void poll(), 700);
+    if (busy && lib.page?.revision !== revision) retry = setTimeout(() => void poll(), 700);
     if (lib.page && lib.page.revision !== revision && !busy) {
       await refreshRoots();
       await refreshPlaylists();
-      await synchronizeCollection();
+      await showChanges('library changed');
       await refreshGenres();
       await facets('artist');
       lib.playerToken++;
@@ -114,7 +123,8 @@ export async function poll() {
       await refreshRoots();
       await facets('genre');
       await facets('artist');
-      await load(true, 'scan completed');
+      // The rows were brought up to date above, or will be by the retry when the view is busy.
+      if (!lib.page && !lib.loading) await load(true, 'scan completed');
       lib.playerToken++;
       if (next.state === 'failed') lib.error = next.errors.at(-1) || 'Library job failed';
       else lib.notice = next.state === 'cancelled' ? 'Scan cancelled. Existing entries retained.' : 'Library updated.';
