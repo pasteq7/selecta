@@ -10,7 +10,7 @@
   let {
     session,
     queue,
-    offset = $bindable(0),
+    offset = $bindable(null),
     mixTitle = null,
     mixSaved = false,
     busy,
@@ -23,8 +23,8 @@
   }: {
     session: Session | null;
     queue: QueuePage | null;
-    /** Index of the first row of the page shown. */
-    offset?: number;
+    /** First row of the page asked for; null for the page holding the playing track. */
+    offset?: number | null;
     /** Title when the queue still is a mood mix, else null. */
     mixTitle?: string | null;
     mixSaved?: boolean;
@@ -41,6 +41,7 @@
   } = $props();
 
   let panel = $state<HTMLElement>();
+  const first = $derived(offset ?? queue?.offset ?? 0);
   // Pinned: the queue stays open when clicking elsewhere (Esc and × still close it).
   let pinned = $state(readPinned());
   function readPinned() {
@@ -91,7 +92,7 @@
   }
   // On open: show the page holding the playing track, scrolled to it, and focus the panel.
   onMount(() => {
-    offset = Math.floor((session?.selectionIndex ?? 0) / 50) * 50;
+    offset = null;
     void onload().then(async () => {
       await tick();
       panel?.querySelector('.queue-row.current')?.scrollIntoView({ block: 'center' });
@@ -114,7 +115,7 @@
       <span>
         {#if queue?.total}{queue.total.toLocaleString()}
           {queue.total === 1 ? 'track' : 'tracks'}{#if session?.current}
-            · playing {(session.selectionIndex + 1).toLocaleString()}{/if}{:else}Empty{/if}
+            · playing {(queue.index + 1).toLocaleString()}{/if}{:else}Empty{/if}
       </span>
     </div>
     {#if mixTitle !== null}<button
@@ -195,7 +196,7 @@
               {#if row.position === session?.selectionIndex}<Icon
                   name={session?.player.paused ? 'pause' : 'play'}
                   size={12}
-                />{:else}{row.position + 1}{/if}
+                />{:else}{row.number + 1}{/if}
             </span>
             <Thumbnail artKey={row.track?.artKey ?? null} label={row.track?.title ?? ''} small />
             <span class="name">
@@ -207,21 +208,21 @@
           </button>
           <span class="row-actions">
             <button
-              aria-label={`Move queue item ${row.position + 1} up`}
+              aria-label={`Move queue item ${row.number + 1} up`}
               title="Move up"
-              disabled={busy || row.position === 0 || session?.preview}
-              onclick={() => onedit('move', { from: row.position, to: row.position - 1 })}
+              disabled={busy || row.above === null || session?.preview}
+              onclick={() => onedit('move', { from: row.position, to: row.above })}
             >
               ↑
             </button><button
-              aria-label={`Move queue item ${row.position + 1} down`}
+              aria-label={`Move queue item ${row.number + 1} down`}
               title="Move down"
-              disabled={busy || row.position + 1 >= (queue?.total ?? 0) || session?.preview}
-              onclick={() => onedit('move', { from: row.position, to: row.position + 1 })}
+              disabled={busy || row.below === null || session?.preview}
+              onclick={() => onedit('move', { from: row.position, to: row.below })}
             >
               ↓
             </button><button
-              aria-label={`Remove queue item ${row.position + 1}`}
+              aria-label={`Remove queue item ${row.number + 1}`}
               title="Remove"
               disabled={busy || session?.preview}
               onclick={() => onedit('remove', { position: row.position })}
@@ -235,24 +236,24 @@
       <button
         class="queue-icon"
         aria-label="Previous 50"
-        disabled={!offset}
+        disabled={!first}
         onclick={() => {
-          offset = Math.max(0, offset - 50);
+          offset = Math.max(0, first - 50);
           void onload();
         }}
       >
         ‹
       </button>
       <span>
-        {(offset + 1).toLocaleString()}–{Math.min(offset + 50, queue.total).toLocaleString()} of
+        {(first + 1).toLocaleString()}–{Math.min(first + 50, queue.total).toLocaleString()} of
         {queue.total.toLocaleString()}
       </span>
       <button
         class="queue-icon"
         aria-label="Next 50"
-        disabled={offset + 50 >= queue.total}
+        disabled={first + 50 >= queue.total}
         onclick={() => {
-          offset += 50;
+          offset = first + 50;
           void onload();
         }}
       >

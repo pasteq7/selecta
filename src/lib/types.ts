@@ -262,10 +262,24 @@ export const ripLine = (l: RipLog) =>
     .join(' · ');
 export type QueuePage = {
   revision: number;
+  /** Tracks in the list shown: with Liked only on, just those playback can reach. */
   total: number;
+  /** Place of the playing track in the list shown. */
   index: number;
+  /** Queue position of the playing track when the page was read. */
+  playing: number;
   offset: number;
-  rows: { position: number; id: number; track: Track | null }[];
+  rows: {
+    /** Place in the whole queue, as queue edits take it. */
+    position: number;
+    /** Place in the list shown. */
+    number: number;
+    /** Queue positions of the rows shown before and after this one. */
+    above: number | null;
+    below: number | null;
+    id: number;
+    track: Track | null;
+  }[];
 };
 /** "Work · 2/4 Movement" from a track's classical tags; '' when it has none. */
 export const workLine = (t: Pick<Track, 'work' | 'movement' | 'movementNumber' | 'movementTotal'>) => {

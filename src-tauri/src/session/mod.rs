@@ -234,15 +234,25 @@ pub struct Snapshot {
 #[serde(rename_all = "camelCase")]
 pub struct QueuePage {
     pub revision: u64,
+    /// Tracks in the list shown: with Liked only on, just those playback can reach.
     pub total: usize,
+    /// Place of the playing track in the list shown.
     pub index: usize,
+    /// Queue position of the playing track when the page was read.
+    pub playing: usize,
     pub offset: usize,
     pub rows: Vec<QueueRow>,
 }
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct QueueRow {
+    /// Place in the whole queue, as queue edits take it.
     pub position: usize,
+    /// Place in the list shown, which leaves out tracks Liked only skips.
+    pub number: usize,
+    /// Queue positions of the rows shown before and after this one, for moving it past them.
+    pub above: Option<usize>,
+    pub below: Option<usize>,
     pub id: i64,
     pub track: Option<query::Track>,
 }

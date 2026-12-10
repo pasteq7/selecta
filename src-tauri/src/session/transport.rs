@@ -86,7 +86,11 @@ impl Session {
                         return Err("No liked tracks in this queue".into());
                     }
                 }
-                self.settings.liked_only = enabled;
+                if enabled != self.settings.liked_only {
+                    self.settings.liked_only = enabled;
+                    // The queue list shows other tracks now, so open ones must reload.
+                    self.selection += 1;
+                }
                 self.disarm();
             }
             Action::Repeat { mode } => {

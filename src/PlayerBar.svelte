@@ -413,7 +413,8 @@
     return () => clearTimeout(timer);
   });
   let queue = $state<QueuePage | null>(null);
-  let queueOffset = $state(0);
+  // Null: the page holding the playing track, until the reader turns a page.
+  let queueOffset = $state<number | null>(null);
   let active = true;
   let inflight = false;
   let lastId: number | null = null;
@@ -449,7 +450,8 @@
       lastModes = modes;
       onmodes({ shuffled: next.shuffled, repeat: next.repeat });
     }
-    if (wantQueue && queueRevision !== next.selectionId) void loadQueue();
+    // A new track also changes the list: its number, and with Liked only which tracks show.
+    if (wantQueue && (queueRevision !== next.selectionId || queue?.playing !== next.selectionIndex)) void loadQueue();
   }
   // Scrubbing: the thumb follows the pointer and the slider stays enabled. While a seek is in
   // flight only the newest target is kept, so quick repeated seeks are never dropped.
@@ -583,6 +585,9 @@
       if (active) {
         queue = result;
         queueRevision = result.revision;
+        // A shorter list ends before the page asked for; go on from the one shown.
+        if (queueOffset !== null && queueOffset > result.offset && queueOffset >= result.total)
+          queueOffset = result.offset;
       }
     } catch (e) {
       onerror(message(e));
@@ -643,10 +648,9 @@
     void update();
     if (wantQueue) void loadQueue();
   });
-  // Derived so the effect only re-runs when the playing track's page changes, not on every session refresh.
-  const playingPageOffset = $derived(Math.floor((session?.selectionIndex ?? 0) / 50) * 50);
+  // Theater has no pager: its queue stays on the playing track's page.
   $effect(() => {
-    if (viewMode === 'theater') queueOffset = playingPageOffset;
+    if (viewMode === 'theater') queueOffset = null;
   });
   // Theater's cover and colours for the playing track are fetched ahead, so entering Theater shows them at once.
   // The size matches Theater's frame (min of the window less padding and the title/controls band).
@@ -700,6 +704,7 @@
     {queue}
     busy={dimmed || blocked}
     {transport}
+    onjump={(position) => void editQueue('jump', { position })}
     position={shownPosition}
     {onscrub}
     onseek={seekTo}

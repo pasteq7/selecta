@@ -85,6 +85,67 @@ fn liked_only_is_saved_refused_without_likes_and_steps_wrap() {
     assert_eq!(restored.ids, vec![9001]);
 }
 #[test]
+fn queue_lists_only_what_liked_only_plays_and_shuffle_starts_at_the_pick() {
+    let profile = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(format!(
+        "../.local/tests/queue-liked-{}-{}",
+        std::process::id(),
+        library::now()
+    ));
+    let lib = library::Library::new(&profile).unwrap();
+    let db = lib.connect().unwrap();
+    db.execute_batch(
+        "INSERT INTO roots(id,path,path_key,label,status) VALUES(1,'r','r','r','ok');
+         INSERT INTO folders(id,root_id,relative,path_key,name) VALUES(1,1,'','','f');",
+    )
+    .unwrap();
+    // Every third track is liked: 3, 6, ... 180.
+    for id in 1..=180 {
+        db.execute("INSERT INTO library_tracks(id,root_id,folder_id,relative,path_key,folder_key,size,mtime,created,title,artist,album,album_artist,genre,format,metadata_status,album_key,edition,title_sort,artist_sort,album_sort,genre_sort,search_text,seen,favorite) VALUES(?1,1,1,?2,?2,'',0,'','','t','a','b','a','g','wav','ok','k','','t','a','b','g','t',1,?3)", rusqlite::params![id, format!("{id}.wav"), i64::from(id % 3 == 0)]).unwrap();
+    }
+    let mut s = Session::new(PathBuf::from("unused-generated-test-player"));
+    s.ids = (1..=180).collect();
+    s.settings.natural = s.ids.clone();
+    // Track 4 plays though unliked, and 8 was queued by hand.
+    s.index = 3;
+    s.settings.manual = vec![8];
+    let all = s.queue(&lib, None).unwrap();
+    assert_eq!((all.total, all.index, all.rows.len()), (180, 3, 50));
+    let on = s
+        .transport(&lib, Action::LikedOnly { enabled: true })
+        .unwrap();
+    assert_ne!(on.selection_id, all.revision);
+    let page = s.queue(&lib, None).unwrap();
+    assert_eq!((page.total, page.index, page.playing), (62, 1, 3));
+    let ids = |page: &QueuePage| page.rows.iter().map(|r| r.id).collect::<Vec<_>>();
+    assert_eq!(ids(&page)[..5], [3, 4, 6, 8, 9]);
+    // The rows after the playing one are the tracks Next reaches, in that order.
+    let allowed = s.allowed(&lib).unwrap();
+    for row in &page.rows[2..] {
+        s.index = s.target(&allowed, 1).unwrap();
+        assert_eq!(s.index, row.position);
+    }
+    // The playing track's page opens by itself, and a page past the end gives the last one.
+    s.index = 179;
+    let last = s.queue(&lib, None).unwrap();
+    assert_eq!((last.offset, last.index, last.rows.len()), (50, 60, 11));
+    assert_eq!(s.queue(&lib, Some(150)).unwrap().offset, 50);
+    // Moving a row down passes the next row shown, not a hidden track.
+    s.index = 3;
+    let page = s.queue(&lib, None).unwrap();
+    let row = &page.rows[2];
+    let (from, to) = (row.position, row.below.unwrap());
+    s.edit_queue(&lib, page.revision, QueueAction::Move { from, to })
+        .unwrap();
+    assert_eq!(ids(&s.queue(&lib, None).unwrap())[..5], [3, 4, 8, 6, 9]);
+    // Shuffling from a picked track puts it first, so no other track is left behind it.
+    let _ = s.play_ids(&lib, (1..=180).collect(), true, Some(90));
+    assert_eq!(s.ids[0], 90);
+    s.index = 0;
+    let page = s.queue(&lib, None).unwrap();
+    assert_eq!((page.total, page.index, page.rows[0].id), (60, 0, 90));
+    assert!(page.rows.iter().all(|r| r.id % 3 == 0));
+}
+#[test]
 fn checkpoint_contention_and_storage_failure_are_not_audio_failures() {
     let profile = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .parent()

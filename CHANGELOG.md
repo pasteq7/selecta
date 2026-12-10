@@ -11,6 +11,12 @@ Leave out empty groups. One user-visible change per line, written for users; the
 
 ## [Unreleased]
 
+### Fixed
+
+- With Liked only on, the queue lists and counts only the tracks that will play, and updates when you switch the mode.
+- Picking a track with Shuffle on starts the queue at that track, so the rest of the selection still plays after it.
+- Clicking a track in Theater view's queue plays it.
+
 ## [0.3.0] - 2026-12-10
 
 ### Added

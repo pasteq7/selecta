@@ -388,7 +388,7 @@ fn native_m2_generated_audio_and_state() {
             && (snap.player.position - pos).abs() < 0.3,
         "preview returns local paused position",
     );
-    let q = restored.queue(&lib, 0).unwrap();
+    let q = restored.queue(&lib, None).unwrap();
     restored
         .edit_queue(&lib, q.revision, QueueAction::Move { from: 0, to: 1 })
         .unwrap();
@@ -398,7 +398,7 @@ fn native_m2_generated_audio_and_state() {
             .is_err(),
         "stale queue edit rejected",
     );
-    let q = restored.queue(&lib, 0).unwrap();
+    let q = restored.queue(&lib, None).unwrap();
     restored
         .edit_queue(&lib, q.revision, QueueAction::ClearUpcoming {})
         .unwrap();
@@ -611,7 +611,7 @@ fn native_m2_generated_audio_and_state() {
         "native ReplayGain off",
     );
     boundary.enqueue_track(&lib, flac).unwrap();
-    let q = boundary.queue(&lib, 0).unwrap();
+    let q = boundary.queue(&lib, None).unwrap();
     boundary
         .edit_queue(&lib, q.revision, QueueAction::Jump { position: 2 })
         .unwrap();

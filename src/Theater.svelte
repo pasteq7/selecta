@@ -37,6 +37,7 @@
     queue,
     busy = false,
     transport,
+    onjump,
     position,
     onscrub,
     onseek,
@@ -52,6 +53,8 @@
     queue: QueuePage | null;
     busy?: boolean;
     transport: (kind: string, data?: Record<string, unknown>) => void;
+    /** Play the track at this queue position. */
+    onjump: (position: number) => void;
     position: number;
     onscrub: (seconds: number) => void;
     onseek: (seconds: number) => void;
@@ -494,8 +497,8 @@
       {#if queue?.rows.length}{#each queue.rows as row (row.position)}<li
             class:current={row.position === session?.selectionIndex}
           >
-            <button disabled={locked} onclick={() => transport('jump', { position: row.position })}>
-              <span>{row.position + 1}</span><strong>{row.track?.title ?? `Unavailable track ${row.id}`}</strong><small>
+            <button disabled={locked} onclick={() => onjump(row.position)}>
+              <span>{row.number + 1}</span><strong>{row.track?.title ?? `Unavailable track ${row.id}`}</strong><small>
                 {row.track ? creditLine(row.track.artist, row.track.albumArtist) : ''}
               </small>
             </button>

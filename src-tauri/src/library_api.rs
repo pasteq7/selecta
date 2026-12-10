@@ -318,7 +318,7 @@ pub async fn enqueue_library(
 pub async fn queue_page(
     window: tauri::WebviewWindow,
     state: tauri::State<'_, Runtime>,
-    offset: usize,
+    offset: Option<usize>,
 ) -> Result<session::QueuePage, Fault> {
     caller(&window)?;
     let lib = state.lib.clone();

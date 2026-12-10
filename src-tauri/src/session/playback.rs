@@ -198,6 +198,11 @@ impl Session {
         self.settings.shuffled |= shuffle;
         if self.settings.shuffled {
             ids.shuffle(&mut rand::rng());
+            // The picked track leads, so every other one is still to come; left in its random
+            // place, those before it would look played and never be reached.
+            if let Some(at) = start.and_then(|id| ids.iter().position(|n| *n == id)) {
+                ids.swap(0, at);
+            }
         }
         self.index = start
             .and_then(|id| ids.iter().position(|n| *n == id))
@@ -308,25 +313,44 @@ impl Session {
         self.persist(lib)?;
         self.snapshot()
     }
-    pub fn queue(&self, lib: &library::Library, offset: usize) -> Result<QueuePage> {
-        if offset > 100000 {
+    /// Up to 50 rows of the queue as it will play: Liked only leaves out the tracks it skips,
+    /// except the playing one. Without an `offset`, the page holding the playing track; one past
+    /// the end gives the last page.
+    pub fn queue(&self, lib: &library::Library, offset: Option<usize>) -> Result<QueuePage> {
+        const ROWS: usize = 50;
+        if offset.is_some_and(|offset| offset > 100000) {
             return Err("Queue offset exceeds bounds".into());
         }
+        let allowed = self.allowed(lib)?;
+        let shown: Vec<usize> = (0..self.ids.len())
+            .filter(|&at| {
+                at == self.index
+                    || allowed
+                        .as_ref()
+                        .is_none_or(|set| set.contains(&self.ids[at]))
+            })
+            .collect();
+        let index = shown.iter().position(|&at| at == self.index).unwrap_or(0);
+        let last = shown.len().saturating_sub(1) / ROWS * ROWS;
+        let offset = offset.unwrap_or(index / ROWS * ROWS).min(last);
         Ok(QueuePage {
             revision: self.selection,
-            total: self.ids.len(),
-            index: self.index,
+            total: shown.len(),
+            index,
+            playing: self.index,
             offset,
-            rows: self
-                .ids
+            rows: shown
                 .iter()
                 .enumerate()
                 .skip(offset)
-                .take(50)
-                .map(|(position, id)| QueueRow {
+                .take(ROWS)
+                .map(|(number, &position)| QueueRow {
                     position,
-                    id: *id,
-                    track: query::track(lib, *id).ok(),
+                    number,
+                    above: number.checked_sub(1).map(|n| shown[n]),
+                    below: shown.get(number + 1).copied(),
+                    id: self.ids[position],
+                    track: query::track(lib, self.ids[position]).ok(),
                 })
                 .collect(),
         })
