@@ -20,6 +20,7 @@ Leave out empty groups. One user-visible change per line, written for users; the
 
 - The collapsed Activity bar shows the latest output line of the running program instead of "1 running".
 - Retrying a program run uses the program's current settings, so a fixed command line applies without starting a new run.
+- An album's track list names only the guest artists beside a track, in brackets, not the album's own artist again.
 - Release notes in Settings › Updates list the 0.1.x versions by Added, Changed and Fixed, like newer ones.
 
 ### Fixed

@@ -74,19 +74,27 @@
   };
   const fold = (s: string) =>
     s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().split(/\s+/).filter(Boolean).join(' ');
-  // Credit shown dimmed beside a track title: every track's artist on a compilation, otherwise only where the
-  // track artist differs from the album artist, trimmed to "feat. X" when it just adds a guest.
+  const names = (s: string) =>
+    s
+      .split(';')
+      .map((name) => name.trim())
+      .filter(isArtistName);
+  // Credit shown dimmed in brackets beside a track title: every track's artists on a compilation, otherwise only
+  // those who aren't the album artist. "Lead feat. X" is trimmed to "feat. X".
   function credit(album: Group, artist: string, albumArtist: string) {
-    const own = fold(artist);
-    if (!isArtistName(artist)) return '';
-    if (various(album)) return artist.trim();
-    const lead = fold(albumArtist);
-    if (!lead || own === lead) return '';
-    if (own.startsWith(`${lead} `)) {
-      const rest = artist.trim().slice(albumArtist.trim().length).trim();
-      if (/^(feat\.?|ft\.?|featuring|with)\s/i.test(rest)) return rest;
-    }
-    return artist.trim();
+    const own = names(artist);
+    if (various(album)) return own.join(', ');
+    const leads = names(albumArtist);
+    if (!leads.length) return '';
+    return own
+      .filter((name) => !leads.some((lead) => fold(lead) === fold(name)))
+      .map((name) => {
+        const lead = leads.find((l) => fold(name).startsWith(`${fold(l)} `));
+        const rest = lead ? name.slice(lead.length).trim() : '';
+        const guest = rest.replace(/^\((.*)\)$|^\[(.*)\]$/, '$1$2');
+        return /^(feat\.?|ft\.?|featuring|with)\s/i.test(guest) ? guest : name;
+      })
+      .join(', ');
   }
   const selectedArtKey = $derived(groups.find((group) => group.key === expanded)?.artKey);
   let palette = $state<string | null>(null);
@@ -602,12 +610,12 @@
                   {track.id === currentId ? '♪' : `${track.disc > 1 ? `${track.disc}.` : ''}${track.track || '—'}`}
                 </span><button
                   class="track-name"
-                  title={by ? `Play ${track.title} by ${track.artist}` : `Play ${track.title}`}
+                  title={by ? `Play ${track.title} by ${names(track.artist).join(', ')}` : `Play ${track.title}`}
                   aria-label={by ? `${track.title}, ${by}` : undefined}
                   {disabled}
                   onclick={() => onplay(album, track.id)}
                 >
-                  <span class="track-title">{track.title}</span>{#if by}<span class="track-by">{by}</span>{/if}
+                  <span class="track-title">{track.title}</span>{#if by}<span class="track-by">({by})</span>{/if}
                 </button><button
                   class="track-like"
                   aria-label={`${track.favorite ? 'Unlike' : 'Like'} ${track.title}`}
