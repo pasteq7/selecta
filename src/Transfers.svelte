@@ -9,7 +9,7 @@
     jobState,
     rootCaption,
     fileSize,
-    tidyLogLine,
+    lastLogLine,
     rememberedOptions,
     jobTone,
     type FolderWatch,
@@ -60,6 +60,7 @@
     pending = $state(false),
     selected = $state<number | null>(null),
     log = $state(''),
+    stripLine = $state<{ id: number; text: string } | null>(null),
     logTab = $state(false),
     removeJob = $state<Job | null>(null),
     fresh = $state<{ id: number; plan: FreshPlan } | null>(null);
@@ -104,15 +105,7 @@
     missing = $derived(
       current && !['queued', 'running'].includes(current.state) && music.length ? expected - music.length : 0
     ),
-    lastLine = $derived(
-      tidyLogLine(
-        log
-          .split(/\r?\n|\r/)
-          .map((l) => l.trim())
-          .filter(Boolean)
-          .at(-1) ?? ''
-      )
-    ),
+    lastLine = $derived(lastLogLine(log)),
     // While a program runs, its latest log line says most; otherwise the run's own phase.
     statusText = $derived(
       current?.state === 'running' && current.kind === 'program' && lastLine ? lastLine : (current?.phase ?? '')
@@ -147,6 +140,12 @@
               : jobs.length
                 ? 'Recent'
                 : 'Idle'
+  );
+  // Collapsed, the strip shows the running program's latest log line where it would say "1 running".
+  const liveLine = $derived(
+    !open && !ready && !review && jobs.some((j) => j.id === stripLine?.id && j.state === 'running')
+      ? (stripLine?.text ?? '')
+      : ''
   );
   async function action<T = unknown>(kind: string, data: object = {}): Promise<T> {
     return invoke('transfer_action', { action: { kind, ...data } });
@@ -215,6 +214,11 @@
         }
       }
       if (open && tab === 'activity' && runView === 'overview') await watchRun();
+      if (!open) {
+        const live = next.jobs.find((j) => j.kind === 'program' && j.state === 'running');
+        const text = live ? lastLogLine(await action<string>('log', { id: live.id })) : '';
+        if (active) stripLine = live ? { id: live.id, text } : null;
+      }
     } catch (e) {
       if (active) error = message(e);
     } finally {
@@ -420,7 +424,13 @@
         aria-controls="activity-drawer"
         onclick={() => (open = !open)}
       >
-        <span aria-hidden="true">›_</span> Activity <span class="activity-summary" role="status">{summary}</span>
+        <span aria-hidden="true">›_</span> Activity
+        {#if liveLine}<span class="activity-summary" title={liveLine}>{liveLine}</span>{:else}<span
+            class="activity-summary"
+            role="status"
+          >
+            {summary}
+          </span>{/if}
       </button>{#if open}<nav aria-label="Activity views">
           {#each [['activity', 'Runs'], ['imports', 'Import'], ['ai', 'Discovery']] as [key, label]}<button
               class:selected={tab === key}
@@ -811,6 +821,7 @@
     border: 0;
     font-size: 12px;
     text-align: left;
+    min-width: 0;
   }
   .activity-toggle > span:first-child {
     font:
@@ -821,8 +832,13 @@
   .activity-summary {
     font-size: 11px;
     color: var(--muted);
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
   .show-activity {
+    flex: none;
     margin-left: auto;
     border: 0;
   }

@@ -210,3 +210,13 @@ export function tidyLogLine(line: string) {
     .replace(/^\w+(?:::\w+)+:\s+/, '')
     .trim();
 }
+/** The newest non-empty line of a program's log, tidied; empty when there is none yet. */
+export function lastLogLine(log: string) {
+  return tidyLogLine(
+    log
+      .split(/\r?\n|\r/)
+      .map((l) => l.trim())
+      .filter(Boolean)
+      .at(-1) ?? ''
+  );
+}
