@@ -68,7 +68,7 @@ CPU is given in two units. **One core** is the share of a single logical process
 
 These figures exclude the first-run mood and loudness analysis, which was paused for the measurement. After you add music, that analysis decodes part of each track in Windows background mode at a low duty cycle until every track is done. You can pause it in **Settings › Library**.
 
-Taking these measurements found three background costs, fixed in 0.2.4 (see the [changelog](../../CHANGELOG.md)). Before them, the app used about 15% of a core while idle.
+Taking these measurements found three background costs, fixed in 0.2.4 (see the [0.2.x changelog](../changelog/0.2.md)). Before them, the app used about 15% of a core while idle.
 
 ## Repeat the measurements
 
