@@ -2,6 +2,7 @@
   import { onMount, tick } from 'svelte';
   import Icon from './Icon.svelte';
   import Thumbnail from './Thumbnail.svelte';
+  import { creditLine } from './lib/credits';
   import { duration, type Session, type QueuePage } from './lib/types';
 
   // The playback queue popover: header with mix title and pin, shuffle / liked-only / repeat toggles, the current
@@ -199,7 +200,7 @@
             <Thumbnail artKey={row.track?.artKey ?? null} label={row.track?.title ?? ''} small />
             <span class="name">
               <b>{row.track?.title ?? `Unavailable track ${row.id}`}</b><small>
-                {row.track?.artist ?? 'Removed from library'}
+                {row.track ? creditLine(row.track.artist, row.track.albumArtist) : 'Removed from library'}
               </small>
             </span>
             <span class="time">{row.track ? duration(row.track.duration) : ''}</span>

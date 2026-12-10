@@ -30,6 +30,7 @@
     type Tune,
     type View,
   } from './lib/theaterSettings';
+  import { creditLine } from './lib/credits';
   import { type Session, type QueuePage } from './lib/types';
   let {
     session,
@@ -440,7 +441,10 @@
       <p class="credit" aria-live="polite">
         {#if session?.preview}<strong>{session.previewLabel ?? 'Preview'}</strong><span>
             Preview clip
-          </span>{:else if session?.current}{#key session.current.id}<strong
+          </span>{:else if session?.current}{@const by = creditLine(
+            session.current.artist,
+            session.current.albumArtist
+          )}{#key session.current.id}<strong
               in:fade={{ duration: 500 }}
               data-track-id={session.current.id}
               data-liked={session.current.favorite}
@@ -450,16 +454,16 @@
               data-album-key={session.current.albumKey}
             >
               {session.current.title}
-            </strong>{#if session.current.artist}<button
+            </strong>{#if by}<button
                 class="by"
                 in:fade={{ duration: 500 }}
                 data-side="artist"
                 data-label={session.current.artist}
                 aria-haspopup="menu"
-                title={`${session.current.artist}: show, play or follow`}
+                title={`${by}: show, play or follow`}
                 onclick={menuUnder}
               >
-                {session.current.artist}
+                {by}
               </button>{/if}{/key}{@render like()}{:else}<strong>Your music, ready.</strong><span>
             Choose an album to get started.
           </span>{/if}
@@ -492,7 +496,7 @@
           >
             <button disabled={locked} onclick={() => transport('jump', { position: row.position })}>
               <span>{row.position + 1}</span><strong>{row.track?.title ?? `Unavailable track ${row.id}`}</strong><small>
-                {row.track?.artist ?? ''}
+                {row.track ? creditLine(row.track.artist, row.track.albumArtist) : ''}
               </small>
             </button>
           </li>{/each}{:else}<li class="empty">Nothing queued.</li>{/if}
