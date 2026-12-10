@@ -185,7 +185,7 @@ pub fn recent_likes(lib: &Library, before: Option<(i64, i64)>, limit: i64) -> Re
     let (at, id) = before.unwrap_or((i64::MAX, i64::MAX));
     let rows = db
         .prepare(
-            "SELECT id,liked_at,title,artist,album,art_key,album_key FROM library_tracks
+            "SELECT id,liked_at,title,artist,album,art_key,album_key,album_artist FROM library_tracks
              WHERE removed=0 AND favorite=1 AND (liked_at<?1 OR (liked_at=?1 AND id<?2))
              ORDER BY liked_at DESC,id DESC LIMIT ?3",
         )
@@ -193,7 +193,7 @@ pub fn recent_likes(lib: &Library, before: Option<(i64, i64)>, limit: i64) -> Re
         .query_map(params![at, id, limit + 1], |r| {
             Ok(json!({"id":r.get::<_,i64>(0)?,"at":r.get::<_,i64>(1)?,"title":r.get::<_,String>(2)?,
                 "artist":r.get::<_,String>(3)?,"album":r.get::<_,String>(4)?,
-                "artKey":r.get::<_,Option<String>>(5)?,"albumKey":r.get::<_,String>(6)?}))
+                "artKey":r.get::<_,Option<String>>(5)?,"albumKey":r.get::<_,String>(6)?,"albumArtist":r.get::<_,String>(7)?}))
         })
         .map_err(err)?
         .collect::<std::result::Result<Vec<_>, _>>()

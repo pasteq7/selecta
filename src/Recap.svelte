@@ -13,6 +13,7 @@
   import { onMount } from 'svelte';
   import Thumbnail from './Thumbnail.svelte';
   import TheaterSmoke from './TheaterSmoke.svelte';
+  import { artistLine, creditLine } from './lib/credits';
   import { artworkPalette, type RGB } from './lib/palette';
   import { lib } from './lib/library/store.svelte';
   import { message } from './lib/types';
@@ -21,6 +22,7 @@
     id: number;
     title: string;
     artist: string;
+    albumArtist: string;
     album: string;
     plays: number;
     artKey: string | null;
@@ -187,12 +189,12 @@
     text(`${plural(data.plays, 'play')} · ${plural(data.artists, 'artist')}`, 80, 375, 34, 400, 0.8);
     if (data.topArtists[0]) {
       text('TOP ARTIST', 80, 490, 26, 600, 0.65);
-      text(data.topArtists[0].name, 80, 555, 56, 700);
+      text(artistLine(data.topArtists[0].name), 80, 555, 56, 700);
     }
     text('TOP TRACKS', 80, 670, 26, 600, 0.65);
     data.topTracks.slice(0, 5).forEach((t, i) => {
       text(`${i + 1}. ${t.title}`, 80, 735 + i * 82, 38, 600);
-      text(t.artist, 122, 770 + i * 82, 26, 400, 0.7);
+      text(creditLine(t.artist, t.albumArtist), 122, 770 + i * 82, 26, 400, 0.7);
     });
     text(personality.title, 80, 1230, 44, 700);
     if (data.topGenres[0]) text(`Mostly ${data.topGenres[0].name}`, 80, 1280, 30, 400, 0.75);
@@ -243,15 +245,15 @@
             {@const a = data.topArtists[0]}
             <small>Your top artist</small>
             <div class="cover round" data-side="artist" data-label={a.name}>
-              <Thumbnail artKey={a.artKey ?? null} label={a.name} />
+              <Thumbnail artKey={a.artKey ?? null} label={artistLine(a.name)} />
             </div>
-            <h2 data-side="artist" data-label={a.name}>{a.name}</h2>
+            <h2 data-side="artist" data-label={a.name}>{artistLine(a.name)}</h2>
             <p>{plural(a.plays, 'play')} · {hoursText(a.heardMs)}</p>
             {#if data.topArtists.length > 1}<p class="muted">
                 Then {data.topArtists
                   .slice(1, 4)
-                  .map((x) => x.name)
-                  .join(', ')}
+                  .map((x) => artistLine(x.name))
+                  .join(' · ')}
               </p>{/if}
             {@const top = data.topTracks.find((t) => t.artist === a.name && t.albumKey)}
             {#if top}<button class="action" {disabled} onclick={() => onplaytrack(top)}>
@@ -274,7 +276,9 @@
                     data-album-key={t.albumKey ?? undefined}
                     onclick={() => onplaytrack(t)}
                   >
-                    <strong>{t.title}</strong><span>{t.artist} · {plural(t.plays, 'play')}</span>
+                    <strong>{t.title}</strong><span>
+                      {[creditLine(t.artist, t.albumArtist), plural(t.plays, 'play')].filter(Boolean).join(' · ')}
+                    </span>
                   </button>
                 </li>
               {/each}
@@ -282,7 +286,7 @@
           {:else if card === 'albums'}
             <small>Your top albums</small>
             <div class="albums">
-              {#each data.topAlbums.slice(0, 3) as al, i (al.label + al.artist)}
+              {#each data.topAlbums.slice(0, 3) as al, i (al.albumKey ?? i)}
                 <div
                   class:first={i === 0}
                   data-side={al.albumKey ? 'album' : undefined}
@@ -291,7 +295,9 @@
                   data-artist={al.artist}
                 >
                   <div class="cover"><Thumbnail artKey={al.artKey} label={al.label} /></div>
-                  <strong>{al.label}</strong><span>{al.artist} · {plural(al.plays, 'play')}</span>
+                  <strong>{al.label}</strong><span>
+                    {[artistLine(al.artist), plural(al.plays, 'play')].filter(Boolean).join(' · ')}
+                  </span>
                 </div>
               {/each}
             </div>
@@ -314,16 +320,16 @@
           {:else if card === 'discovery' && data.discovery}
             <small>Biggest new find</small>
             <div class="cover round" data-side="artist" data-label={data.discovery.name}>
-              <Thumbnail artKey={data.discovery.artKey ?? null} label={data.discovery.name} />
+              <Thumbnail artKey={data.discovery.artKey ?? null} label={artistLine(data.discovery.name)} />
             </div>
-            <h2 data-side="artist" data-label={data.discovery.name}>{data.discovery.name}</h2>
+            <h2 data-side="artist" data-label={data.discovery.name}>{artistLine(data.discovery.name)}</h2>
             <p>New to you in {label} · {plural(data.discovery.plays, 'play')}</p>
           {:else if card === 'summary'}
             <small>{label} in short</small>
             <div class="summary">
               <div><strong>{hoursText(data.heardMs)}</strong><span>listened</span></div>
               <div data-side={data.topArtists[0] ? 'artist' : undefined} data-label={data.topArtists[0]?.name}>
-                <strong>{data.topArtists[0]?.name ?? '—'}</strong><span>top artist</span>
+                <strong>{data.topArtists[0] ? artistLine(data.topArtists[0].name) : '—'}</strong><span>top artist</span>
               </div>
               <div><strong>{data.topTracks[0]?.title ?? '—'}</strong><span>top track</span></div>
               <div><strong>{personality.title}</strong><span>style</span></div>

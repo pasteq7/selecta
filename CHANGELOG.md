@@ -21,12 +21,14 @@ Leave out empty groups. One user-visible change per line, written for users; the
 - The collapsed Activity bar shows the latest output line of the running program instead of "1 running".
 - Retrying a program run uses the program's current settings, so a fixed command line applies without starting a new run.
 - An album's track list names only the guest artists beside a track, in square brackets, not the album's own artist again.
-- The player bar, Theater view, queue and track table show artists as "Lead [Guest, Guest]" instead of "Lead; Guest; Guest".
+- Player bar, Theater view, queue, track table, Stats, Recap and Recent show "Lead [Guest, Guest]", not "Lead; Guest; Guest".
 - Release notes in Settings › Updates list the 0.1.x versions by Added, Changed and Fixed, like newer ones.
 
 ### Fixed
 
-- "Unknown artist" no longer shows for untagged tracks in albums, the track table, player bar, Theater view and queue.
+- Untagged tracks no longer show "Unknown artist" in albums, the track table, playback views, Stats, Recap and Recent.
+- Stats and Recap no longer rank "Unknown artist" among the top artists.
+- Stats, Recap and Recent credit an album with changing guests to its album artist, not "Various artists".
 
 ## [0.2.4] - 2026-12-09
 

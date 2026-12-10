@@ -33,6 +33,20 @@ export function splitCredits(artist: string, albumArtist: string) {
   return { own, guests };
 }
 
+/** One artist tag on one line, where there is no album artist to set guests apart from: "Lead, Guest". */
+export function artistLine(tag: string) {
+  return artistNames(tag).join(', ') || (nameKey(tag).startsWith('unknown') ? '' : tag.trim());
+}
+
+/** Whether an album groups several artists: its key's third part is the grouped artist. */
+export function isCompilation(albumKey: string) {
+  try {
+    return JSON.parse(albumKey)[2] === 'various artists';
+  } catch {
+    return false;
+  }
+}
+
 /** The whole credit on one line: "Lead [Guest, Guest]", or plain names when the album artist isn't among them. */
 export function creditLine(artist: string, albumArtist: string) {
   const { own, guests } = splitCredits(artist, albumArtist);

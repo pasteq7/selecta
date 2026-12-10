@@ -2,6 +2,7 @@
   import { invoke } from '@tauri-apps/api/core';
   import Icon from './Icon.svelte';
   import Thumbnail from './Thumbnail.svelte';
+  import { creditLine } from './lib/credits';
   import { dateBucket } from './lib/dateBuckets';
   import { lib } from './lib/library/store.svelte';
   import { message } from './lib/types';
@@ -12,6 +13,7 @@
     at: number;
     title: string;
     artist: string;
+    albumArtist: string;
     album: string;
     artKey: string | null;
     albumKey: string;
@@ -156,7 +158,7 @@
             </span>
             <span class="text">
               <strong>{like.title}</strong>
-              <small>{like.artist}{like.album ? ` · ${like.album}` : ''}</small>
+              <small>{[creditLine(like.artist, like.albumArtist), like.album].filter(Boolean).join(' · ')}</small>
             </span>
             <span class="meta">
               {#if like.at}<time datetime={new Date(like.at * 1000).toISOString()}>

@@ -3,6 +3,7 @@ export type TopTrack = {
   id: number;
   title: string;
   artist: string;
+  albumArtist: string;
   album: string;
   plays: number;
   heardMs: number;
@@ -18,6 +19,7 @@ export type RediscoverTrack = {
   id: number;
   title: string;
   artist: string;
+  albumArtist: string;
   album: string;
   artKey: string | null;
   albumKey: string;

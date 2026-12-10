@@ -1,6 +1,6 @@
 <script lang="ts">
   import { likeFx } from './lib/likeFx';
-  import { artistNames, splitCredits } from './lib/credits';
+  import { artistNames, isCompilation, splitCredits } from './lib/credits';
   import { onMount, tick, untrack } from 'svelte';
   import { slide } from 'svelte/transition';
   import { glide, revealCollection, albumSpaceBefore, albumIndexAt } from './lib/collectionScroll';
@@ -64,18 +64,10 @@
     else if (inline) shown = inline;
   });
   const stale = $derived(!!shown && !inline);
-  // The album key's third part is the grouped artist; regrouping sets it to 'various artists' for compilations.
-  const various = (album: Group) => {
-    try {
-      return JSON.parse(album.key)[2] === 'various artists';
-    } catch {
-      return false;
-    }
-  };
   // Credit shown dimmed in square brackets beside a track title: every track's artists on a compilation, otherwise only
   // those who aren't the album artist.
   function credit(album: Group, artist: string, albumArtist: string) {
-    if (various(album)) return artistNames(artist).join(', ');
+    if (isCompilation(album.key)) return artistNames(artist).join(', ');
     if (!artistNames(albumArtist).length) return '';
     return splitCredits(artist, albumArtist).guests.join(', ');
   }
@@ -514,7 +506,7 @@
         <header class="album-heading">
           <div class="album-copy">
             <h2>{album.label}</h2>
-            {#if album.artist && !various(album)}<p>
+            {#if album.artist && !isCompilation(album.key)}<p>
                 <button
                   class="album-artist"
                   data-side="artist"

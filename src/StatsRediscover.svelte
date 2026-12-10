@@ -1,5 +1,6 @@
 <script lang="ts">
   import Thumbnail from './Thumbnail.svelte';
+  import { creditLine } from './lib/credits';
   import type { PlayableTrack, RediscoverTrack, Summary } from './lib/stats';
   import { plural } from './lib/statsFormat';
   import './stats-shared.css';
@@ -103,7 +104,7 @@
             data-album-key={track.albumKey}
             onclick={() => onplaytrack(track)}
           >
-            <strong>{track.title}</strong><small>{track.artist}</small>
+            <strong>{track.title}</strong><small>{creditLine(track.artist, track.albumArtist)}</small>
           </button>
           <span class="count" title={lastPlayed(track)}>{card.meta(track)}</span>
         </li>

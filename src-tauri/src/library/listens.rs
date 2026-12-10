@@ -140,7 +140,8 @@ pub fn recent(lib: &Library, before: Option<(i64, i64)>, limit: i64) -> Result<s
     let (at, id) = before.unwrap_or((i64::MAX, i64::MAX));
     let rows = db
         .prepare(
-            "SELECT l.id,l.track_id,l.started_at,l.title,l.artist,l.album,t.art_key,CASE WHEN t.removed=0 THEN t.album_key END
+            "SELECT l.id,l.track_id,l.started_at,l.title,l.artist,l.album,t.art_key,CASE WHEN t.removed=0 THEN t.album_key END,
+             coalesce(t.album_artist,'')
              FROM listens l LEFT JOIN library_tracks t ON t.id=l.track_id
              WHERE l.counted=1 AND (l.started_at<?1 OR (l.started_at=?1 AND l.id<?2))
              ORDER BY l.started_at DESC,l.id DESC LIMIT ?3",
@@ -149,7 +150,7 @@ pub fn recent(lib: &Library, before: Option<(i64, i64)>, limit: i64) -> Result<s
         .query_map(params![at, id, limit + 1], |r| {
             Ok(serde_json::json!({"id":r.get::<_,i64>(0)?,"trackId":r.get::<_,i64>(1)?,"at":r.get::<_,i64>(2)?,
                 "title":r.get::<_,String>(3)?,"artist":r.get::<_,String>(4)?,"album":r.get::<_,String>(5)?,
-                "artKey":r.get::<_,Option<String>>(6)?,"albumKey":r.get::<_,Option<String>>(7)?}))
+                "artKey":r.get::<_,Option<String>>(6)?,"albumKey":r.get::<_,Option<String>>(7)?,"albumArtist":r.get::<_,String>(8)?}))
         })
         .map_err(err)?
         .collect::<std::result::Result<Vec<_>, _>>()
@@ -225,27 +226,29 @@ pub fn stats(lib: &Library, from: i64, to: Option<i64>, offset: i64) -> Result<s
     };
     let top_tracks = rows(
         "SELECT l.track_id,min(l.title),min(l.artist),min(l.album),count(*) AS n,sum(l.heard_ms),t.art_key,
-         CASE WHEN t.removed=0 THEN t.album_key END FROM listens l LEFT JOIN library_tracks t ON t.id=l.track_id
+         CASE WHEN t.removed=0 THEN t.album_key END,coalesce(t.album_artist,'') FROM listens l LEFT JOIN library_tracks t ON t.id=l.track_id
          WHERE l.started_at>=?1 AND started_at<?3 AND l.counted=1 GROUP BY l.track_id ORDER BY n DESC,sum(l.heard_ms) DESC,l.track_id LIMIT 50",
         &[&from, &offset, &to],
         &|r| {
             Ok(serde_json::json!({"id":r.get::<_,i64>(0)?,"title":r.get::<_,String>(1)?,"artist":r.get::<_,String>(2)?,
                 "album":r.get::<_,String>(3)?,"plays":r.get::<_,i64>(4)?,"heardMs":r.get::<_,i64>(5)?,
-                "artKey":r.get::<_,Option<String>>(6)?,"albumKey":r.get::<_,Option<String>>(7)?}))
+                "artKey":r.get::<_,Option<String>>(6)?,"albumKey":r.get::<_,Option<String>>(7)?,"albumArtist":r.get::<_,String>(8)?}))
         },
     )?;
     let top_artists = rows(
         "SELECT l.artist,count(*) AS n,sum(l.heard_ms),min(t.art_key),count(DISTINCT l.track_id) FROM listens l
-         LEFT JOIN library_tracks t ON t.id=l.track_id WHERE l.started_at>=?1 AND started_at<?3 AND l.counted=1 AND l.artist!=''
-         GROUP BY l.artist ORDER BY n DESC,sum(l.heard_ms) DESC,l.artist LIMIT 10",
+         LEFT JOIN library_tracks t ON t.id=l.track_id WHERE l.started_at>=?1 AND started_at<?3 AND l.counted=1
+         AND lower(trim(l.artist)) NOT IN ('','unknown','unknown artist') GROUP BY l.artist ORDER BY n DESC,sum(l.heard_ms) DESC,l.artist LIMIT 10",
         &[&from, &offset, &to],
         &|r| {
             Ok(serde_json::json!({"name":r.get::<_,String>(0)?,"plays":r.get::<_,i64>(1)?,"heardMs":r.get::<_,i64>(2)?,
                 "artKey":r.get::<_,Option<String>>(3)?,"tracks":r.get::<_,i64>(4)?}))
         },
     )?;
+    // Credited like the Albums view; the plays' own artists only stand in for albums the library never indexed.
     let top_albums = rows(
-        "SELECT min(l.album),CASE WHEN count(DISTINCT l.artist)>1 THEN 'Various artists' ELSE min(l.artist) END,count(*) AS n,
+        "SELECT min(l.album),coalesce(CASE WHEN json_valid(t.album_key) THEN CASE WHEN json_extract(t.album_key,'$[2]')='various artists' THEN 'Various artists' END END,
+         min(t.album_artist),CASE WHEN count(DISTINCT l.artist)>1 THEN 'Various artists' ELSE min(l.artist) END),count(*) AS n,
          sum(l.heard_ms),min(t.art_key),min(CASE WHEN t.removed=0 THEN t.album_key END) FROM listens l
          LEFT JOIN library_tracks t ON t.id=l.track_id WHERE l.started_at>=?1 AND started_at<?3 AND l.counted=1 AND l.album!=''
          GROUP BY coalesce(t.album_key,l.album) ORDER BY n DESC,sum(l.heard_ms) DESC,min(l.album) LIMIT 10",
@@ -304,7 +307,7 @@ pub fn stats(lib: &Library, from: i64, to: Option<i64>, offset: i64) -> Result<s
         .map_err(err)?;
     let discovery = rows(
         "SELECT l.artist,count(*) AS n,sum(l.heard_ms),min(t.art_key) FROM listens l LEFT JOIN library_tracks t ON t.id=l.track_id
-         WHERE l.started_at>=?1 AND l.started_at<?3 AND l.counted=1 AND l.artist!=''
+         WHERE l.started_at>=?1 AND l.started_at<?3 AND l.counted=1 AND lower(trim(l.artist)) NOT IN ('','unknown','unknown artist')
          AND l.artist NOT IN (SELECT artist FROM listens WHERE counted=1 AND started_at<?1)
          GROUP BY l.artist ORDER BY n DESC,l.artist LIMIT 1",
         &[&from, &offset, &to],
@@ -338,14 +341,14 @@ pub fn stats(lib: &Library, from: i64, to: Option<i64>, offset: i64) -> Result<s
         Ok(
             serde_json::json!({"id":r.get::<_,i64>(0)?,"title":r.get::<_,String>(1)?,"artist":r.get::<_,String>(2)?,
             "album":r.get::<_,String>(3)?,"artKey":r.get::<_,Option<String>>(4)?,"albumKey":r.get::<_,String>(5)?,
-            "plays":r.get::<_,i64>(6)?,"lastPlayed":r.get::<_,i64>(7)?,"awayDays":r.get::<_,i64>(8)?}),
+            "plays":r.get::<_,i64>(6)?,"lastPlayed":r.get::<_,i64>(7)?,"awayDays":r.get::<_,i64>(8)?,"albumArtist":r.get::<_,String>(9)?}),
         )
     };
     // Played in the range after QUIET_DAYS or more without a counted play; the longest absence leads.
     let back_again = rows(
         "WITH l AS (SELECT track_id,started_at,started_at-lag(started_at) OVER (PARTITION BY track_id ORDER BY started_at) AS away
            FROM listens WHERE counted=1 AND started_at<?3)
-         SELECT t.id,t.title,t.artist,t.album,t.art_key,t.album_key,coalesce(s.plays,0),max(l.started_at),max(l.away)/86400
+         SELECT t.id,t.title,t.artist,t.album,t.art_key,t.album_key,coalesce(s.plays,0),max(l.started_at),max(l.away)/86400,t.album_artist
          FROM l JOIN library_tracks t ON t.id=l.track_id AND t.removed=0 LEFT JOIN track_stats s ON s.track_id=t.id
          WHERE l.started_at>=?1 AND l.away>=?2*86400 GROUP BY t.id ORDER BY max(l.away) DESC,t.id LIMIT 50",
         &[&from, &QUIET_DAYS, &to],
@@ -354,7 +357,7 @@ pub fn stats(lib: &Library, from: i64, to: Option<i64>, offset: i64) -> Result<s
     // Played often (or liked and played) and not since QUIET_DAYS ago, whatever the range.
     let now = unix_now();
     let gone_quiet = rows(
-        "SELECT t.id,t.title,t.artist,t.album,t.art_key,t.album_key,s.plays,s.last_played,(?1-s.last_played)/86400
+        "SELECT t.id,t.title,t.artist,t.album,t.art_key,t.album_key,s.plays,s.last_played,(?1-s.last_played)/86400,t.album_artist
          FROM track_stats s JOIN library_tracks t ON t.id=s.track_id AND t.removed=0
          WHERE s.last_played<?1-?2*86400 AND (s.plays>=3 OR (t.favorite=1 AND s.plays>=1))
          ORDER BY s.plays+5*t.favorite DESC,s.last_played,t.id LIMIT 50",
@@ -600,6 +603,93 @@ mod tests {
                 .as_array()
                 .unwrap()
                 .is_empty()
+        );
+        let _ = std::fs::remove_dir_all(profile);
+    }
+    #[test]
+    fn plays_carry_the_album_artist_for_display() {
+        let profile = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(format!(
+            "../.local/tests/credits-{}-{}",
+            std::process::id(),
+            now()
+        ));
+        let lib = Library::new(&profile).unwrap();
+        let db = lib.connect().unwrap();
+        db.execute_batch(
+            "INSERT INTO roots(id,path,path_key,label,status) VALUES(1,'r','r','r','ok');
+            INSERT INTO folders(id,root_id,relative,path_key,name) VALUES(1,1,'','','f');",
+        )
+        .unwrap();
+        let own = r#"[1,"","lead","own",null,""]"#;
+        let mix = r#"[1,"","various artists","mix",null,""]"#;
+        let at = unix_now() - DAY;
+        // Own album: two tracks with different guests. Mix: a compilation. Track 9 was never in the library.
+        for (id, artist, album, lead, key) in [
+            (1, "Lead; Guest", "own", "Lead", own),
+            (2, "Lead; Other", "own", "Lead", own),
+            (3, "Solo", "mix", "Solo", mix),
+            (9, "Unknown artist", "gone", "", ""),
+        ] {
+            if !key.is_empty() {
+                db.execute("INSERT INTO library_tracks(id,root_id,folder_id,relative,path_key,folder_key,size,mtime,created,title,artist,album,album_artist,genre,format,metadata_status,album_key,edition,title_sort,artist_sort,album_sort,genre_sort,search_text,seen,favorite,added_at) VALUES(?1,1,1,?1,?1,'',0,'','','t',?2,?3,?4,'','flac','ok',?5,'','t','x','b','','t',1,1,1)",
+                    rusqlite::params![id, artist, album, lead, key]).unwrap();
+            }
+            db.execute("INSERT INTO listens(track_id,started_at,heard_ms,duration_ms,counted,skipped,title,artist,album,genre) VALUES(?1,?2,1,1,1,0,'t',?3,?4,'')",
+                rusqlite::params![id, at + id, artist, album]).unwrap();
+        }
+        drop(db);
+        let field = |rows: &serde_json::Value, key: &str, value: &str, want: &str| {
+            let rows = rows.as_array().unwrap();
+            let row = rows.iter().find(|r| r[key] == value).unwrap();
+            row[want].as_str().unwrap().to_owned()
+        };
+        let summary = stats(&lib, 0, None, 0).unwrap();
+        assert_eq!(
+            field(
+                &summary["topTracks"],
+                "artist",
+                "Lead; Guest",
+                "albumArtist"
+            ),
+            "Lead"
+        );
+        assert_eq!(
+            field(
+                &summary["topTracks"],
+                "artist",
+                "Unknown artist",
+                "albumArtist"
+            ),
+            ""
+        );
+        assert_eq!(
+            field(&summary["topAlbums"], "label", "own", "artist"),
+            "Lead"
+        );
+        assert_eq!(
+            field(&summary["topAlbums"], "label", "mix", "artist"),
+            "Various artists"
+        );
+        assert_eq!(
+            field(&summary["topAlbums"], "label", "gone", "artist"),
+            "Unknown artist"
+        );
+        let top = summary["topArtists"].as_array().unwrap();
+        assert_eq!(top.len(), 3);
+        assert!(top.iter().all(|a| a["name"] != "Unknown artist"));
+        let page = recent(&lib, None, 10).unwrap();
+        assert_eq!(
+            field(&page["listens"], "artist", "Lead; Other", "albumArtist"),
+            "Lead"
+        );
+        assert_eq!(
+            field(&page["listens"], "artist", "Unknown artist", "albumArtist"),
+            ""
+        );
+        let likes = collection::recent_likes(&lib, None, 10).unwrap();
+        assert_eq!(
+            field(&likes["tracks"], "artist", "Lead; Guest", "albumArtist"),
+            "Lead"
         );
         let _ = std::fs::remove_dir_all(profile);
     }

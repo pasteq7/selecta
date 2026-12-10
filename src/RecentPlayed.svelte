@@ -1,6 +1,7 @@
 <script lang="ts">
   import { invoke } from '@tauri-apps/api/core';
   import Thumbnail from './Thumbnail.svelte';
+  import { artistLine, artistNames, creditLine, isCompilation } from './lib/credits';
   import { dateBucket } from './lib/dateBuckets';
   import { lib } from './lib/library/store.svelte';
   import { message } from './lib/types';
@@ -11,6 +12,7 @@
     at: number;
     title: string;
     artist: string;
+    albumArtist: string;
     album: string;
     artKey: string | null;
     albumKey: string | null;
@@ -105,13 +107,13 @@
         while (key && j < rows.length && rows[j].albumKey === key) j++;
         if (key && j - i >= 3) {
           const run = rows.slice(i, j),
-            artists = new Set(run.map((r) => r.artist));
+            lead = run.find((r) => artistNames(r.albumArtist).length)?.albumArtist;
           entries.push({
             kind: 'album',
             id: run[0].id,
             key,
             album: run[0].album || 'Unknown album',
-            artist: artists.size === 1 ? run[0].artist : 'Various artists',
+            artist: isCompilation(key) ? 'Various artists' : (lead ?? run[0].artist),
             artKey: run.find((r) => r.artKey)?.artKey ?? null,
             rows: run,
           });
@@ -183,7 +185,7 @@
       </span>{/if}
     <span class="text">
       <strong>{row.title}</strong>
-      {#if thumb}<small>{row.artist}{row.album ? ` · ${row.album}` : ''}</small>{/if}
+      {#if thumb}<small>{[creditLine(row.artist, row.albumArtist), row.album].filter(Boolean).join(' · ')}</small>{/if}
     </span>
     <span class="meta">
       {#if row.times > 1}<span class="times" title={`Played ${row.times} times in a row`}>×{row.times}</span>{/if}
@@ -233,7 +235,7 @@
                 <span class="text">
                   <strong>{entry.album}</strong>
                   <small>
-                    {entry.artist} · {entry.rows.length} tracks<svg
+                    {[artistLine(entry.artist), `${entry.rows.length} tracks`].filter(Boolean).join(' · ')}<svg
                       class="chevron"
                       viewBox="0 0 16 16"
                       aria-hidden="true"

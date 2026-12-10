@@ -1,5 +1,6 @@
 <script lang="ts">
   import Thumbnail from './Thumbnail.svelte';
+  import { artistLine, creditLine } from './lib/credits';
   import type { PlayableTrack, Summary } from './lib/stats';
   import { hours, plural } from './lib/statsFormat';
   import './stats-shared.css';
@@ -42,27 +43,23 @@
       <div class="head"><h2>Top artists</h2></div>
       <ol>
         {#each take(data.topArtists, 'artists') as artist, i (artist.name)}
+          {@const name = artistLine(artist.name)}
           <li class="item ranked">
             <span class="rank">{i + 1}</span>
             <span class="thumb round">
-              <Thumbnail artKey={artist.artKey} label={artist.name} small />
-              <button
-                class="play"
-                aria-label={`Play ${artist.name}`}
-                {disabled}
-                onclick={() => onplayartist(artist.name)}
-              >
+              <Thumbnail artKey={artist.artKey} label={name} small />
+              <button class="play" aria-label={`Play ${name}`} {disabled} onclick={() => onplayartist(artist.name)}>
                 ▶
               </button>
             </span>
             <button
               class="track"
-              title={`${artist.name} · ${about(artist.plays, artist.heardMs)}`}
+              title={`${name} · ${about(artist.plays, artist.heardMs)}`}
               data-side="artist"
               data-label={artist.name}
               onclick={() => onartist(artist.name)}
             >
-              <strong>{artist.name}</strong><small>{plural(artist.tracks, 'track')} · {hours(artist.heardMs)}</small>
+              <strong>{name}</strong><small>{plural(artist.tracks, 'track')} · {hours(artist.heardMs)}</small>
             </button>
             <span class="count" title={plural(artist.plays, 'play')}>{artist.plays}</span>
           </li>
@@ -76,7 +73,7 @@
     <section>
       <div class="head"><h2>Top albums</h2></div>
       <ol>
-        {#each take(data.topAlbums, 'albums') as album, i (album.label + album.artist)}
+        {#each take(data.topAlbums, 'albums') as album, i (album.albumKey ?? i)}
           <li class="item ranked">
             <span class="rank">{i + 1}</span>
             <span class="thumb">
@@ -102,7 +99,7 @@
               data-artist={album.artist}
               onclick={() => album.albumKey && onalbum(album.albumKey, album.label)}
             >
-              <strong>{album.label}</strong><small>{album.artist}</small>
+              <strong>{album.label}</strong><small>{artistLine(album.artist)}</small>
             </button>
             <span class="count" title={plural(album.plays, 'play')}>{album.plays}</span>
           </li>
@@ -156,7 +153,7 @@
               data-album-key={track.albumKey ?? undefined}
               onclick={() => onplaytrack(track)}
             >
-              <strong>{track.title}</strong><small>{track.artist}</small>
+              <strong>{track.title}</strong><small>{creditLine(track.artist, track.albumArtist)}</small>
             </button>
             <span class="count" title={plural(track.plays, 'play')}>{track.plays}</span>
           </li>
