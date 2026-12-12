@@ -818,9 +818,11 @@
     position: relative;
     min-width: 0;
   }
-  /* Its own height, not the row's: the reflection beside it is sized from it. */
+  /* Its own height, not the row's: the reflection beside it is sized from it. The compact header's height is set
+     here, where both the header and the heading after it can read it. */
   .album-tracks {
     align-self: start;
+    --bar-height: 76px;
   }
   .album-summary {
     align-self: stretch;
@@ -837,7 +839,6 @@
   /* Sticks to the top of the collection while the tracks are in view, and the end of the album pushes it off. Its
      full height counts for that; the heading moves up under it so it adds no space. */
   .album-bar {
-    --bar-height: 76px;
     position: sticky;
     top: 0;
     z-index: 2;
