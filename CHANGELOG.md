@@ -11,6 +11,10 @@ Leave out empty groups. One user-visible change per line, written for users; the
 
 ## [Unreleased]
 
+### Changed
+
+- Scrolling an open album keeps the cover's reflection, and its title and close button stay in a compact header above the tracks.
+
 ### Fixed
 
 - With Liked only on, the queue lists and counts only the tracks that will play, and updates when you switch the mode.

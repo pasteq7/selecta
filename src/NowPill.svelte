@@ -144,6 +144,10 @@
     bottom: auto;
     --from: -8px;
   }
+  /* Clears an open album's compact header. */
+  :global(.collection:has(.album-band[data-past='true'])) .now-pill.up {
+    top: 58px;
+  }
   .now-pill:hover {
     filter: brightness(1.08);
   }

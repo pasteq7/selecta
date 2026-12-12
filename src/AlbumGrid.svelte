@@ -500,17 +500,19 @@
             <Thumbnail artKey={album.artKey} label={album.label} seed={seed?.key === album.key ? seed.url : null} />
           </div>
           <div class="art-reflection" aria-hidden="true"><Thumbnail artKey={album.artKey} label={album.label} /></div>
-          <!-- Stands in for the heading once it has scrolled away. -->
-          <div class="side-title">
-            <div aria-hidden="true">
-              <strong title={album.label}>{album.label}</strong>
-              <small>{album.artist ?? album.detail}</small>
-            </div>
-            <button class="close-album" aria-label="Close album tracks" onclick={close}>×</button>
-          </div>
         </div>
       </div>
       <div class="album-tracks">
+        <!-- Stands in for the heading once it has scrolled away; the tracks fade out before they reach it. -->
+        <div class="album-bar">
+          <div>
+            <!-- One line, so a long title cuts off cleanly and takes the artist with it. -->
+            <strong aria-hidden="true" title={album.label}>
+              {album.label}<span>{album.artist ?? album.detail}</span>
+            </strong>
+            <button class="close-album" aria-label="Close album tracks" onclick={close}>×</button>
+          </div>
+        </div>
         <header class="album-heading">
           <div class="album-copy">
             <h2>{album.label}</h2>
@@ -816,6 +818,10 @@
     position: relative;
     min-width: 0;
   }
+  /* Its own height, not the row's: the reflection beside it is sized from it. */
+  .album-tracks {
+    align-self: start;
+  }
   .album-summary {
     align-self: stretch;
   }
@@ -824,50 +830,80 @@
     position: sticky;
     top: 16px;
   }
-  /* Too low for the whole cover: it scrolls away as usual and only the title under it sticks. */
+  /* Too low for the whole cover: it scrolls away as usual, and the compact header alone stays. */
   .album-band:global([data-short='true']) .album-side {
-    display: contents;
+    position: static;
   }
-  .side-title {
+  /* Sticks to the top of the collection while the tracks are in view, and the end of the album pushes it off. Its
+     full height counts for that; the heading moves up under it so it adds no space. */
+  .album-bar {
+    --bar-height: 76px;
     position: sticky;
-    top: 16px;
-    display: none;
-    align-items: flex-start;
-    gap: 8px;
-    padding-top: 12px;
-    opacity: 0;
+    top: 0;
+    z-index: 2;
+    height: var(--bar-height);
+    pointer-events: none;
+  }
+  .album-bar + .album-heading {
+    margin-top: calc(-1 * var(--bar-height));
+  }
+  /* Nothing is painted behind the text: the tracks themselves fade out before they reach it (see .track-rows), so
+     the band shows through as it is. The text sits level with the stuck cover. It takes the pointer only once shown,
+     so the faded rows under it can't be clicked by accident. */
+  .album-bar > div {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    box-sizing: border-box;
+    height: 38px;
+    margin-inline: -8px;
+    padding: 10px 8px 0 15px;
     visibility: hidden;
+    transition: visibility 0.2s;
+  }
+  .album-bar > div > * {
+    opacity: 0;
+    transform: translateY(-4px);
     transition:
       opacity 0.2s,
-      visibility 0.2s;
+      transform 0.2s;
   }
-  .album-band:global([data-room='true']) .side-title {
-    display: flex;
-  }
-  .album-band:global([data-past='true']) .side-title {
-    opacity: 1;
+  .album-band:global([data-past='true']) .album-bar > div {
     visibility: visible;
+    pointer-events: auto;
   }
-  .side-title > div {
-    flex: 1;
+  .album-band:global([data-past='true']) .album-bar > div > * {
+    opacity: 1;
+    transform: none;
+  }
+  .album-bar strong {
+    flex: 0 1 auto;
     min-width: 0;
-  }
-  .side-title strong,
-  .side-title small {
-    display: block;
     overflow: hidden;
     white-space: nowrap;
     text-overflow: ellipsis;
-  }
-  .side-title strong {
     font-size: 14px;
     font-weight: 600;
-    line-height: 1.4;
+    letter-spacing: -0.01em;
   }
-  .side-title small {
+  .album-bar strong span {
+    margin-left: 0.7em;
     font-size: 12px;
-    line-height: 1.5;
+    font-weight: 400;
+    letter-spacing: 0;
     color: var(--album-muted);
+  }
+  .album-bar .close-album {
+    margin-left: auto;
+  }
+  /* Rows fade out on their way under the compact header. --fade-top is where the header sits, in the rows' own
+     coordinates (albumSide keeps it current); far above them while the header rests at the top of the album. */
+  .track-rows {
+    mask-image: linear-gradient(
+      to bottom,
+      transparent calc(var(--fade-top, -1000px) + 40px),
+      #000 calc(var(--fade-top, -1000px) + 72px)
+    );
   }
   .track-rows.stale {
     opacity: 0.45;
@@ -900,10 +936,9 @@
     border-radius: inherit;
     box-shadow: inset 0 0 0 1px #ffffff16;
   }
+  /* In the cover's flow, so the stuck cover takes its reflection along and both leave with the end of the album. */
   .art-reflection {
-    position: absolute;
-    top: 0;
-    margin-top: calc(100% + 12px);
+    margin-top: min(12px, var(--reflection-height, 0px));
     width: 100%;
     height: var(--reflection-height, 0px);
     overflow: hidden;
@@ -918,9 +953,6 @@
   }
   .album-band:global([data-reflection='true']) .art-reflection {
     opacity: 0.2;
-  }
-  .album-band:global([data-past='true']) .art-reflection {
-    opacity: 0;
   }
   .album-heading {
     display: flex;
@@ -1187,7 +1219,8 @@
   }
   @media (prefers-reduced-motion: reduce) {
     .art-reflection,
-    .side-title,
+    .album-bar > div,
+    .album-bar > div > *,
     .album-track,
     .album-track .track-like {
       transition: none;

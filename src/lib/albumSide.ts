@@ -1,10 +1,10 @@
-// Room for the small title under the cover, plus the gaps above and below the pair while they stick.
-const TITLE_SPACE = 88;
+// Gaps above and below the cover while it sticks.
+const COVER_MARGIN = 32;
 
-// Lays out the left side of an open album: measures the space under the cover and tracks how far the album is scrolled.
-// `data-room`: the tracklist outgrows the cover, so there is space beside it for the reflection and the small title.
-// `data-short`: the collection is too low to hold the whole cover and title, so only the title sticks.
-// `data-past`: the album's own heading has scrolled off the top, so the small title stands in for it.
+// Lays out an open album as it scrolls: measures the space under the cover and tracks how far the album is scrolled.
+// `data-short`: the collection is too low to hold the whole cover, so it scrolls away instead of sticking.
+// `data-past`: the album's own heading has scrolled off the top, so the compact header stands in for it.
+// `--fade-top` on the rows: where the compact header sits, so the rows can fade out before they reach it.
 export function albumSide(node: HTMLElement) {
   const scroller = node.closest<HTMLElement>('.results');
   let frame = 0;
@@ -21,17 +21,34 @@ export function albumSide(node: HTMLElement) {
           : 0;
       node.style.setProperty('--reflection-height', `${room}px`);
       node.dataset.reflection = String(room > 0 && !!node.querySelector('.expanded-art img'));
-      node.dataset.room = String(room > 0);
-      node.dataset.short = String(!!art && !!scroller && scroller.clientHeight < art.offsetHeight + TITLE_SPACE);
+      node.dataset.short = String(!!art && !!scroller && scroller.clientHeight < art.offsetHeight + COVER_MARGIN);
     });
   };
-  const sizes = new ResizeObserver(measure);
+  // Read on every scroll frame, so the fade follows the header, also as the end of the album pushes it off.
+  let fading = 0;
+  const fade = () => {
+    cancelAnimationFrame(fading);
+    fading = requestAnimationFrame(() => {
+      const bar = node.querySelector<HTMLElement>('.album-bar');
+      const rows = node.querySelector<HTMLElement>('.track-rows');
+      if (!bar || !rows) return;
+      const box = rows.getBoundingClientRect();
+      const scale = box.height / Math.max(1, rows.offsetHeight) || 1;
+      rows.style.setProperty('--fade-top', `${(bar.getBoundingClientRect().top - box.top) / scale}px`);
+    });
+  };
+  scroller?.addEventListener('scroll', fade, { passive: true });
+  const sizes = new ResizeObserver(() => {
+    measure();
+    fade();
+  });
   const observe = () => {
     sizes.disconnect();
     sizes.observe(node);
     if (scroller) sizes.observe(scroller);
     node.querySelectorAll('.expanded-art,.track-rows,.album-tracks').forEach((element) => sizes.observe(element));
     measure();
+    fade();
   };
   const changes = new MutationObserver(observe);
   changes.observe(node, { childList: true, subtree: true });
@@ -47,6 +64,8 @@ export function albumSide(node: HTMLElement) {
   return {
     destroy() {
       cancelAnimationFrame(frame);
+      cancelAnimationFrame(fading);
+      scroller?.removeEventListener('scroll', fade);
       sizes.disconnect();
       changes.disconnect();
       heading.disconnect();
