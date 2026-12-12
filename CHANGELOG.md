@@ -11,6 +11,10 @@ Leave out empty groups. One user-visible change per line, written for users; the
 
 ## [Unreleased]
 
+### Changed
+
+- In a narrow Theater view or beside the queue, Previous, Play and Next stay centred under the cover, volume and More at either side.
+
 ### Fixed
 
 - An opened album's title and track list line up with the top of its cover again, instead of sitting lower.

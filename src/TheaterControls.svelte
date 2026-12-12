@@ -200,44 +200,46 @@
           oninput={(e) => onvolume(Number(e.currentTarget.value))}
         />
       </div>
-      <span class="more-wrap">
-        <button
-          bind:this={moreButton}
-          class="more"
-          class:lit={showQueue}
-          aria-label="More controls"
-          title="More"
-          aria-haspopup="true"
-          aria-expanded={moreOpen}
-          onclick={openMore}
-        >
-          <Icon name="more" size={20} />
-        </button>{#if moreOpen}<!-- svelte-ignore a11y_interactive_supports_focus -->
-          <div
-            bind:this={moreTray}
-            class="more-tray"
-            role="toolbar"
+      <span class="end">
+        <span class="more-wrap">
+          <button
+            bind:this={moreButton}
+            class="more"
+            class:lit={showQueue}
             aria-label="More controls"
-            tabindex="-1"
-            onkeydown={moreKey}
+            title="More"
+            aria-haspopup="true"
+            aria-expanded={moreOpen}
+            onclick={openMore}
           >
-            {#each moreItems as item (item.id)}<button
-                class:on={item.pressed}
-                aria-label={item.label}
-                aria-pressed={item.pressed ?? undefined}
-                title={item.label}
-                disabled={item.disabled}
-                onclick={() => chooseMore(item)}
-              >
-                <Icon name={item.icon} size={18} filled={item.pressed} />{#if item.badge}<span class="badge">
-                    {item.badge}
-                  </span>{/if}
-              </button>{/each}
-          </div>{/if}
+            <Icon name="more" size={20} />
+          </button>{#if moreOpen}<!-- svelte-ignore a11y_interactive_supports_focus -->
+            <div
+              bind:this={moreTray}
+              class="more-tray"
+              role="toolbar"
+              aria-label="More controls"
+              tabindex="-1"
+              onkeydown={moreKey}
+            >
+              {#each moreItems as item (item.id)}<button
+                  class:on={item.pressed}
+                  aria-label={item.label}
+                  aria-pressed={item.pressed ?? undefined}
+                  title={item.label}
+                  disabled={item.disabled}
+                  onclick={() => chooseMore(item)}
+                >
+                  <Icon name={item.icon} size={18} filled={item.pressed} />{#if item.badge}<span class="badge">
+                      {item.badge}
+                    </span>{/if}
+                </button>{/each}
+            </div>{/if}
+        </span>
+        <button class="leave" aria-label="Leave Theater" title="Leave Theater (Esc)" onclick={onclose}>
+          <Icon name="collapse" size={20} />
+        </button>
       </span>
-      <button class="leave" aria-label="Leave Theater" title="Leave Theater (Esc)" onclick={onclose}>
-        <Icon name="collapse" size={20} />
-      </button>
     </div>
   </div>
   <div class="timeline">
@@ -404,20 +406,39 @@
     background: var(--accent);
     color: var(--on-accent);
   }
-  /* Narrow: transport keeps the left, the output group the right. */
+  .end {
+    display: flex;
+    align-items: center;
+    gap: 2px;
+  }
+  /* Narrow (a small window, or the column beside an open queue): the output group no longer fits beside centred
+     transport, so it splits. Volume takes the left, More and Leave Theater the right, and Previous, Play, Next stay
+     centred under the cover and title. */
   @container (max-width:560px) {
     .buttons {
-      grid-template-columns: auto auto auto minmax(0, 1fr);
-      gap: 10px;
-    }
-    .previous {
-      grid-column: 1;
+      column-gap: 10px;
     }
     .output {
-      grid-column: 4;
+      display: contents;
+    }
+    .volume {
+      grid-row: 1;
+      grid-column: 1;
+      justify-self: start;
+    }
+    .end {
+      grid-row: 1;
+      grid-column: 5;
+      justify-self: end;
     }
     .volume input {
       width: 56px;
+    }
+  }
+  /* Very narrow: the mute button stays; scroll over it still sets the volume. */
+  @container (max-width:400px) {
+    .volume input {
+      display: none;
     }
   }
 </style>
