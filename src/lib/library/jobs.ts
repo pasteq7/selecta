@@ -1,16 +1,8 @@
 import { invoke } from '@tauri-apps/api/core';
 import { message, type Root, type Job } from '../types';
 import { lib } from './store.svelte';
-import { facets, load, refreshGenres, synchronizeCollection } from './browse';
+import { facets, load, refreshGenres, showChanges } from './browse';
 import { refreshPlaylists } from './playlists';
-
-// New or changed files reach the view in place: scroll position, open album and filters stay. Only a view with nothing
-// left to keep (never loaded, or its rows are gone from the library) starts over at the top.
-async function showChanges(action: string) {
-  if (lib.page) await synchronizeCollection();
-  const page = lib.page;
-  if (!page || (lib.offset > 0 && !page.tracks.length && !page.groups.length)) await load(true, action);
-}
 
 export function transferComplete() {
   lib.discoveryVersion++;

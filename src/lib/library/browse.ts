@@ -217,11 +217,20 @@ export async function favorited() {
   await facets('artist');
 }
 
+// An edit must not reset the view either (that collapsed the open album): refresh the retained window in place.
 export async function saved() {
   lib.playerToken++;
-  await load(true, 'personal changes');
+  await showChanges('personal changes');
   await facets('genre');
   await facets('artist');
+}
+
+// Changes reach the view in place: scroll position, open album and filters stay. Only a view with nothing left to keep
+// (never loaded, or its rows are gone from the library) starts over at the top.
+export async function showChanges(action: string) {
+  if (lib.page) await synchronizeCollection();
+  const page = lib.page;
+  if (!page || (lib.offset > 0 && !page.tracks.length && !page.groups.length)) await load(true, action);
 }
 
 export function scopeIdentity() {

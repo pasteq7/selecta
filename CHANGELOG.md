@@ -14,6 +14,7 @@ Leave out empty groups. One user-visible change per line, written for users; the
 ### Fixed
 
 - An opened album's title and track list line up with the top of its cover again, instead of sitting lower.
+- Saving a track's details keeps its album open and the library where it was, instead of closing the album.
 
 ## [0.3.1] - 2026-12-12
 
