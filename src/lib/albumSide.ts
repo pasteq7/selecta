@@ -5,9 +5,12 @@ const COVER_MARGIN = 32;
 // `data-short`: the collection is too low to hold the whole cover, so it scrolls away instead of sticking.
 // `data-past`: the album's own heading has scrolled off the top, so the compact header stands in for it.
 // `--fade-top` on the rows: where the compact header sits, so the rows can fade out before they reach it.
+// `--reflection-shown`/`--reflection-fade`: how much of the reflection fits under the cover before the end of the
+// album, so the cover follows the tracks to their real bottom while its reflection fades away.
 export function albumSide(node: HTMLElement) {
   const scroller = node.closest<HTMLElement>('.results');
   let frame = 0;
+  let room = 0;
   const measure = () => {
     cancelAnimationFrame(frame);
     frame = requestAnimationFrame(() => {
@@ -15,13 +18,14 @@ export function albumSide(node: HTMLElement) {
       const rows = node.querySelector<HTMLElement>('.track-rows');
       const tracks = node.querySelector<HTMLElement>('.album-tracks');
       // Measure the actual disclosed rows, rather than assuming a track count or font size.
-      const room =
+      room =
         art && rows && tracks && rows.offsetHeight > art.offsetHeight + 12 && !node.classList.contains('compact')
           ? Math.max(0, Math.min(art.offsetHeight * 0.6, tracks.offsetHeight - art.offsetHeight - 12))
           : 0;
       node.style.setProperty('--reflection-height', `${room}px`);
       node.dataset.reflection = String(room > 0 && !!node.querySelector('.expanded-art img'));
       node.dataset.short = String(!!art && !!scroller && scroller.clientHeight < art.offsetHeight + COVER_MARGIN);
+      fade();
     });
   };
   // Read on every scroll frame, so the fade follows the header, also as the end of the album pushes it off.
@@ -31,10 +35,22 @@ export function albumSide(node: HTMLElement) {
     fading = requestAnimationFrame(() => {
       const bar = node.querySelector<HTMLElement>('.album-bar');
       const rows = node.querySelector<HTMLElement>('.track-rows');
-      if (!bar || !rows) return;
-      const box = rows.getBoundingClientRect();
-      const scale = box.height / Math.max(1, rows.offsetHeight) || 1;
-      rows.style.setProperty('--fade-top', `${(bar.getBoundingClientRect().top - box.top) / scale}px`);
+      if (bar && rows) {
+        const box = rows.getBoundingClientRect();
+        const scale = box.height / Math.max(1, rows.offsetHeight) || 1;
+        rows.style.setProperty('--fade-top', `${(bar.getBoundingClientRect().top - box.top) / scale}px`);
+      }
+      // The reflection hangs below the cover without taking room, so the stuck cover runs on to the end of the
+      // album; whatever of it would reach past that end is cut off, and it fades out as the gap closes.
+      const art = node.querySelector<HTMLElement>('.expanded-art');
+      const side = node.querySelector<HTMLElement>('.album-summary');
+      if (art && side) {
+        const box = art.getBoundingClientRect();
+        const scale = box.height / Math.max(1, art.offsetHeight) || 1;
+        const shown = Math.max(0, Math.min(room, (side.getBoundingClientRect().bottom - box.bottom) / scale - 12));
+        node.style.setProperty('--reflection-shown', `${shown}px`);
+        node.style.setProperty('--reflection-fade', String(room > 0 ? shown / room : 0));
+      }
     });
   };
   scroller?.addEventListener('scroll', fade, { passive: true });

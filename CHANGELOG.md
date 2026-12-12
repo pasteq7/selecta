@@ -11,6 +11,10 @@ Leave out empty groups. One user-visible change per line, written for users; the
 
 ## [Unreleased]
 
+### Fixed
+
+- An open album's cover follows a long tracklist to its last row; its reflection fades out instead of stopping the cover early.
+
 ## [0.3.2] - 2026-12-12
 
 ### Added

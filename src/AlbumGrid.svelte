@@ -843,7 +843,7 @@
     position: relative;
     min-width: 0;
   }
-  /* Its own height, not the row's: the reflection beside it is sized from it. The compact header's height is set
+  /* Its own height, not the row's: the reflection under the cover is sized from it. The compact header's height is set
      here, where both the header and the heading after it can read it. */
   .album-tracks {
     align-self: start;
@@ -996,11 +996,14 @@
     border-radius: inherit;
     box-shadow: inset 0 0 0 1px #ffffff16;
   }
-  /* In the cover's flow, so the stuck cover takes its reflection along and both leave with the end of the album. */
+  /* Hangs below the stuck cover without taking room, so the cover follows the tracks to their real end. As that end
+     comes up, albumSide cuts off what would reach past it (--reflection-shown) and fades the rest out. */
   .art-reflection {
-    margin-top: min(12px, var(--reflection-height, 0px));
+    position: absolute;
+    top: calc(100% + 12px);
+    left: 0;
     width: 100%;
-    height: var(--reflection-height, 0px);
+    height: var(--reflection-shown, var(--reflection-height, 0px));
     overflow: hidden;
     opacity: 0;
     pointer-events: none;
@@ -1010,6 +1013,7 @@
   .art-reflection :global(.cover) {
     transform: scaleY(-1);
     border-radius: var(--artwork-radius, 3%);
+    opacity: var(--reflection-fade, 1);
   }
   .album-band:global([data-reflection='true']) .art-reflection {
     opacity: 0.2;
