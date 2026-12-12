@@ -11,6 +11,8 @@ Leave out empty groups. One user-visible change per line, written for users; the
 
 ## [Unreleased]
 
+## [0.3.2] - 2026-12-12
+
 ### Added
 
 - Clicking the cover of an open album that's playing opens Theater view, and closing Theater shrinks the cover back into it.
@@ -64,6 +66,7 @@ Leave out empty groups. One user-visible change per line, written for users; the
 - Stats and Recap no longer rank "Unknown artist" among the top artists.
 - Stats, Recap and Recent credit an album with changing guests to its album artist, not "Various artists".
 
-[Unreleased]: https://github.com/pasteq7/selecta/compare/v0.3.1...HEAD
+[Unreleased]: https://github.com/pasteq7/selecta/compare/v0.3.2...HEAD
+[0.3.2]: https://github.com/pasteq7/selecta/compare/v0.3.1...v0.3.2
 [0.3.1]: https://github.com/pasteq7/selecta/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/pasteq7/selecta/compare/v0.2.4...v0.3.0
