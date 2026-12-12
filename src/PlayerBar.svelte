@@ -786,6 +786,7 @@
       <button
         data-track-id={session?.current?.id}
         data-liked={session?.current?.favorite}
+        data-rating={session?.current?.rating}
         data-title={session?.current?.title}
         data-artist={session?.current?.artist}
         data-album={session?.current?.album}

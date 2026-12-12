@@ -4,6 +4,7 @@
   import WriteTagsSwitch from './WriteTagsSwitch.svelte';
   import { clearLyricsCache, onlineLyrics as onlineSetting } from './lib/lyrics.svelte';
   import { message, type Root } from './lib/types';
+  import { lib } from './lib/library/store.svelte';
   type Info = {
     tracks: number;
     liked: number;
@@ -429,6 +430,28 @@
             </small>
           </li>{/each}
       </ul>{/if}
+  </div>
+  <div class="group">
+    <h3>Ratings</h3>
+    <label class="row check">
+      <div>
+        <strong>Star ratings</strong>
+        <p>
+          Rate tracks from one to five stars: from the stars on a track row, Rate in its right-click menu, or the 1–5
+          keys (0 clears) for the selected or playing track. Off: only Track Details and smart playlists show ratings.
+        </p>
+      </div>
+      <input
+        aria-label="Star ratings"
+        type="checkbox"
+        role="switch"
+        checked={lib.starRatings}
+        onchange={(e) => {
+          lib.starRatings = e.currentTarget.checked;
+          localStorage.setItem('selecta.starRatings', String(lib.starRatings));
+        }}
+      />
+    </label>
   </div>
   <div class="group">
     <h3>Liked tracks</h3>

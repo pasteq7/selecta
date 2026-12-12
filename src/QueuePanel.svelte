@@ -187,6 +187,7 @@
             data-origin="queue"
             data-title={row.track?.title}
             data-liked={row.track?.favorite}
+            data-rating={row.track?.rating}
             data-artist={row.track?.artist}
             data-album={row.track?.album}
             data-album-key={row.track?.albumKey}

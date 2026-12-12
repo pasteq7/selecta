@@ -2,6 +2,9 @@
   import { likeFx } from './lib/likeFx';
   import Thumbnail from './Thumbnail.svelte';
   import Icon from './Icon.svelte';
+  import StarRating from './StarRating.svelte';
+  import { rate } from './lib/library/playback';
+  import { lib } from './lib/library/store.svelte';
   import { creditLine } from './lib/credits';
   import { duration, resolution, suspectLabels, workLine, type Track } from './lib/types';
   let {
@@ -128,13 +131,21 @@
               <div>
                 <button class="track-title" {disabled} onclick={() => onplay(track.id)} title={`Play ${track.title}`}>
                   {track.title}
-                </button><small class="by">{[by, track.album].filter(Boolean).join(' · ')}</small><small
-                  class="meta"
-                  title={`${track.rootLabel} / ${track.relative}`}
-                >
-                  {track.format.toUpperCase()} · {track.metadataStatus}{track.rootStatus === 'offline'
-                    ? ' · Root offline'
-                    : ''}{track.favorite ? ' · ♥' : ''}{track.rating ? ` · ${track.rating}★` : ''}
+                </button><small class="by">{[by, track.album].filter(Boolean).join(' · ')}</small><small class="meta">
+                  <span title={`${track.rootLabel} / ${track.relative}`}>
+                    {track.format.toUpperCase()} · {track.metadataStatus}{track.rootStatus === 'offline'
+                      ? ' · Root offline'
+                      : ''}{track.favorite ? ' · ♥' : ''}
+                  </span>{#if lib.starRatings && !disabled}<StarRating
+                      class="row-stars"
+                      value={track.rating}
+                      size={12}
+                      focusable={false}
+                      label={`Rate ${track.title}`}
+                      onchange={(n) => void rate(track.id, n)}
+                    />{:else if lib.starRatings && track.rating}<span class="rating-text">
+                      {'★'.repeat(track.rating)}
+                    </span>{/if}
                 </small>
               </div>
             </div>
@@ -393,6 +404,29 @@
   .by {
     display: none;
   }
+  /* A rating shows as filled stars; the empty ones appear only while pointing at or focused in the row. */
+  .meta {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .meta > span {
+    min-width: 0;
+  }
+  .meta :global(.row-stars) {
+    flex: none;
+  }
+  .meta :global(.row-stars .star:not(.on)) {
+    opacity: 0;
+  }
+  tr:hover .meta :global(.row-stars .star),
+  tr:focus-within .meta :global(.row-stars .star) {
+    opacity: 1;
+  }
+  .rating-text {
+    flex: none;
+    color: var(--accent);
+  }
   /* The number and the drag grip share the cell; the grip replaces the number on hover. */
   .slot {
     display: inline-grid;
@@ -485,7 +519,8 @@
   /* Touch / no hover: keep the actions visible. */
   @media (hover: none) {
     .actions button,
-    .grip {
+    .grip,
+    .meta :global(.row-stars .star) {
       opacity: 1;
     }
     .number:has(+ .grip) {

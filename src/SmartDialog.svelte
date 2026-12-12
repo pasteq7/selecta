@@ -3,6 +3,7 @@
   import { slide } from 'svelte/transition';
   import { invoke } from '@tauri-apps/api/core';
   import Icon from './Icon.svelte';
+  import StarRating from './StarRating.svelte';
   import { emptyFilter, message, type Playlist } from './lib/types';
   import { lib } from './lib/library/store.svelte';
   import { saveSmart, updateSmart } from './lib/library/playlists';
@@ -110,7 +111,9 @@
     active = [...active, kind].sort((a, b) => ruleOrder(a) - ruleOrder(b));
     adding = false;
     await tick();
-    ruleList?.querySelector<HTMLElement>(`[data-rule="${kind}"] :is(input, select, button.star)`)?.focus();
+    ruleList
+      ?.querySelector<HTMLElement>(`[data-rule="${kind}"] :is(input, select, button.star[tabindex="0"])`)
+      ?.focus();
   }
   function removeRule(kind: Kind) {
     active = active.filter((k) => k !== kind);
@@ -387,23 +390,12 @@
                     placeholder="to"
                     aria-label="To year"
                   />
-                {:else if kind === 'rating'}<span>are rated at least</span><span
-                    class="stars"
-                    role="radiogroup"
-                    aria-label="Lowest rating"
-                  >
-                    {#each [1, 2, 3, 4, 5] as n (n)}<button
-                        type="button"
-                        class="star"
-                        class:on={n <= rating}
-                        role="radio"
-                        aria-checked={n === rating}
-                        aria-label={`${n} ${n === 1 ? 'star' : 'stars'}`}
-                        onclick={() => (rating = n)}
-                      >
-                        ★
-                      </button>{/each}
-                  </span>
+                {:else if kind === 'rating'}<span>are rated at least</span><StarRating
+                    value={rating}
+                    label="Lowest rating"
+                    clearable={false}
+                    onchange={(n) => (rating = n)}
+                  />
                 {:else if kind === 'quality'}<span>are</span><span
                     class="segments"
                     role="radiogroup"
@@ -684,19 +676,6 @@
     flex: 0 0 64px;
     width: 64px;
     text-align: center;
-  }
-  .stars {
-    display: inline-flex;
-  }
-  .star {
-    padding: 0 2px;
-    font-size: 17px;
-    line-height: 1;
-    background: none;
-    color: color-mix(in srgb, var(--muted) 45%, transparent);
-  }
-  .star.on {
-    color: var(--accent);
   }
   .segments {
     display: inline-flex;

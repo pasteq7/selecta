@@ -476,6 +476,15 @@ fn album_metadata_complete_atomic_virtual_edits() {
     )
     .unwrap();
     collection::like(&lib, id, true).unwrap();
+    // A quick rating keeps the like and notes already saved, and refuses more than five stars.
+    collection::rate(&lib, id, 4).unwrap();
+    assert!(collection::rate(&lib, id, 6).is_err());
+    let rated = personal::details(&lib, id).unwrap().edits;
+    assert_eq!(
+        (rated.rating, rated.favorite, rated.notes.as_str()),
+        (4, true, "Concurrent notes")
+    );
+    assert_eq!(query::track(&lib, id).unwrap().rating, 4);
     let background = lib.connect().unwrap();
     background
         .execute(

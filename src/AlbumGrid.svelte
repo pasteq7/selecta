@@ -6,6 +6,9 @@
   import { glide, fadeThrough, revealCollection, albumSpaceBefore, albumIndexAt } from './lib/collectionScroll';
   import Thumbnail from './Thumbnail.svelte';
   import Icon from './Icon.svelte';
+  import StarRating from './StarRating.svelte';
+  import { lib } from './lib/library/store.svelte';
+  import { rate } from './lib/library/playback';
   import { menuUnder } from './lib/menuUnder';
   import { albumMorph } from './lib/albumMorph';
   import { albumSide } from './lib/albumSide';
@@ -603,6 +606,7 @@
                 aria-posinset={offset + i + 1}
                 data-track-id={track.id}
                 class:playing={track.id === currentId}
+                class:with-stars={lib.starRatings}
                 aria-current={track.id === currentId ? 'true' : undefined}
               >
                 <span class="track-number">
@@ -615,7 +619,14 @@
                   onclick={() => onplay(album, track.id)}
                 >
                   <span class="track-title">{track.title}</span>{#if by}<span class="track-by">[{by}]</span>{/if}
-                </button><button
+                </button>{#if lib.starRatings}<StarRating
+                    class="track-stars"
+                    value={track.rating}
+                    size={12}
+                    focusable={false}
+                    label={`Rate ${track.title}`}
+                    onchange={(n) => void rate(track.id, n)}
+                  />{/if}<button
                   class="track-like"
                   aria-label={`${track.favorite ? 'Unlike' : 'Like'} ${track.title}`}
                   aria-pressed={track.favorite}
@@ -1139,6 +1150,21 @@
     color: var(--album-emphasis);
     font-weight: 600;
   }
+  /* Star ratings on: a star column before the heart; empty stars show only on hover or focus, like the heart. */
+  .album-track.with-stars {
+    grid-template-columns: 28px minmax(0, 1fr) auto 28px 42px;
+  }
+  .album-track :global(.track-stars) {
+    --accent: var(--album-emphasis);
+    --muted: var(--album-muted);
+  }
+  .album-track :global(.track-stars .star:not(.on)) {
+    opacity: 0;
+  }
+  .album-track:hover :global(.track-stars .star),
+  .album-track:focus-within :global(.track-stars .star) {
+    opacity: 1;
+  }
   .album-track .track-like {
     font-size: 16px;
     padding: 4px;
@@ -1262,7 +1288,8 @@
     padding-inline: 2px;
   }
   @media (hover: none) {
-    .album-track .track-like {
+    .album-track .track-like,
+    .album-track :global(.track-stars .star) {
       opacity: 1;
     }
   }

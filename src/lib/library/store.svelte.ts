@@ -38,6 +38,8 @@ export type Source = { ids?: number[]; request?: Request };
 class LibraryStore {
   viewMode = $state<ViewMode>('full');
   sidebarVisible = $state(localStorage.getItem('selecta.sidebarVisible') !== 'false');
+  /** Star ratings in track rows, the Rate menu and the 0–5 keys; off by default, since likes cover most people. */
+  starRatings = $state(localStorage.getItem('selecta.starRatings') === 'true');
   sidebarKind = $state<SideKind>(
     (['genre', 'artist', 'composer', 'conductor', 'album', 'track'] as const).find(
       (k) => k === localStorage.getItem('selecta.sidebarKind')

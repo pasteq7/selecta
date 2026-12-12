@@ -15,8 +15,8 @@ export function dismissToast(id: number) {
   toasts.list = toasts.list.filter((t) => t.id !== id);
 }
 
-export function showToast(text: string, kind: ToastKind = 'info') {
-  if (!text) return;
+export function showToast(text: string, kind: ToastKind = 'info'): number {
+  if (!text) return 0;
   // An identical toast refreshes instead of stacking.
   const dupe = toasts.list.find((t) => t.text === text && t.kind === kind);
   if (dupe) dismissToast(dupe.id);
@@ -26,4 +26,5 @@ export function showToast(text: string, kind: ToastKind = 'info') {
     id,
     setTimeout(() => dismissToast(id), LIFETIME[kind])
   );
+  return id;
 }

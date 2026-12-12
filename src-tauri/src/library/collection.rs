@@ -147,6 +147,42 @@ pub fn grouping(lib: &Library, strict: bool) -> Result<Value> {
     info(lib)
 }
 pub fn like(lib: &Library, id: i64, liked: bool) -> Result<Value> {
+    set_personal(
+        lib,
+        id,
+        personal::Edits {
+            favorite: liked,
+            ..Default::default()
+        },
+        "favorite",
+        json!(liked),
+    )
+}
+/// Sets a track's rating, 0 (unrated) to 5 stars, the same way Track Details would.
+pub fn rate(lib: &Library, id: i64, rating: u8) -> Result<Value> {
+    if rating > 5 {
+        return Err("Rating must be 0 to 5 stars".into());
+    }
+    set_personal(
+        lib,
+        id,
+        personal::Edits {
+            rating,
+            ..Default::default()
+        },
+        "rating",
+        json!(rating),
+    )
+}
+/// Writes one personal field to the track's annotation (creating it from `default` when the
+/// track has none) and to its library row, then returns the updated track.
+fn set_personal(
+    lib: &Library,
+    id: i64,
+    default: personal::Edits,
+    field: &'static str,
+    value: Value,
+) -> Result<Value> {
     let mut db = lib.connect()?;
     let tx = db
         .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
@@ -161,15 +197,17 @@ pub fn like(lib: &Library, id: i64, liked: bool) -> Result<Value> {
     if !exists {
         return Err("Track is no longer indexed".into());
     }
-    let default = serde_json::to_string(&personal::Edits {
-        favorite: liked,
-        ..Default::default()
-    })
-    .map_err(err)?;
-    tx.execute("INSERT INTO annotations(track_id,json) VALUES(?1,?2) ON CONFLICT(track_id) DO UPDATE SET json=json_set(annotations.json,'$.favorite',json(?3))",params![id,default,if liked { "true" } else { "false" }]).map_err(err)?;
+    let default = serde_json::to_string(&default).map_err(err)?;
+    // `field` is one of the fixed column names above, never user input.
+    tx.execute(&format!("INSERT INTO annotations(track_id,json) VALUES(?1,?2) ON CONFLICT(track_id) DO UPDATE SET json=json_set(annotations.json,'$.{field}',json(?3))"),params![id,default,value.to_string()]).map_err(err)?;
+    let column = match value {
+        Value::Bool(b) => rusqlite::types::Value::Integer(b.into()),
+        Value::Number(n) => rusqlite::types::Value::Integer(n.as_i64().unwrap_or(0)),
+        _ => return Err("Unsupported personal value".into()),
+    };
     tx.execute(
-        "UPDATE library_tracks SET favorite=? WHERE id=?",
-        params![liked, id],
+        &format!("UPDATE library_tracks SET {field}=? WHERE id=?"),
+        params![column, id],
     )
     .map_err(err)?;
     bump(&tx)?;

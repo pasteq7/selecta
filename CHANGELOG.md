@@ -14,9 +14,11 @@ Leave out empty groups. One user-visible change per line, written for users; the
 ### Added
 
 - Clicking the cover of an open album that's playing opens Theater view, and closing Theater shrinks the cover back into it.
+- Star ratings (Settings > Library, off by default): rate from stars in track lists, the right-click menu, or the 1–5 keys.
 
 ### Changed
 
+- Track Details sets the rating with stars instead of a dropdown.
 - Themes are chosen from a gallery of live previews, filterable by dark and light, instead of a dropdown.
 - In a narrow Theater view or beside the queue, Previous, Play and Next stay centred under the cover, volume and More at either side.
 

@@ -14,6 +14,7 @@
   } from './lib/types';
   import Lyrics from './Lyrics.svelte';
   import Thumbnail from './Thumbnail.svelte';
+  import StarRating from './StarRating.svelte';
   let {
     id,
     showLyrics = false,
@@ -170,15 +171,17 @@
             <h3 id="details-mine">In Selecta</h3>
             <p class="hint">Likes, rating, tags and notes stay in Selecta.</p>
             <div class="personal">
-              <label class="check"><input type="checkbox" bind:checked={draft.favorite} /> Liked</label><label
+              <label class="check"><input type="checkbox" bind:checked={draft.favorite} /> Liked</label><span
                 class="inline"
               >
-                Rating<select bind:value={draft.rating}>
-                  <option value={0}>Unrated</option>{#each [1, 2, 3, 4, 5] as n}<option value={n}>
-                      {n} stars
-                    </option>{/each}
-                </select>
-              </label>
+                Rating<StarRating
+                  value={draft.rating}
+                  label="Rating"
+                  onchange={(n) => {
+                    if (draft) draft.rating = n;
+                  }}
+                />
+              </span>
             </div>
             <label>
               Tags<input aria-label="Personal tags" maxlength="4096" placeholder="Comma separated" bind:value={tags} />
@@ -433,10 +436,6 @@
     color: var(--ink);
     font-size: 12px;
   }
-  .inline select {
-    margin: 0;
-    width: auto;
-  }
   label {
     display: block;
     font-size: 11px;
@@ -445,7 +444,6 @@
     margin-bottom: 8px;
   }
   input:not([type='checkbox']),
-  select,
   textarea {
     display: block;
     width: 100%;
@@ -464,7 +462,6 @@
     min-height: 54px;
   }
   input:not([type='checkbox']):focus,
-  select:focus,
   textarea:focus {
     outline: none;
     border-color: var(--accent);

@@ -98,6 +98,10 @@ pub enum Action {
         id: i64,
         liked: bool,
     },
+    Rate {
+        id: i64,
+        rating: u8,
+    },
     Settings {},
     GenreLikes {
         genres: Vec<String>,
@@ -606,6 +610,15 @@ pub async fn collection_action(
             Action::Like { id, liked } => {
                 let value =
                     crate::sqlite::retry_busy(|| library::collection::like(&lib, id, liked))?;
+                session
+                    .lock()
+                    .map_err(|_| "Player unavailable")?
+                    .refresh_metadata(&lib, id);
+                Ok(value)
+            }
+            Action::Rate { id, rating } => {
+                let value =
+                    crate::sqlite::retry_busy(|| library::collection::rate(&lib, id, rating))?;
                 session
                     .lock()
                     .map_err(|_| "Player unavailable")?

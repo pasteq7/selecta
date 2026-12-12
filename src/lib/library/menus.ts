@@ -1,6 +1,7 @@
 import { type Filter, type Group, type View } from '../types';
 import { lib, type MenuItem } from './store.svelte';
 import { lyricsView } from '../lyrics.svelte';
+import { dismissToast, showToast } from '../toast.svelte';
 import {
   playGenre,
   selectAlbum,
@@ -19,7 +20,7 @@ import {
 import { followItems, isArtistName } from '../follow.svelte';
 import { exportPlaylist, moveItems, playlistMenu, removeFromPlaylist } from './playlists';
 import { expand, libRequest, request, reveal, scope } from './browse';
-import { enqueue, enqueueFilter, like, play, playFilter, revealFolder, revealGroupFolder } from './playback';
+import { enqueue, enqueueFilter, like, play, rate, playFilter, revealFolder, revealGroupFolder } from './playback';
 
 const openMix = (label: string, filter: Partial<Filter>) => (lib.mixDialog = { context: { label, filter } });
 
@@ -53,7 +54,53 @@ function artistEntry(name: string | null | undefined): MenuItem[] {
   return isArtistName(clean) ? [{ label: `Artist: ${clean}`, submenu: artistActions(clean) }] : [];
 }
 
+export const starLabel = (n: number) => '★'.repeat(n) + '☆'.repeat(5 - n);
+
+/** "Rate ▸" with five ratings and Clear; the entry itself shows the current rating when the row knows it. */
+function rateEntry(id: number, rating: number | undefined): MenuItem {
+  return {
+    label: rating ? `Rating: ${starLabel(rating)}` : 'Rate track',
+    submenu: [
+      ...[5, 4, 3, 2, 1].map((n) => ({
+        label: `${starLabel(n)}${n === rating ? '  ✓' : ''}`,
+        run: () => void rate(id, n),
+      })),
+      ...(rating === 0 ? [] : [{ label: 'Clear rating', separated: true, run: () => void rate(id, 0) }]),
+    ],
+  };
+}
+
+let rateToast = 0;
+
+/**
+ * With Star ratings on, 0–5 with no modifier rate the focused track row, or else the playing track; 0 clears.
+ * Text fields, sliders and open dialogs keep their digits.
+ */
+function rateKey(e: KeyboardEvent) {
+  if (!lib.starRatings) return false;
+  if (e.ctrlKey || e.metaKey || e.altKey || e.shiftKey || e.repeat || !/^[0-5]$/.test(e.key)) return false;
+  const focus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+  if (focus?.closest('input,textarea,select,[contenteditable="true"],[role="slider"]')) return false;
+  if (lib.context || document.querySelector('dialog[open]')) return false;
+  const row = focus?.closest<HTMLElement>('[data-track-id]');
+  const id = row ? Number(row.dataset.trackId) : lib.currentId;
+  if (!id || id <= 0) return false;
+  e.preventDefault();
+  const n = Number(e.key);
+  const title =
+    lib.page?.tracks.find((t) => t.id === id)?.title ??
+    lib.inline?.tracks.find((t) => t.id === id)?.title ??
+    row?.dataset.title;
+  void rate(id, n).then((ok) => {
+    if (!ok) return;
+    dismissToast(rateToast);
+    rateToast = showToast(`${n ? `Rated ${starLabel(n)}` : 'Rating cleared'}${title ? ` · ${title}` : ''}`);
+  });
+  return true;
+}
+
 export function shortcut(e: KeyboardEvent) {
+  if (rateKey(e)) return;
   const viewKey = /^Digit([12])$/.exec(e.code)?.[1] ?? (['1', '2'].includes(e.key) ? e.key : '');
   if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && viewKey && !document.querySelector('dialog[open]')) {
     e.preventDefault();
@@ -237,6 +284,14 @@ export function openContext(event: MouseEvent) {
       ...(liked === undefined
         ? []
         : [{ label: liked ? 'Unlike track' : 'Like track', run: () => void like(id, !liked) }]),
+      ...(lib.starRatings
+        ? [
+            rateEntry(
+              id,
+              track?.rating ?? (origin.dataset.rating === undefined ? undefined : Number(origin.dataset.rating))
+            ),
+          ]
+        : []),
       ...(albumKey
         ? [
             {

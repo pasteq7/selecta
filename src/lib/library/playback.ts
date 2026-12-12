@@ -3,7 +3,17 @@ import { message, type Filter, type Page, type Group, type GroupFilter, type Ses
 import { lib } from './store.svelte';
 import { libRequest, request, scope } from './browse';
 
-export async function like(id: number, liked: boolean) {
+export function like(id: number, liked: boolean) {
+  return setPersonal(id, { kind: 'like', id, liked });
+}
+
+/** Sets a track's rating: 1–5 stars, or 0 to clear it. */
+export function rate(id: number, rating: number) {
+  return setPersonal(id, { kind: 'rate', id, rating: Math.max(0, Math.min(5, Math.round(rating))) });
+}
+
+/** Saves a like or rating and patches the track in place wherever it is shown; false if it failed. */
+async function setPersonal(id: number, action: Record<string, unknown>): Promise<boolean> {
   lib.liking++;
   lib.windowGeneration++;
   lib.loadingWindow = false;
@@ -11,7 +21,7 @@ export async function like(id: number, liked: boolean) {
   lib.windowError = '';
   try {
     const result = await invoke<{ track: import('../types').Track; revision: number }>('collection_action', {
-      action: { kind: 'like', id, liked },
+      action,
     });
     lib.playerToken++;
     if (lib.page) {
@@ -28,8 +38,10 @@ export async function like(id: number, liked: boolean) {
         tracks: lib.inline.tracks.map((track) => (track.id === id ? result.track : track)),
       };
     lib.recent?.patch(result.track);
+    return true;
   } catch (e) {
     lib.error = message(e);
+    return false;
   } finally {
     lib.liking--;
     lib.pumpWindow?.();
