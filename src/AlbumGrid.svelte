@@ -5,6 +5,7 @@
   import { slide } from 'svelte/transition';
   import { glide, fadeThrough, revealCollection, albumSpaceBefore, albumIndexAt } from './lib/collectionScroll';
   import Thumbnail from './Thumbnail.svelte';
+  import Icon from './Icon.svelte';
   import { menuUnder } from './lib/menuUnder';
   import { albumMorph } from './lib/albumMorph';
   import { albumSide } from './lib/albumSide';
@@ -25,6 +26,8 @@
     error,
     offset,
     currentId,
+    playingAlbum = null,
+    ontheater,
     disabled,
     onexpand,
     onclose,
@@ -45,6 +48,9 @@
     error: string;
     offset: number;
     currentId: number | null;
+    // The playing track's album: its open cover opens Theater, growing from the cover (`from`).
+    playingAlbum?: string | null;
+    ontheater?: (from: HTMLElement | null) => void;
     disabled: boolean;
     onexpand: (g: Group, at?: number) => void;
     onclose: () => void;
@@ -496,8 +502,16 @@
       <div class="band-glow" aria-hidden="true"><Thumbnail artKey={album.artKey} label={album.label} /></div>
       <div class="album-summary">
         <div class="album-side">
-          <div class="expanded-art">
+          <div class="expanded-art" data-theater-cover={ontheater && playingAlbum === album.key ? '' : undefined}>
             <Thumbnail artKey={album.artKey} label={album.label} seed={seed?.key === album.key ? seed.url : null} />
+            {#if ontheater && playingAlbum === album.key}<button
+                class="open-theater"
+                aria-label="Open Theater view"
+                title="Theater (Ctrl+3)"
+                onclick={() => ontheater(bandArt() ?? null)}
+              >
+                <span><Icon name="expand" size={16} /></span>
+              </button>{/if}
           </div>
           <div class="art-reflection" aria-hidden="true"><Thumbnail artKey={album.artKey} label={album.label} /></div>
         </div>
@@ -929,6 +943,40 @@
     border: 0;
     border-radius: var(--artwork-radius, 3%);
   }
+  /* Only on the playing album's cover: the whole cover is the button, the icon in its corner shows on hover. */
+  .open-theater {
+    position: absolute;
+    inset: 0;
+    z-index: 1;
+    display: flex;
+    align-items: flex-end;
+    justify-content: flex-end;
+    padding: 10px;
+    border: 0;
+    border-radius: inherit;
+    background: transparent;
+    cursor: pointer;
+  }
+  .open-theater span {
+    display: grid;
+    place-items: center;
+    width: 32px;
+    height: 32px;
+    border-radius: 50%;
+    background: rgb(12 12 22 / 0.6);
+    color: #fff;
+    backdrop-filter: blur(6px);
+    opacity: 0;
+    transform: scale(0.9);
+    transition:
+      opacity 0.15s,
+      transform 0.15s;
+  }
+  .open-theater:hover span,
+  .open-theater:focus-visible span {
+    opacity: 1;
+    transform: none;
+  }
   .expanded-art:after {
     content: '';
     position: absolute;
@@ -1221,6 +1269,7 @@
   @media (prefers-reduced-motion: reduce) {
     .art-reflection,
     .album-bar > div,
+    .open-theater span,
     .album-bar > div > *,
     .album-track,
     .album-track .track-like {

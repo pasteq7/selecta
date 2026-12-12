@@ -51,6 +51,7 @@
     setSidebar,
     setView,
     toggleTheater,
+    setViewMode,
     toggleLyrics,
     sideAll,
     showLibrary,
@@ -239,6 +240,11 @@
     recapPlace = place;
     untrack(() => (recap = null));
   });
+  // The playing album's open cover opens Theater, its cover growing from the one clicked.
+  function openTheater(from: HTMLElement | null) {
+    lib.queueOpen = false;
+    setViewMode('theater', from);
+  }
   // Mood mix dialog from the sidebar button: it offers what the Library is showing as a source.
   function openMix() {
     const context: { label: string; filter: Partial<Filter> } | null =
@@ -506,6 +512,8 @@
                   error={lib.inlineError}
                   offset={lib.inlineOffset}
                   currentId={lib.currentId}
+                  playingAlbum={lib.currentAlbum}
+                  ontheater={openTheater}
                   disabled={lib.locked || lib.loading}
                   onexpand={(g, at = 0) => {
                     if (lib.expanded === g.key && at === 0 && !lib.inlineError) {
@@ -596,6 +604,8 @@
           revision={lib.page?.revision ?? null}
           disabled={lib.locked}
           currentId={lib.currentId}
+          playingAlbum={lib.currentAlbum}
+          ontheater={openTheater}
           onplay={(g, id) =>
             void playFilter({ group: { kind: 'album', key: g.key } }, g.label, { startId: id ?? null })}
           onlike={like}
@@ -712,6 +722,7 @@
   onfavorite={() => void favorited()}
   bind:queueOpen={lib.queueOpen}
   bind:viewMode={lib.viewMode}
+  bind:currentAlbum={lib.currentAlbum}
   onmodes={(value) => (lib.playerModes = value)}
   refreshToken={lib.playerToken}
   ontrack={playing}

@@ -156,6 +156,8 @@ class LibraryStore {
   // Genre whose playback is starting (null = all genres); undefined when none. Shown as a spinner on its Play button.
   startingGenre = $state<string | null | undefined>(undefined);
   currentId = $state<number | null>(null);
+  // Album of the playing track (null during a Discovery preview): its open cover opens Theater.
+  currentAlbum = $state<string | null>(null);
   playerToken = $state(0);
   profile = $state('');
   expanded = $state<string | null>(null);

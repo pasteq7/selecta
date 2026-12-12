@@ -31,6 +31,7 @@
     blocked = false,
     queueOpen = $bindable(false),
     viewMode = $bindable('full'),
+    currentAlbum = $bindable(null),
     onmodes,
     onlike,
     onfavorite,
@@ -47,6 +48,8 @@
     blocked?: boolean;
     queueOpen?: boolean;
     viewMode?: 'full' | 'theater';
+    /** Album key of the playing library track; null for a preview or nothing playing. */
+    currentAlbum?: string | null;
     onlike: (id: number, liked: boolean) => void;
     onmodes: (modes: { shuffled: boolean; repeat: Session['repeat'] }) => void;
   } = $props();
@@ -426,6 +429,7 @@
   let lastFav: boolean | null = null;
   function apply(next: Session, skipped = false) {
     session = next;
+    currentAlbum = next.preview ? null : (next.current?.albumKey ?? null);
     const id = next.current?.id ?? null;
     const sameTrack = id === lastId; // before lastId moves on: liking, not navigating to a liked track
     if (id !== lastId || next.follow !== lastFollow || next.shuffled !== lastShuffled) {

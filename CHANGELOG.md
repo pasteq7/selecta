@@ -11,6 +11,10 @@ Leave out empty groups. One user-visible change per line, written for users; the
 
 ## [Unreleased]
 
+### Added
+
+- Clicking the cover of an open album that's playing opens Theater view, and closing Theater shrinks the cover back into it.
+
 ### Changed
 
 - Themes are chosen from a gallery of live previews, filterable by dark and light, instead of a dropdown.

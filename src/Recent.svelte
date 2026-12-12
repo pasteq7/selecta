@@ -20,6 +20,8 @@
     onrecap,
     onplaytrack,
     onplayalbum,
+    playingAlbum = null,
+    ontheater,
   }: {
     size?: number;
     padding?: number;
@@ -32,6 +34,8 @@
     onrecap?: (period: RecapPeriod) => void;
     onplaytrack: (t: { id: number; title: string; albumKey: string | null }) => void;
     onplayalbum: (key: string, label: string) => void;
+    playingAlbum?: string | null;
+    ontheater?: (from: HTMLElement | null) => void;
   } = $props();
   let playedSummary = $state(''),
     likedSummary = $state('');
@@ -350,6 +354,8 @@
           error={inlineError}
           offset={inlineOffset}
           {currentId}
+          {playingAlbum}
+          {ontheater}
           {disabled}
           onexpand={(g, at = 0) => {
             if (expanded === g.key && at === 0 && !inlineError) collapse();

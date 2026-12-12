@@ -188,6 +188,10 @@ input[role='switch']:disabled {
 }
 /* Theater enter/exit (lib/theaterMorph.ts): the cover grows from the player bar into Theater and shrinks back,
    the rest cross-fades, and Theater's controls rise in just after the cover. Exit is a little quicker. */
+/* Entering from or leaving into an open album's cover (lib/theaterMorph.ts): that cover carries the name instead. */
+:root[data-cover-from='album'] .player-bar .art {
+  view-transition-name: none !important;
+}
 ::view-transition-group(theater-cover) {
   animation-duration: 380ms;
   animation-timing-function: cubic-bezier(0.2, 0.8, 0.2, 1);

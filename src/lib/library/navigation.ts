@@ -24,9 +24,10 @@ import { savedLibrary, savedPlaylistPlaces, type LibraryPlace, type PlaylistPlac
 
 const genrePositions = new Map<string, { offset: number; scroll: number; expanded: string | null }>();
 
-export function setViewMode(next: ViewMode) {
+// `from`: a cover to grow into Theater from, instead of the player bar's.
+export function setViewMode(next: ViewMode, from?: HTMLElement | null) {
   const apply = () => (lib.viewMode = next);
-  if ((next === 'theater') !== (lib.viewMode === 'theater')) theaterMorph(next === 'theater', apply);
+  if ((next === 'theater') !== (lib.viewMode === 'theater')) theaterMorph(next === 'theater', apply, from);
   else apply();
 }
 
