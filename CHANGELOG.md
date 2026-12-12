@@ -13,6 +13,7 @@ Leave out empty groups. One user-visible change per line, written for users; the
 
 ### Changed
 
+- Themes are chosen from a gallery of live previews, filterable by dark and light, instead of a dropdown.
 - In a narrow Theater view or beside the queue, Previous, Play and Next stay centred under the cover, volume and More at either side.
 
 ### Fixed

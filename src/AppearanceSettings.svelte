@@ -7,10 +7,13 @@
     saveAppearance,
     importFont,
     removeFont,
+    themeInfo,
     PRESETS,
     FONT_CHOICES,
     TEXT_SIZES,
   } from './lib/appearance.svelte';
+  import ThemeBrowser from './ThemeBrowser.svelte';
+  import ThemePreview from './ThemePreview.svelte';
 
   let { onerror }: { onerror: (e: unknown) => void } = $props();
 
@@ -23,6 +26,8 @@
     ['text', 'Text'],
     ['accent', 'Accent'],
   ] as const;
+  let browsing = $state(false);
+  const current = $derived(themeInfo(appearance.theme, appearance.custom));
   const fontNote = $derived(FONT_CHOICES.find((f) => f[0] === appearance.font)?.[2] ?? 'Your imported font');
 </script>
 
@@ -32,14 +37,18 @@
 
   <div class="group">
     <h3>Theme</h3>
-    <label class="row">
-      <span class="text"><b>Theme</b></span>
-      <select aria-label="Theme" bind:value={appearance.theme} onchange={save}>
-        {#each Object.entries(PRESETS) as [value, p] (value)}<option {value}>{p.label}</option>{/each}
-        <option value="album">Album colours</option>
-        <option value="custom">Custom…</option>
-      </select>
-    </label>
+    <div class="current">
+      <button
+        class="current-preview"
+        aria-label="Browse themes"
+        title="Browse themes"
+        onclick={() => (browsing = true)}
+      >
+        <ThemePreview theme={appearance.theme} />
+      </button>
+      <span class="text"><b>{current.label}</b><small>{current.note}</small></span>
+      <button onclick={() => (browsing = true)}>Browse themes</button>
+    </div>
 
     {#if appearance.theme === 'album'}
       <div class="sub">
@@ -59,22 +68,6 @@
         </label>
       </div>
     {/if}
-
-    <label class="row">
-      <span class="text">
-        <b>Open album colour</b><small>
-          The band under an opened album, tinted from its cover or kept in the theme's colours.
-        </small>
-      </span>
-      <select
-        aria-label="Open album colour"
-        bind:value={appearance.albumBandColor}
-        onchange={() => saveAlbumBandColor(appearance.albumBandColor)}
-      >
-        <option value="artwork">Match the cover · Default</option>
-        <option value="theme">Theme colours</option>
-      </select>
-    </label>
 
     {#if appearance.theme === 'custom'}
       <div class="sub">
@@ -133,6 +126,21 @@
         {/each}
       </div>
     {/if}
+    <label class="row">
+      <span class="text">
+        <b>Open album colour</b><small>
+          The band under an opened album, tinted from its cover or kept in the theme's colours.
+        </small>
+      </span>
+      <select
+        aria-label="Open album colour"
+        bind:value={appearance.albumBandColor}
+        onchange={() => saveAlbumBandColor(appearance.albumBandColor)}
+      >
+        <option value="artwork">Match the cover · Default</option>
+        <option value="theme">Theme colours</option>
+      </select>
+    </label>
   </div>
 
   <div class="group">
@@ -197,6 +205,13 @@
       </select>
     </label>
   </div>
+  <ThemeBrowser
+    bind:open={browsing}
+    onpick={(theme) => {
+      appearance.theme = theme;
+      void save();
+    }}
+  />
 </section>
 
 <style>
@@ -321,6 +336,31 @@
     font:
       13px Consolas,
       monospace;
+  }
+  /* The chosen theme as a miniature; it and the button both open the theme browser. */
+  .current {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    padding: 6px 0 10px;
+  }
+  .current .text {
+    flex: 1 1 auto;
+  }
+  .current-preview {
+    flex: none;
+    width: 128px;
+    padding: 0;
+    border: 0;
+    border-radius: 7px;
+    background: none;
+    box-shadow: 0 0 0 1px var(--line);
+    overflow: hidden;
+    transition: box-shadow 0.15s;
+  }
+  .current-preview:hover {
+    border: 0;
+    box-shadow: 0 0 0 1px var(--muted);
   }
   .sample {
     margin: 2px 0 8px;

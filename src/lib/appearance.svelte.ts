@@ -20,19 +20,97 @@ export const THEMES = [
 ];
 
 // Base colours of the built-in themes (mirror themes.css) so Custom can start from one.
-export const PRESETS: Record<string, { label: string; background: string; text: string; accent: string }> = {
-  kanagawa: { label: 'Kanagawa', background: '#1f1f28', text: '#dcd7ba', accent: '#7e9cd8' },
-  dark: { label: 'Catppuccin Mocha', background: '#181825', text: '#eeedf6', accent: '#74c7ec' },
-  light: { label: 'Catppuccin Latte', background: '#eeecf4', text: '#363449', accent: '#8944bd' },
-  graphite: { label: 'Graphite', background: '#17181b', text: '#ededef', accent: '#5fd9c2' },
-  paper: { label: 'Paper', background: '#fafafa', text: '#18191b', accent: '#0a7365' },
-  spotlight: { label: 'Spotlight', background: '#121212', text: '#ffffff', accent: '#1ed760' },
-  dusk: { label: 'Dusk', background: '#1f171a', text: '#eedccd', accent: '#e9a3b5' },
-  dracula: { label: 'Dracula', background: '#282a36', text: '#f8f8f2', accent: '#ff79c6' },
-  nord: { label: 'Nord', background: '#2e3440', text: '#eceff4', accent: '#88c0d0' },
-  'nord-snow': { label: 'Nord Snow', background: '#eceff4', text: '#2e3440', accent: '#5e81ac' },
-  'rose-pine-dawn': { label: 'Rosé Pine Dawn', background: '#faf4ed', text: '#575279', accent: '#286983' },
+export type Preset = { label: string; note: string; background: string; text: string; accent: string };
+export const PRESETS: Record<string, Preset> = {
+  kanagawa: {
+    label: 'Kanagawa',
+    note: 'Ink-wash indigo, parchment text',
+    background: '#1f1f28',
+    text: '#dcd7ba',
+    accent: '#7e9cd8',
+  },
+  dark: {
+    label: 'Catppuccin Mocha',
+    note: 'Soft pastel darks, sapphire accent',
+    background: '#181825',
+    text: '#eeedf6',
+    accent: '#74c7ec',
+  },
+  light: {
+    label: 'Catppuccin Latte',
+    note: 'Gentle lavender light',
+    background: '#eeecf4',
+    text: '#363449',
+    accent: '#8944bd',
+  },
+  graphite: {
+    label: 'Graphite',
+    note: 'Colourless charcoal; artwork brings the hue',
+    background: '#17181b',
+    text: '#ededef',
+    accent: '#5fd9c2',
+  },
+  paper: {
+    label: 'Paper',
+    note: 'Crisp white for bright rooms',
+    background: '#fafafa',
+    text: '#18191b',
+    accent: '#0a7365',
+  },
+  spotlight: {
+    label: 'Spotlight',
+    note: 'Near-black with a vivid green accent',
+    background: '#121212',
+    text: '#ffffff',
+    accent: '#1ed760',
+  },
+  dusk: {
+    label: 'Dusk',
+    note: 'Warm, low-blue night listening',
+    background: '#1f171a',
+    text: '#eedccd',
+    accent: '#e9a3b5',
+  },
+  dracula: {
+    label: 'Dracula',
+    note: 'Purple-grey darks, pink accent',
+    background: '#282a36',
+    text: '#f8f8f2',
+    accent: '#ff79c6',
+  },
+  nord: { label: 'Nord', note: 'Cool arctic slate', background: '#2e3440', text: '#eceff4', accent: '#88c0d0' },
+  'nord-snow': {
+    label: 'Nord Snow',
+    note: 'Light Nord in pale snow greys',
+    background: '#eceff4',
+    text: '#2e3440',
+    accent: '#5e81ac',
+  },
+  'rose-pine-dawn': {
+    label: 'Rosé Pine Dawn',
+    note: 'Warm parchment, pine accent',
+    background: '#faf4ed',
+    text: '#575279',
+    accent: '#286983',
+  },
 };
+
+/** Whether a #rrggbb colour reads as light (a theme on it is a light theme). */
+export function isLight(hex: string) {
+  const n = parseInt(hex.slice(1), 16);
+  return (0.299 * (n >> 16) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255)) / 255 > 0.5;
+}
+
+/** The name and one-line description of a theme, as the theme browser and Appearance show it. */
+export function themeInfo(theme: string, custom: CustomTheme = appearance.custom) {
+  if (theme === 'album') return { label: 'Album colours', note: "Follows the playing track's artwork" };
+  if (theme === 'custom') {
+    const base = custom.base && PRESETS[custom.base];
+    return { label: 'Custom', note: base ? `Your accent on ${base.label}` : 'Your own three colours' };
+  }
+  const p = PRESETS[theme] ?? PRESETS.kanagawa;
+  return { label: p.label, note: p.note };
+}
 
 export const FONT_CHOICES: [string, string, string][] = [
   ['system', 'Segoe UI (system default)', 'Familiar Windows look'],

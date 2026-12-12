@@ -2,7 +2,8 @@
 /* Kanagawa (default): ink-wash indigo darks, warm parchment ink, crystal-blue accent. */
 :root,
 :root[data-theme='kanagawa'],
-:root[data-base='kanagawa'] {
+:root[data-base='kanagawa'],
+[data-preview='kanagawa'] {
   --ink: #dcd7ba;
   --muted: #a6a69c;
   --panel: #2a2a37;
@@ -17,7 +18,8 @@
 }
 /* Catppuccin Mocha with a Mantle base and Sapphire accent. */
 :root[data-theme='dark'],
-:root[data-base='dark'] {
+:root[data-base='dark'],
+[data-preview='dark'] {
   --ink: #eeedf6;
   --muted: #bdb9cf;
   --panel: #232334;
@@ -30,7 +32,8 @@
   color-scheme: dark;
 }
 :root[data-theme='light'],
-:root[data-base='light'] {
+:root[data-base='light'],
+[data-preview='light'] {
   --ink: #363449;
   --muted: #666079;
   --panel: #e6e4ee;
@@ -44,7 +47,8 @@
 }
 /* Graphite: neutral, colourless charcoal so album artwork supplies every hue; one mint signal. */
 :root[data-theme='graphite'],
-:root[data-base='graphite'] {
+:root[data-base='graphite'],
+[data-preview='graphite'] {
   --ink: #ededef;
   --muted: #a3a5ad;
   --panel: #202125;
@@ -58,7 +62,8 @@
 }
 /* Paper: crisp neutral white for bright rooms and daytime; near-black ink, deep teal accent. */
 :root[data-theme='paper'],
-:root[data-base='paper'] {
+:root[data-base='paper'],
+[data-preview='paper'] {
   --ink: #18191b;
   --muted: #585a61;
   --panel: #efeff0;
@@ -72,7 +77,8 @@
 }
 /* Spotlight: streaming-app dark: near-black canvas, black sidebar fields, white ink, bright green accent. */
 :root[data-theme='spotlight'],
-:root[data-base='spotlight'] {
+:root[data-base='spotlight'],
+[data-preview='spotlight'] {
   --ink: #ffffff;
   --muted: #b3b3b3;
   --panel: #1f1f1f;
@@ -86,7 +92,8 @@
 }
 /* Dusk: low-blue night listening. Plum-tinted darks, warm cream ink, dusty rose accent. */
 :root[data-theme='dusk'],
-:root[data-base='dusk'] {
+:root[data-base='dusk'],
+[data-preview='dusk'] {
   --ink: #eedccd;
   --muted: #b8a39a;
   --panel: #2b2024;
@@ -100,7 +107,8 @@
 }
 /* Dracula: purple-grey darks, bright ink, pink accent. */
 :root[data-theme='dracula'],
-:root[data-base='dracula'] {
+:root[data-base='dracula'],
+[data-preview='dracula'] {
   --ink: #f8f8f2;
   --muted: #b6b9c9;
   --panel: #343746;
@@ -114,7 +122,8 @@
 }
 /* Nord: cool arctic slate, frost-blue accent. */
 :root[data-theme='nord'],
-:root[data-base='nord'] {
+:root[data-base='nord'],
+[data-preview='nord'] {
   --ink: #eceff4;
   --muted: #c0c8d6;
   --panel: #3b4252;
@@ -128,7 +137,8 @@
 }
 /* Nord Snow: light Nord, pale snow greys with a deep frost-blue accent. */
 :root[data-theme='nord-snow'],
-:root[data-base='nord-snow'] {
+:root[data-base='nord-snow'],
+[data-preview='nord-snow'] {
   --ink: #2e3440;
   --muted: #4c566a;
   --panel: #e5e9f0;
@@ -142,7 +152,8 @@
 }
 /* Rosé Pine Dawn: warm parchment light theme, muted violet ink, pine accent. */
 :root[data-theme='rose-pine-dawn'],
-:root[data-base='rose-pine-dawn'] {
+:root[data-base='rose-pine-dawn'],
+[data-preview='rose-pine-dawn'] {
   --ink: #575279;
   --muted: #797593;
   --panel: #f2e9e1;
@@ -188,14 +199,16 @@
   }
 }
 /* Custom: three user colors (--c-bg/--c-text/--c-accent, set inline); the rest is derived. Album sets the same three from the playing artwork (albumTheme.ts).
-   Custom started from a built-in theme (data-base) keeps that theme's other shades and only swaps the three colours. */
+   Custom started from a built-in theme (data-base) keeps that theme's other shades and only swaps the three colours.
+   [data-preview] gives one element a theme's palette: the theme cards in Settings (ThemePreview.svelte). */
 :root[data-theme='custom'][data-base] {
   --canvas: var(--c-bg);
   --ink: var(--c-text);
   --accent: var(--c-accent);
 }
 :root[data-theme='custom']:not([data-base]),
-:root[data-theme='album'] {
+:root[data-theme='album'],
+[data-preview='derived'] {
   --canvas: var(--c-bg);
   --ink: var(--c-text);
   --accent: var(--c-accent);
