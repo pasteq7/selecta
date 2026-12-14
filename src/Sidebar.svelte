@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Busy from './Busy.svelte';
   import { untrack } from 'svelte';
   import { invoke } from '@tauri-apps/api/core';
   import Icon from './Icon.svelte';
@@ -285,7 +286,9 @@
       {#if !items.length && !loading}<p class="hint">
           {find ? 'Nothing matches.' : `No ${names[kind][0]} yet.`}
         </p>{/if}
-      {#if more}<div class="sentinel" use:visible>{loading ? 'Loading…' : ''}</div>{/if}
+      {#if more}<div class="sentinel" use:visible>
+          {#if loading}<Busy size="small" label="Loading more" />{/if}
+        </div>{/if}
     {/if}
   </nav>
 </div>

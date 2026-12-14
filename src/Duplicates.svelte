@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Busy from './Busy.svelte';
   import { onMount } from 'svelte';
   import { invoke } from '@tauri-apps/api/core';
   import Icon from './Icon.svelte';
@@ -92,6 +93,7 @@
   <div class="body">
     {#if error}<p class="error" role="alert">{error}</p>{/if}
     {#if lib.error}<p class="error" role="alert">{lib.error}</p>{/if}
+    {#if loading && !groups.length}<Busy label="Looking for duplicates" />{/if}
     {#if !loading && !error && !groups.length}<p class="empty">
         <Icon name="box" size={28} />No duplicates found.
       </p>{/if}
@@ -132,7 +134,7 @@
             </div>
           </div>{/each}
       </section>{/each}
-    {#if loading && groups.length}<p class="status" role="status">Loading…</p>
+    {#if loading && groups.length}<Busy size="small" label="Loading more duplicates" />
     {:else if !loading && groups.length < total}<button class="more" onclick={() => void more()}>
         Show more
       </button>{/if}
@@ -249,11 +251,6 @@
     gap: 8px;
     margin: 60px 0;
     font-size: 12px;
-    color: var(--muted);
-  }
-  .status {
-    text-align: center;
-    font-size: 11px;
     color: var(--muted);
   }
   .more {

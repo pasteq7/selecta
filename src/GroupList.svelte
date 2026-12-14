@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Skeleton from './Skeleton.svelte';
   // Expandable list used for the Artists and Folders collection views.
   import Thumbnail from './Thumbnail.svelte';
   import TrackTable from './TrackTable.svelte';
@@ -91,7 +92,7 @@
             Shuffle this group
           </button>
         </div>
-        {#if inlineLoading}<p class="inline-empty" role="status">Loading tracks…</p>{:else if inlineError}<p
+        {#if inlineLoading}<Skeleton count={Math.min(group.count, 8)} label="Loading tracks" />{:else if inlineError}<p
             class="inline-error"
             role="alert"
           >

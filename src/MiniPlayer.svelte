@@ -107,6 +107,7 @@
     {#if session?.preview}<Icon name="play" size={30} />{:else}<Thumbnail
         artKey={track?.artKey ?? null}
         label={track?.album ?? ''}
+        hold
       />{/if}
   </div>
   <div class="body" data-tauri-drag-region>

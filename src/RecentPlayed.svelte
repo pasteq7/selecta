@@ -1,4 +1,6 @@
 <script lang="ts">
+  import Skeleton from './Skeleton.svelte';
+  import Busy from './Busy.svelte';
   import { invoke } from '@tauri-apps/api/core';
   import Thumbnail from './Thumbnail.svelte';
   import { artistLine, artistNames, creditLine, isCompilation } from './lib/credits';
@@ -203,6 +205,7 @@
       <p>{error}</p>
       <button class="link" onclick={() => void fetch(true)}>Try again</button>
     </div>
+  {:else if !listens.length && loading}<Skeleton count={8} label="Loading play history" />
   {:else if !listens.length && !loading}<div class="empty">
       {#if paused}<strong>History is paused</strong>
         <p>Plays are not being recorded.</p>
@@ -268,7 +271,9 @@
       {/each}
     </ol>
   {/each}
-  {#if more}<div class="sentinel" use:moreOnScroll role="status">{loading ? 'Loading more…' : ''}</div>{/if}
+  {#if more}<div class="sentinel" use:moreOnScroll>
+      {#if loading}<Busy size="small" label="Loading more plays" />{/if}
+    </div>{/if}
 </div>
 
 <style>

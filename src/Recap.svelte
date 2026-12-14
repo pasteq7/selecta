@@ -9,6 +9,7 @@
 </script>
 
 <script lang="ts">
+  import Busy from './Busy.svelte';
   import { invoke } from '@tauri-apps/api/core';
   import { onMount } from 'svelte';
   import Thumbnail from './Thumbnail.svelte';
@@ -227,7 +228,7 @@
 
   <div class="stage">
     {#if error}<p class="muted">{error}</p>
-    {:else if !data}<p class="muted">Gathering your {label}…</p>
+    {:else if !data}<Busy size="large" text={`Gathering your ${label}`} />
     {:else if !data.plays}<p class="muted">No plays in {label} yet.</p>
     {:else}
       {#key card}

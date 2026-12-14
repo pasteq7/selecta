@@ -23,7 +23,7 @@ export async function libraryWindow(request: Request, count: number, cancelled: 
             ...request,
             offset: request.offset + (tracks.length || groups.length),
             revision: first.revision,
-            limit: Math.min(50, count - (tracks.length || groups.length)),
+            limit: Math.min(200, count - (tracks.length || groups.length)),
           },
         });
         if (!next.tracks.length && !next.groups.length) break;

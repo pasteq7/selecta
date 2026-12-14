@@ -5,8 +5,9 @@
   import { hours, percent, plural, size } from './lib/statsFormat';
   import './stats-shared.css';
 
-  // The Library tab: what the library holds, how it grew, what file types it is made of and which
-  // favourites have gone quiet. All time: the range picker doesn't change any of it.
+  // The Library tab: what the library holds, how it grew, what file types it is made of, which
+  // favourites have gone quiet, and your likes: how many, how they grew, and what you play often
+  // without having liked. All time: the range picker doesn't change any of it.
   let {
     data,
     disabled,
@@ -37,6 +38,7 @@
       : { value: Math.round(h).toLocaleString(), unit: 'hours of music' };
   });
   const coverage = $derived(percent(data.playedTracks, data.libraryTracks));
+  const liked = $derived(data.likedTracks ?? 0);
   const formatTotal = $derived(data.formats.reduce((n, f) => n + f.tracks, 0));
   const formatBytes = $derived(data.formats.reduce((n, f) => n + f.bytes, 0));
   // One accent, fading from the largest share to the smallest.
@@ -66,6 +68,14 @@
         {coverage}%
         <span class="bar coverage"><span style:width={`${coverage}%`}></span></span>
         <small>{data.playedTracks.toLocaleString()} of {data.libraryTracks.toLocaleString()} tracks</small>
+      </dd>
+    </div>
+    <div title={`${liked.toLocaleString()} of ${data.libraryTracks.toLocaleString()} tracks liked`}>
+      <dt>Liked</dt>
+      <dd>
+        {liked.toLocaleString()}<small>
+          {liked ? `${percent(liked, data.libraryTracks) || '<1'}% of the library` : 'none yet'}
+        </small>
       </dd>
     </div>
   </dl>
@@ -99,6 +109,13 @@
   {/if}
   {#if data.since}<StatsRediscover kind="quiet" {data} {disabled} {onplaytrack} {onsave} />{/if}
 </div>
+
+{#if liked || data.notLiked?.length}
+  <div class="row">
+    {#if liked}<StatsGrowth kind="likes" growth={data.likes ?? []} />{/if}
+    {#if data.since}<StatsRediscover kind="unliked" {data} {disabled} {onplaytrack} {onsave} />{/if}
+  </div>
+{/if}
 
 <style>
   .coverage {

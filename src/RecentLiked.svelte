@@ -1,4 +1,6 @@
 <script lang="ts">
+  import Skeleton from './Skeleton.svelte';
+  import Busy from './Busy.svelte';
   import { invoke } from '@tauri-apps/api/core';
   import Icon from './Icon.svelte';
   import Thumbnail from './Thumbnail.svelte';
@@ -129,6 +131,7 @@
       <p>{error}</p>
       <button class="link" onclick={() => void fetch(true)}>Try again</button>
     </div>
+  {:else if !likes.length && loading}<Skeleton count={8} label="Loading liked tracks" />
   {:else if !likes.length && !loading}<div class="empty">
       <strong>No liked tracks yet</strong>
       <p>Tracks you like with the ♥ appear here, newest first.</p>
@@ -179,7 +182,9 @@
       {/each}
     </ol>
   {/each}
-  {#if more}<div class="sentinel" use:moreOnScroll role="status">{loading ? 'Loading more…' : ''}</div>{/if}
+  {#if more}<div class="sentinel" use:moreOnScroll>
+      {#if loading}<Busy size="small" label="Loading more liked tracks" />{/if}
+    </div>{/if}
 </div>
 
 <style>

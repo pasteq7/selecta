@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Busy from './Busy.svelte';
   import { onMount } from 'svelte';
   import { fade, slide } from 'svelte/transition';
   import { message } from './lib/types';
@@ -308,7 +309,7 @@
         </div>{/if}
     </div>
   {:else if error}<p class="bad" role="alert">{error}</p>
-  {:else}<p class="measuring">Measuring…</p>{/if}
+  {:else}<Busy label="Measuring disk usage" />{/if}
 </section>
 
 <style>
@@ -326,9 +327,6 @@
   .bad {
     color: var(--error);
     margin-top: 12px;
-  }
-  .measuring {
-    margin: 0;
   }
   .overview {
     max-width: 720px;

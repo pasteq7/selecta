@@ -30,6 +30,7 @@ const COMMANDS: &[&str] = &[
     "save_personal",
     "enqueue_library",
     "queue_page",
+    "queue_neighbour_art",
     "edit_queue",
     "audio_devices",
     "locate_track",

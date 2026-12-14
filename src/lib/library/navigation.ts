@@ -19,6 +19,7 @@ import { expand, genrePage, load, reveal } from './browse';
 import { playFilter } from './playback';
 import { theaterMorph } from '../theaterMorph';
 import { fadeThrough } from '../collectionScroll';
+import { placedScroll } from '../collectionSpace';
 import { lyricsView, setLyricsOpen } from '../lyrics.svelte';
 import { savedLibrary, savedPlaylistPlaces, type LibraryPlace, type PlaylistPlace } from '../savedState';
 
@@ -222,7 +223,11 @@ export function savePlaylists() {
         grid: lib.playlistGrid,
         last: lib.lastPlaylistId,
         gridScroll: lib.playlistsScroll,
-        places: [...playlistPlaces],
+        // `spans`: the scroll counts from the top of the whole collection (see PlaylistPlace.relative).
+        places: [...playlistPlaces].map(([id, { relative, ...place }]) => [
+          id,
+          relative ? place : { ...place, spans: true },
+        ]),
       })
     );
   } catch {}
@@ -358,9 +363,10 @@ async function placeLibrary(place: LibraryPlace, token: number, action: string) 
     if (token !== lib.genreNav) return;
   }
   await tick();
+  const scroll = placedScroll(place);
   const scroller = document.querySelector('.results');
-  if (scroller) scroller.scrollTop = place.scroll;
-  lib.libraryScroll = place.scroll;
+  if (scroller) scroller.scrollTop = scroll;
+  lib.libraryScroll = scroll;
 }
 
 /** Where the library is, or was before the open playlist replaced it; null when unknown. */
@@ -397,7 +403,11 @@ export function saveLibrary() {
   const place = libraryPlace();
   if (!place) return;
   try {
-    localStorage.setItem('selecta.library', JSON.stringify({ ...place, search: undefined }));
+    const { relative, ...kept } = place;
+    localStorage.setItem(
+      'selecta.library',
+      JSON.stringify({ ...kept, search: undefined, spans: relative ? undefined : true })
+    );
   } catch {}
 }
 let libraryTimer: ReturnType<typeof setTimeout> | undefined;

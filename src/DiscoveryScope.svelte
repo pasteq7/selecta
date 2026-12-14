@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Busy from './Busy.svelte';
   import { invoke } from '@tauri-apps/api/core';
   import { onDestroy, tick } from 'svelte';
   import { dismissible } from './lib/dismissible';
@@ -118,7 +119,7 @@
       oninput={searchChanged}
     />
     {#if error}<p role="alert">{error} <button onclick={load}>Retry</button></p>{/if}
-    {#if busy}<p role="status">Loading scopes…</p>{/if}
+    {#if busy}<Busy size="small" label="Loading scopes" />{/if}
     <section aria-label="Genres">
       <h2>Genres</h2>
       {#each genres as genre}<button

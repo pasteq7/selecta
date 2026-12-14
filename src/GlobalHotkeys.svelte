@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Busy from './Busy.svelte';
   import { onMount } from 'svelte';
   import { invoke } from '@tauri-apps/api/core';
   import { message } from './lib/types';
@@ -157,10 +158,7 @@
         {dirty ? 'Unsaved changes' : notice || (active ? 'Global hotkeys are active.' : 'Global hotkeys are disabled.')}
       </span>
     </div>
-  {:else if pending}<p role="status">Loading global hotkeys…</p>{:else}<button
-      disabled={pending || blocked}
-      onclick={load}
-    >
+  {:else if pending}<Busy label="Loading global hotkeys" />{:else}<button disabled={pending || blocked} onclick={load}>
       Retry loading hotkeys
     </button>{/if}
   {#if error}<p class="error" role="alert">{error}</p>{/if}

@@ -1,4 +1,6 @@
 <script lang="ts">
+  import Skeleton from './Skeleton.svelte';
+  import Busy from './Busy.svelte';
   import { invoke } from '@tauri-apps/api/core';
   import AlbumGrid from './AlbumGrid.svelte';
   import RecentLiked from './RecentLiked.svelte';
@@ -334,6 +336,7 @@
         <p>{error}</p>
         <button class="secondary" onclick={() => void fetch(true)}>Retry</button>
       </div>
+    {:else if !albums.length && loading}<Skeleton kind="tiles" count={12} {size} label="Loading recently added" />
     {:else if !albums.length && !loading}<div class="empty">
         <strong>Nothing added yet</strong>
         <p>New albums appear here after a scan or an import.</p>
@@ -368,7 +371,9 @@
         />
       </div>
     {/each}
-    {#if albums.length < total}<div class="sentinel" use:more role="status">{loading ? 'Loading more…' : ''}</div>{/if}
+    {#if albums.length < total}<div class="sentinel" use:more>
+        {#if loading}<Busy size="small" label="Loading more albums" />{/if}
+      </div>{/if}
   {/if}
 </section>
 

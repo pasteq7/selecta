@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Busy from './Busy.svelte';
   import { onMount } from 'svelte';
   import { invoke } from '@tauri-apps/api/core';
   import { message } from './lib/types';
@@ -82,7 +83,7 @@
       </div>
     {/if}
     {#if status.error}<p class="error" role="alert">{status.error}</p>{/if}
-  {:else if !error}<p role="status">Loading…</p>{/if}
+  {:else if !error}<Busy label="Loading scrobbling" />{/if}
   {#if error}<p class="error" role="alert">{error}</p>{/if}
 </section>
 

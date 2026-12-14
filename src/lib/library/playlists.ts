@@ -12,6 +12,7 @@ import {
   type PlaylistPlace,
 } from './navigation';
 import { load } from './browse';
+import { placedScroll } from '../collectionSpace';
 
 export async function refreshPlaylists() {
   try {
@@ -126,9 +127,10 @@ async function restorePlace(id: number, token: number, place: PlaylistPlace) {
   await load(false, 'playlist');
   if (lib.playlistId !== id || token !== lib.genreNav) return;
   await tick();
+  const scroll = placedScroll(place);
   const scroller = document.querySelector<HTMLElement>('.results');
-  if (scroller) scroller.scrollTop = place.scroll;
-  lib.libraryScroll = place.scroll;
+  if (scroller) scroller.scrollTop = scroll;
+  lib.libraryScroll = scroll;
 }
 
 /**

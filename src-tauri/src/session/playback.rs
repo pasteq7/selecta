@@ -313,6 +313,20 @@ impl Session {
         self.persist(lib)?;
         self.snapshot()
     }
+    /// Artwork of the tracks Previous and Next would play (Liked only and Repeat all included), so the player can
+    /// load their covers before they are needed and switch cover and title together.
+    pub fn neighbour_art(&self, lib: &library::Library) -> Result<[Option<String>; 2]> {
+        if self.preview.is_some() || self.ids.is_empty() {
+            return Ok([None, None]);
+        }
+        let allowed = self.allowed(lib)?;
+        let art = |direction| {
+            self.target(&allowed, direction)
+                .and_then(|at| query::track(lib, self.ids[at]).ok())
+                .and_then(|track| track.art_key)
+        };
+        Ok([art(-1), art(1)])
+    }
     /// Up to 50 rows of the queue as it will play: Liked only leaves out the tracks it skips,
     /// except the playing one. Without an `offset`, the page holding the playing track; one past
     /// the end gives the last page.

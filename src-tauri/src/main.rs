@@ -153,6 +153,7 @@ fn handler() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static {
         library_api::save_personal,
         library_api::enqueue_library,
         library_api::queue_page,
+        library_api::queue_neighbour_art,
         library_api::edit_queue,
         library_api::audio_devices,
         library_api::locate_track,

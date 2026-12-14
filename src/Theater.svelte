@@ -1,8 +1,9 @@
 <script lang="ts">
-  import { onMount } from 'svelte';
+  import { onMount, untrack } from 'svelte';
   import { fade, fly } from 'svelte/transition';
   import { artworkPalette, type RGB } from './lib/palette';
   import Thumbnail from './Thumbnail.svelte';
+  import { whenArtworkReady } from './lib/thumbnails';
   import { menuUnder } from './lib/menuUnder';
   import Icon from './Icon.svelte';
   import TheaterSpectrum from './TheaterSpectrum.svelte';
@@ -194,11 +195,22 @@
   let root: HTMLElement;
   const playing = $derived(!!session?.player.running && !session.player.paused);
   const locked = $derived(busy || !!session?.preview);
-  const artKey = $derived(session?.preview ? null : (session?.current?.artKey ?? null));
+  // The artwork the cover, bleed and backdrop show. On a track change it moves to the new album only once that art is
+  // decoded, so their cross-fades go from one picture to the next instead of through an empty frame.
+  let heldArt = $state<string | null>(null);
+  $effect(() => {
+    const key = session?.current?.artKey ?? null;
+    if (!key || !untrack(() => heldArt)) {
+      heldArt = key;
+      return;
+    }
+    return whenArtworkReady(key, Math.min(innerWidth - 84, innerHeight - 222), () => (heldArt = key));
+  });
   // Album colours tint the controls, spectrum, light bloom and like badge; Theater's own neutral accent is the fallback.
+  // They follow the held cover, not the track, so the old cover never sits in the new album's colours.
   let palette = $state<RGB[]>([]);
   $effect(() => {
-    const key = artKey;
+    const key = session?.preview ? null : heldArt;
     if (!key) {
       palette = [];
       return;
@@ -340,8 +352,8 @@
   ondblclick={stageDoubleClick}
 >
   <div class="backdrop" style:--blur="{blur}px" aria-hidden="true">
-    {#key session?.current?.artKey}<div class="layer" in:fade={{ duration: 1200 }} out:fade={{ duration: 1200 }}>
-        {#if session?.current}<Thumbnail artKey={session.current.artKey} label={session.current.album} />{/if}
+    {#key heldArt}<div class="layer" in:fade={{ duration: 1200 }} out:fade={{ duration: 1200 }}>
+        {#if session?.current}<Thumbnail artKey={heldArt} label={session.current.album} />{/if}
       </div>{/key}{#key fx}{#if fx === 'none' || !settled}{:else if fx === 'smoke'}<TheaterSmoke
           {live}
           {palette}
@@ -414,8 +426,12 @@
       <div class="frame" aria-hidden="true">
         <div class="halo"></div>
         <div class="bleed">
-          {#key artKey}<div class="layer" in:fade={{ duration: 900 }} out:fade={{ duration: 900 }}>
-              {#if session?.current && !session.preview}<Thumbnail artKey={session.current.artKey} label="" />{/if}
+          {#key session?.preview ? null : heldArt}<div
+              class="layer"
+              in:fade={{ duration: 900 }}
+              out:fade={{ duration: 900 }}
+            >
+              {#if session?.current && !session.preview}<Thumbnail artKey={heldArt} label="" />{/if}
             </div>{/key}
         </div>
         <div
@@ -430,13 +446,13 @@
           data-album-key={session?.current?.albumKey}
         >
           <span class="edge"></span><span class="sheen"></span>{#key pulse}{#if pulse > 0}<span class="flash"
-              ></span>{/if}{/key}{#key session?.preview ? 'preview' : artKey}<div
+              ></span>{/if}{/key}{#key session?.preview ? 'preview' : heldArt}<div
               class="layer"
               in:fade={{ duration: 700 }}
               out:fade={{ duration: 500 }}
             >
               {#if session?.preview}<span class="preview"><Icon name="play" size={64} /></span>{:else}<Thumbnail
-                  artKey={session?.current?.artKey ?? null}
+                  artKey={heldArt}
                   label={session?.current?.album ?? ''}
                 />{/if}
             </div>{/key}

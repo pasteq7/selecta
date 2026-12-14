@@ -237,7 +237,13 @@
           </div>
           <div>
             <dt>Tracks</dt>
-            <dd>{data.tracks.toLocaleString()}</dd>
+            <dd>
+              {data.tracks.toLocaleString()}{#if data.likedInRange}<small
+                  title="Tracks you liked in this range that are still liked"
+                >
+                  {data.likedInRange.toLocaleString()} liked
+                </small>{/if}
+            </dd>
           </div>
           <div>
             <dt>Artists</dt>

@@ -66,6 +66,16 @@ export type Summary = {
   /** Played often or liked, and not for `quietDays`; ignores the range. */
   goneQuiet: RediscoverTrack[];
   quietDays: number;
+  /** Liked tracks still in the library. */
+  likedTracks: number;
+  /** Of those, liked within the range (likes from before like times were kept never are). */
+  likedInRange: number;
+  /** Standing likes per local day they were made (null = before like times were kept), oldest first. */
+  likes: { day: number | null; tracks: number }[];
+  /** Played `oftenPlays` times or more and not liked, most played first; ignores the range.
+   * `awayDays` is days since the last play. */
+  notLiked: RediscoverTrack[];
+  oftenPlays: number;
 };
 
 export type Range = 'week' | 'month' | 'year' | 'all';

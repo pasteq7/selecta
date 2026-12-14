@@ -1,11 +1,23 @@
+<script module lang="ts">
+  let charts = 0;
+</script>
+
 <script lang="ts">
   import type { Summary } from './lib/stats';
   import { plural, size, tzOffset } from './lib/statsFormat';
   import './stats-shared.css';
 
-  // How the library grew in Selecta: running totals of what it added, as one quiet area. Days
+  // How the library grew in Selecta (library: running totals of what it added), or how your
+  // likes did (likes: likes that still stand, by when you made them), as one quiet area. Days
   // for a short history, weeks within two years, months after that.
-  let { growth }: { growth: Summary['growth'] } = $props();
+  let {
+    growth,
+    kind = 'library',
+  }: { growth: (Summary['likes'][number] & Partial<Summary['growth'][number]>)[]; kind?: 'library' | 'likes' } =
+    $props();
+  const likes = $derived(kind === 'likes');
+  const verb = $derived(likes ? 'liked' : 'added');
+  const fill = `growth-fill-${++charts}`;
 
   type Unit = 'day' | 'week' | 'month';
   type Point = { at: number; total: number; tracks: number; albums: number; bytes: number };
@@ -54,8 +66,8 @@
       const at = bucket(g.day, unit);
       const p = sums.get(at) ?? { at, total: 0, tracks: 0, albums: 0, bytes: 0 };
       p.tracks += g.tracks;
-      p.albums += g.albums;
-      p.bytes += g.bytes;
+      p.albums += g.albums ?? 0;
+      p.bytes += g.bytes ?? 0;
       sums.set(at, p);
     }
     let total = growth.filter((g) => g.day === null).reduce((n, g) => n + g.tracks, 0);
@@ -68,8 +80,9 @@
     }
     return out;
   });
-  // What arrived after the first scan, which brought in the library as it was.
-  const since = $derived(first === null ? 0 : dated.reduce((n, g) => n + (g.day > first ? g.tracks : 0), 0));
+  // What arrived after the first scan, which brought in the library as it was. Every dated like
+  // counts: the first day of likes is no bulk import.
+  const since = $derived(first === null ? 0 : dated.reduce((n, g) => n + (likes || g.day > first ? g.tracks : 0), 0));
   const top = $derived(Math.max(1, ...points.map((p) => p.total)) * 1.08);
   const W = 1000,
     H = 100;
@@ -105,15 +118,15 @@
     active = Math.min(last, Math.max(0, next));
   }
   const describe = (p: Point) =>
-    `${label(p.at, unit, true)}: ${plural(p.total, 'track')}, ${p.tracks ? `${p.tracks.toLocaleString()} added` : 'nothing added'}`;
+    `${label(p.at, unit, true)}: ${plural(p.total, 'track')}, ${p.tracks ? `${p.tracks.toLocaleString()} ${verb}` : `nothing ${verb}`}`;
 </script>
 
 {#if tracks}
   <section class="panel">
     <div class="head">
-      <h2>Growth</h2>
+      <h2>{likes ? 'Likes' : 'Growth'}</h2>
       {#if first !== null}<span class="hint">
-          {since ? `${plural(since, 'track')} added since ${label(first, 'day')}` : `Since ${label(first, 'day')}`}
+          {since ? `${plural(since, 'track')} ${verb} since ${label(first, 'day')}` : `Since ${label(first, 'day')}`}
         </span>{/if}
     </div>
     {#if points.length > 1}<div
@@ -121,7 +134,7 @@
         bind:this={plot}
         role="slider"
         tabindex="0"
-        aria-label={`Library size by ${unit}`}
+        aria-label={`${likes ? 'Liked tracks' : 'Library size'} by ${unit}`}
         aria-valuemin={0}
         aria-valuemax={points.length - 1}
         aria-valuenow={active ?? points.length - 1}
@@ -133,12 +146,12 @@
       >
         <svg viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" aria-hidden="true">
           <defs>
-            <linearGradient id="growth-fill" x1="0" y1="0" x2="0" y2="1">
+            <linearGradient id={fill} x1="0" y1="0" x2="0" y2="1">
               <stop offset="0" stop-color="var(--accent)" stop-opacity="0.16" />
               <stop offset="1" stop-color="var(--accent)" stop-opacity="0" />
             </linearGradient>
           </defs>
-          <path class="area" d={area} fill="url(#growth-fill)" />
+          <path class="area" d={area} fill={`url(#${fill})`} />
           <path class="line" d={line} />
         </svg>
         {#if shown && active !== null}
@@ -149,9 +162,10 @@
             <span class="tip-when">{label(shown.at, unit, true)}</span>
             <strong>{plural(shown.total, 'track')}</strong>
             <span class="tip-added">
-              {#if shown.tracks}+{shown.tracks.toLocaleString()} added{shown.albums
-                  ? ` · ${plural(shown.albums, 'album')}`
-                  : ''} · {size(shown.bytes)}{:else}Nothing added{/if}
+              {#if shown.tracks}+{shown.tracks.toLocaleString()}
+                {verb}{shown.albums ? ` · ${plural(shown.albums, 'album')}` : ''}{shown.bytes
+                  ? ` · ${size(shown.bytes)}`
+                  : ''}{:else}Nothing {verb}{/if}
             </span>
           </div>
         {/if}
@@ -160,9 +174,13 @@
         <span>{label(points[0].at, unit)}</span><span>{label(points.at(-1)!.at, unit)}</span>
       </div>
     {:else}<p class="quiet">
-        {first === null
-          ? 'Growth starts with the next music Selecta adds.'
-          : 'Growth shows here as Selecta adds more music.'}
+        {likes
+          ? first === null
+            ? 'Likes over time start with the next track you like.'
+            : 'Likes over time show here as you like more tracks.'
+          : first === null
+            ? 'Growth starts with the next music Selecta adds.'
+            : 'Growth shows here as Selecta adds more music.'}
       </p>{/if}
   </section>
 {/if}

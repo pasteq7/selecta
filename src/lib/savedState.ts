@@ -39,7 +39,15 @@ export const savedUnknownGenre = saved.unknownGenre === true;
 
 // Playlists tab state remembered between launches (localStorage `selecta.playlists`): what the tab shows,
 // the grid's scroll position and where each playlist was left.
-export type PlaylistPlace = { view: View; sort: Sort; descending: boolean; offset: number; scroll: number };
+// `relative`: saved before the scroll area spanned the whole collection, so `scroll` counts from the window at `offset`.
+export type PlaylistPlace = {
+  view: View;
+  sort: Sort;
+  descending: boolean;
+  offset: number;
+  scroll: number;
+  relative?: boolean;
+};
 const views: readonly View[] = ['albums', 'artists', 'tracks', 'folders'];
 const sorts: readonly Sort[] = [
   'album',
@@ -86,6 +94,7 @@ for (const entry of Array.isArray(playlistsSaved.places) ? playlistsSaved.places
     descending: place.descending === true,
     offset: count(place.offset),
     scroll: count(place.scroll),
+    relative: place.spans !== true,
   });
 }
 
@@ -112,6 +121,7 @@ export type LibraryPlace = {
   offset: number;
   scroll: number;
   expanded: string | null;
+  relative?: boolean;
 };
 
 function readLibrary(): LibraryPlace | null {
@@ -143,6 +153,7 @@ function readLibrary(): LibraryPlace | null {
       offset: Math.floor(count(value.offset)),
       scroll: count(value.scroll),
       expanded: typeof value.expanded === 'string' ? value.expanded : null,
+      relative: value.spans !== true,
     };
   } catch {
     return null;

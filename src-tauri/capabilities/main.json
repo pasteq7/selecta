@@ -36,6 +36,7 @@
     "allow-save-personal",
     "allow-enqueue-library",
     "allow-queue-page",
+    "allow-queue-neighbour-art",
     "allow-edit-queue",
     "allow-audio-devices",
     "allow-locate-track",

@@ -1,4 +1,6 @@
 <script lang="ts">
+  import Skeleton from './Skeleton.svelte';
+  import Busy from './Busy.svelte';
   import { likeFx } from './lib/likeFx';
   import { artistNames, isCompilation, splitCredits } from './lib/credits';
   import { onMount, tick, untrack } from 'svelte';
@@ -37,6 +39,7 @@
     onplay,
     onlike,
     onpage,
+    oncolumns,
   }: {
     movingWindow?: boolean;
     // The list is jumping to the playing track behind a fade: the library places it, so the grid neither holds nor reveals.
@@ -60,6 +63,8 @@
     onplay: (g: Group, id?: number) => void;
     onlike: (id: number, liked: boolean) => void;
     onpage: (g: Group, at: number) => void;
+    // The library sizes its spacers and aligns its windows to whole rows of this many columns.
+    oncolumns?: (columns: number) => void;
   } = $props();
   const inlineReady = $derived(!!inline);
   // Keep the previous album's tracks on screen (dimmed) while the next album loads, so the open band doesn't collapse and regrow.
@@ -170,6 +175,7 @@
     };
   }
   const columns = $derived(Math.max(1, Math.floor((width + padding) / (size + padding))));
+  $effect(() => oncolumns?.(columns));
   const selected = $derived(groups.findIndex((g) => g.key === expanded));
   // Switching straight to another open album reflows the grid once. Keep the clicked cover where it was under the pointer,
   // then play the change as one motion: the old band folds shut where it was, the new one unfolds under the click, and
@@ -426,7 +432,9 @@
       );
   }
   async function closed() {
-    if (expanded === null) layoutAfter = -1;
+    if (selected < 0) layoutAfter = -1;
+    // Still open, its row only left the loaded window: the library keeps its place, and nothing should move.
+    if (expanded !== null) return;
     await tick();
     revealCollection(
       document.activeElement instanceof HTMLElement && grid.contains(document.activeElement)
@@ -570,7 +578,7 @@
           </div>
           <button class="close-album" aria-label="Close album tracks" onclick={close}>×</button>
         </header>
-        {#if loading && !shown}<p role="status">Loading tracks…</p>{:else if shown}
+        {#if loading && !shown}<Skeleton count={Math.min(album.count, 8)} label="Loading tracks" />{:else if shown}
           <div
             class="track-rows"
             class:stale
@@ -646,7 +654,7 @@
           </div>
           {#if error}<p role="alert">{error}</p>
             <button onclick={() => onpage(album, offset)}>Retry</button>{/if}
-          {#if loading && !stale}<p class="album-loading" role="status">Loading tracks…</p>{/if}
+          {#if loading && !stale}<Busy size="small" label="Loading more tracks" />{/if}
         {:else if error}<p role="alert">{error}</p>
           <button onclick={() => onpage(album, offset)}>Retry</button>{/if}
       </div>
@@ -767,6 +775,7 @@
     --album-ink: color-mix(in srgb, var(--ink) 96%, var(--album-color));
     --album-muted: color-mix(in srgb, var(--album-ink) 80%, var(--album-surface));
     --album-emphasis: color-mix(in srgb, var(--album-ink) 94%, var(--album-surface));
+    --busy-color: var(--album-emphasis);
     grid-column: 1/-1;
     display: grid;
     grid-template-columns: clamp(120px, 30%, 340px) minmax(0, 1fr);
@@ -1183,10 +1192,6 @@
   }
   .album-track .track-like[aria-pressed='true'] {
     color: var(--album-emphasis);
-  }
-  .album-loading {
-    font-size: 11px;
-    color: var(--album-muted);
   }
   .album-cover {
     position: relative;

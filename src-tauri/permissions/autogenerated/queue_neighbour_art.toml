@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-queue-neighbour-art"
+description = "Enables the queue_neighbour_art command without any pre-configured scope."
+commands.allow = ["queue_neighbour_art"]
+
+[[permission]]
+identifier = "deny-queue-neighbour-art"
+description = "Denies the queue_neighbour_art command without any pre-configured scope."
+commands.deny = ["queue_neighbour_art"]

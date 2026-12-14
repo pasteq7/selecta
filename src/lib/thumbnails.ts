@@ -112,6 +112,16 @@ export function prefetchArtwork(key: string, cssPixels: number): () => void {
   return thumbnail(key, artworkSize(cssPixels * devicePixelRatio), 0, () => {});
 }
 
+// Calls `done` once `key` is decoded at `cssPixels` (or has failed to load), at once when it already is, so a cover
+// can stay on the old art until the new one can replace it without a blank frame. High priority; returns the cancel.
+export function whenArtworkReady(key: string, cssPixels: number, done: () => void): () => void {
+  if (!/^[a-f0-9]{64}$/.test(key)) {
+    done();
+    return () => {};
+  }
+  return thumbnail(key, artworkSize(cssPixels * devicePixelRatio), 1, done, done);
+}
+
 /** URL of the largest already-decoded size of `key`, if any. */
 export function largestCachedArtwork(key: string): string | null {
   for (const size of [...artworkSizes].reverse()) {

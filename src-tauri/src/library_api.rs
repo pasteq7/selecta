@@ -331,6 +331,21 @@ pub async fn queue_page(
     .await
 }
 #[tauri::command]
+pub async fn queue_neighbour_art(
+    window: tauri::WebviewWindow,
+    state: tauri::State<'_, Runtime>,
+) -> Result<[Option<String>; 2], Fault> {
+    caller(&window)?;
+    let lib = state.lib.clone();
+    let s = state.session.clone();
+    blocking(move || {
+        s.lock()
+            .map_err(|_| "Player unavailable".to_owned())?
+            .neighbour_art(&lib)
+    })
+    .await
+}
+#[tauri::command]
 pub async fn edit_queue(
     window: tauri::WebviewWindow,
     state: tauri::State<'_, Runtime>,

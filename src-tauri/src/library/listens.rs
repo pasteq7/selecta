@@ -195,6 +195,16 @@ const GROWTH_SQL: &str = "WITH t AS (SELECT album_key,size,duration,CASE WHEN ad
     UNION ALL SELECT CASE WHEN count(a)=count(*) THEN min(a) END,0,1,0,0 FROM t GROUP BY album_key)
   SELECT (a+?1)/86400*86400 AS d,sum(tracks),sum(albums),sum(bytes),sum(seconds) FROM joined GROUP BY d ORDER BY d";
 
+/// Liked tracks per local day (`?1` = UTC offset) by when they were last liked; `day` is NULL
+/// for tracks liked before like times were kept. Only likes that still stand on tracks still
+/// in the library count: unliking clears the time, so this can only grow.
+const LIKES_SQL: &str =
+    "SELECT CASE WHEN liked_at>0 THEN (liked_at+?1)/86400*86400 END AS d,count(*)
+    FROM library_tracks WHERE removed=0 AND favorite=1 GROUP BY d ORDER BY d";
+
+/// Plays that make a track you haven't liked worth suggesting in Stats.
+const OFTEN_PLAYS: i64 = 5;
+
 /// Bounded listening summary since `from` (Unix seconds, 0 = all time); `offset` is the
 /// viewer's UTC offset in seconds so days and hours are local.
 pub fn stats(lib: &Library, from: i64, to: Option<i64>, offset: i64) -> Result<serde_json::Value> {
@@ -364,6 +374,26 @@ pub fn stats(lib: &Library, from: i64, to: Option<i64>, offset: i64) -> Result<s
         &[&now, &QUIET_DAYS],
         &rediscovered,
     )?;
+    // Played often and never liked: the likes you haven't given yet, most played first.
+    let not_liked = rows(
+        "SELECT t.id,t.title,t.artist,t.album,t.art_key,t.album_key,s.plays,coalesce(s.last_played,0),
+         (?1-coalesce(s.last_played,?1))/86400,t.album_artist
+         FROM track_stats s JOIN library_tracks t ON t.id=s.track_id AND t.removed=0 AND t.favorite=0
+         WHERE s.plays>=?2 ORDER BY s.plays DESC,s.last_played DESC,t.id LIMIT 50",
+        &[&now, &OFTEN_PLAYS],
+        &rediscovered,
+    )?;
+    let likes = rows(LIKES_SQL, &[&offset], &|r| {
+        Ok(serde_json::json!({"day":r.get::<_,Option<i64>>(0)?,"tracks":r.get::<_,i64>(1)?}))
+    })?;
+    let (liked_tracks, liked_in_range): (i64, i64) = db
+        .query_row(
+            "SELECT count(*),count(CASE WHEN liked_at>=?1 AND liked_at<?2 AND liked_at>0 THEN 1 END)
+             FROM library_tracks WHERE removed=0 AND favorite=1",
+            [from, to],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .map_err(err)?;
     let since: Option<i64> = db
         .query_row("SELECT min(started_at) FROM listens", [], |r| r.get(0))
         .map_err(err)?;
@@ -376,6 +406,8 @@ pub fn stats(lib: &Library, from: i64, to: Option<i64>, offset: i64) -> Result<s
         "topTracks": top_tracks, "topArtists": top_artists, "topAlbums": top_albums, "topGenres": top_genres,
         "hours": hours, "daily": daily, "monthly": monthly, "formats": formats, "growth": growth,
         "backAgain": back_again, "goneQuiet": gone_quiet, "quietDays": QUIET_DAYS,
+        "likedTracks": liked_tracks, "likedInRange": liked_in_range, "likes": likes,
+        "notLiked": not_liked, "oftenPlays": OFTEN_PLAYS,
     }))
 }
 
@@ -542,6 +574,64 @@ mod tests {
         assert_eq!(row(2), (Some(day + 86_400), 1, 0));
         assert_eq!(growth[1]["bytes"], 2000);
         assert_eq!(growth.as_array().unwrap().len(), 3);
+        let _ = std::fs::remove_dir_all(profile);
+    }
+    #[test]
+    fn likes_count_standing_likes_by_local_day_and_suggest_unliked_favourites() {
+        let profile = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(format!(
+            "../.local/tests/likes-{}-{}",
+            std::process::id(),
+            now()
+        ));
+        let lib = Library::new(&profile).unwrap();
+        let db = lib.connect().unwrap();
+        db.execute_batch(
+            "INSERT INTO roots(id,path,path_key,label,status) VALUES(1,'r','r','r','ok');
+            INSERT INTO folders(id,root_id,relative,path_key,name) VALUES(1,1,'','','f');",
+        )
+        .unwrap();
+        let day = 1_704_067_200; // 2024-01-01 00:00 UTC
+                                 // (id, liked, liked_at, removed)
+        for (id, liked, at, removed) in [
+            (1, 1, 0, 0),               // liked before like times were kept
+            (2, 1, day + 23 * 3600, 0), // the next day at UTC+2
+            (3, 1, day + 10 * 3600, 0),
+            (4, 1, day + 11 * 3600, 1), // removed tracks don't count
+            (5, 0, 0, 0),
+            (6, 0, 0, 0),
+            (7, 1, day + 12 * 3600, 0),
+        ] {
+            db.execute("INSERT INTO library_tracks(id,root_id,folder_id,relative,path_key,folder_key,size,mtime,created,title,artist,album,album_artist,genre,format,metadata_status,album_key,edition,title_sort,artist_sort,album_sort,genre_sort,search_text,seen,removed,favorite,liked_at,added_at) VALUES(?1,1,1,?1,?1,'',0,'','',?1,'x','b','x','','flac','ok','k','','t','x','b','','t',1,?4,?2,?3,1)",
+                rusqlite::params![id, liked, at, removed]).unwrap();
+        }
+        // Played often: 5 (not liked, 6 plays), 7 (liked, 9 plays). Track 6 has too few plays.
+        let last = unix_now() - 3 * DAY;
+        db.execute_batch(&format!(
+            "INSERT INTO track_stats(track_id,plays,last_played) VALUES(5,6,{last}),(6,{},{last}),(7,9,{last});",
+            OFTEN_PLAYS - 1
+        ))
+        .unwrap();
+        drop(db);
+        let summary = stats(&lib, day + 11 * 3600, None, 2 * 3600).unwrap();
+        assert_eq!(summary["likedTracks"], 4);
+        // Liked in the range: 2 and 7; 3 was liked before it, 1 has no time, 4 is gone.
+        assert_eq!(summary["likedInRange"], 2);
+        let likes = summary["likes"].as_array().unwrap();
+        let row = |i: usize| {
+            (
+                likes[i]["day"].as_i64(),
+                likes[i]["tracks"].as_i64().unwrap(),
+            )
+        };
+        assert_eq!(likes.len(), 3);
+        assert_eq!(row(0), (None, 1));
+        assert_eq!(row(1), (Some(day), 2));
+        assert_eq!(row(2), (Some(day + 86_400), 1));
+        let not_liked = summary["notLiked"].as_array().unwrap();
+        assert_eq!(not_liked.len(), 1);
+        assert_eq!(not_liked[0]["id"], 5);
+        assert_eq!(not_liked[0]["plays"], 6);
+        assert_eq!(not_liked[0]["awayDays"], 3);
         let _ = std::fs::remove_dir_all(profile);
     }
     #[test]

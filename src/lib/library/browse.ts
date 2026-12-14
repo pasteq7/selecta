@@ -9,6 +9,18 @@ import {
   slideHighlight,
 } from '../collectionScroll';
 import { libraryChanged, libraryWindow } from '../libraryPages';
+import {
+  align,
+  anchorOf,
+  loadedCount,
+  measure,
+  pageLimit,
+  perRow,
+  restoreAnchor,
+  rowAt,
+  windowCount,
+  type Anchor,
+} from '../collectionSpace';
 import { albumArrivals } from '../albumArrivals';
 import { emptyFilter, message, type Filter, type Request, type Page, type Group, type GroupFilter } from '../types';
 import { lib } from './store.svelte';
@@ -145,7 +157,8 @@ export async function reveal(id: number, clear = false, ensureAlbum = false, fre
           lib.inline = null;
           lib.inlineRequest++;
         }
-        lib.offset = at.offset;
+        // A third of the window before the track, so the rows just above it are already there.
+        lib.offset = align(at.offset - Math.floor(windowCount() / 3));
         await load(false, clear ? 'reveal current track' : 'follow playing track');
       }
       if (!current()) return;
@@ -268,27 +281,54 @@ export function request(
   };
 }
 
+// Keeps the loaded window over what the reader sees. The spacers around it hold every other row's place, so a window
+// can be swapped for any other without moving the view: scrolling on loads the rows ahead, and a drag or jump far
+// away loads the rows where it lands once the scrollbar comes to rest.
 export function lazyCollection(node: HTMLElement) {
   let frame = 0;
+  let quiet = 0;
+  // The scrollbar has rested since it last moved: a far window may load now.
+  let settled = false;
+  let anchor: Anchor | null = null;
   const pump = () => {
     cancelAnimationFrame(frame);
     frame = requestAnimationFrame(() => {
+      if (lib.screen !== 'library' || !lib.page) return;
+      measure(node);
+      if (!lib.movingWindow && !glide.active) anchor = anchorOf(node);
       if (
         glide.active ||
         lib.navigating ||
         lib.loading ||
         lib.loadingWindow ||
+        lib.synchronizing ||
         lib.liking ||
-        lib.windowError ||
-        lib.screen !== 'library' ||
-        !lib.page
+        lib.windowError
       )
         return;
-      const count = lib.view === 'tracks' ? lib.page.tracks.length : lib.page.groups.length;
-      if (lib.offset > 0 && node.scrollTop < 140) void fetchWindow(-1, node);
-      else if (lib.offset + count < lib.page.total && node.scrollHeight - node.scrollTop - node.clientHeight < 350)
-        void fetchWindow(1, node);
+      const want = wantedWindow(node);
+      clearTimeout(quiet);
+      if (!want) return;
+      // Far from the loaded rows (dragging the scrollbar): wait for the scrollbar to settle instead of loading every
+      // place it passes.
+      if (want.far && !settled)
+        quiet = window.setTimeout(() => {
+          settled = true;
+          pump();
+        }, 90);
+      else void fetchWindow(want.start, node);
     });
+  };
+  const scrolled = () => {
+    settled = false;
+    pump();
+  };
+  // Another scale, width or cover size changes every row's height and the spacers with it: the row at the top stays put.
+  const relayout = () => {
+    const held = anchor;
+    if (lib.screen !== 'library' || !lib.page || lib.movingWindow || glide.active) return pump();
+    if (measure(node)) void tick().then(() => restoreAnchor(node, held));
+    pump();
   };
   lib.pumpWindow = pump;
   // Coming back from another tab: put the view back exactly where it was left, with no further movement.
@@ -298,7 +338,8 @@ export function lazyCollection(node: HTMLElement) {
   let tries = 0;
   let back = 0;
   const settle = () => {
-    if (Math.abs(node.scrollTop - target) > 1 && tries++ < 12) {
+    if (Math.abs(node.scrollTop - target) > 1 && tries++ < 30) {
+      measure(node);
       node.scrollTop = target;
       back = requestAnimationFrame(settle);
     } else restoring = false;
@@ -311,88 +352,115 @@ export function lazyCollection(node: HTMLElement) {
     else libraryScrolled();
   };
   node.addEventListener('scroll', remember, { passive: true });
-  node.addEventListener('scroll', pump, { passive: true });
-  const observer = new ResizeObserver(pump);
+  node.addEventListener('scroll', scrolled, { passive: true });
+  const observer = new ResizeObserver(relayout);
   observer.observe(node);
+  const content = node.querySelector('.collection-list');
+  if (content) observer.observe(content);
   pump();
   return {
     destroy() {
       node.removeEventListener('scroll', remember);
       cancelAnimationFrame(back);
       cancelAnimationFrame(frame);
-      node.removeEventListener('scroll', pump);
+      clearTimeout(quiet);
+      node.removeEventListener('scroll', scrolled);
       observer.disconnect();
       if (lib.pumpWindow === pump) lib.pumpWindow = undefined;
     },
   };
 }
 
-export async function fetchWindow(direction: number, node: HTMLElement) {
+// The window the view needs, or null when the loaded one covers the screen and one more screen on either side.
+// A new window is centred on the screen; `far` when it shares no rows with the loaded one.
+function wantedWindow(node: HTMLElement) {
+  const page = lib.page;
+  if (!page || lib.pitch <= 0) return null;
+  const n = perRow();
+  const rows = Math.ceil(page.total / n),
+    first = Math.floor(lib.offset / n),
+    loaded = Math.ceil(loadedCount() / n);
+  const top = rowAt(node.scrollTop),
+    bottom = rowAt(node.scrollTop + node.clientHeight);
+  const margin = Math.ceil(node.clientHeight / lib.pitch);
+  if (Math.max(0, top - margin) >= first && Math.min(rows - 1, bottom + margin) < first + loaded) return null;
+  const span = windowCount(node.clientHeight) / n;
+  const start = Math.max(0, Math.min(Math.round((top + bottom) / 2 - span / 2), rows - span));
+  if (start === first && loaded >= Math.min(span, rows - first)) return null;
+  return { start: start * n, far: start + span <= first || start >= first + loaded };
+}
+
+/** The album grid's column count changed: windows start at whole rows of the new count. */
+export function setColumns(columns: number) {
+  if (columns === lib.columns) return;
+  lib.columns = columns;
+  if (lib.view !== 'albums' || !lib.page || lib.loading) return;
+  // Drop the albums before the first whole row; the loader brings them back with their row if the view needs them.
+  const drop = (columns - (lib.offset % columns)) % columns;
+  if (drop && drop < lib.page.groups.length) {
+    lib.offset += drop;
+    lib.page = { ...lib.page, groups: lib.page.groups.slice(drop) };
+  }
+  lib.pumpWindow?.();
+}
+
+/** Loads the window starting at `start`, keeping the rows it shares with the loaded one. */
+export async function fetchWindow(start: number, node: HTMLElement) {
   if (!lib.page || lib.loadingWindow || lib.loading || lib.synchronizing) return;
-  const count = lib.view === 'tracks' ? lib.page.tracks.length : lib.page.groups.length;
-  const at = direction > 0 ? lib.offset + count : Math.max(0, lib.offset - 50);
-  if ((direction > 0 && at >= lib.page.total) || (direction < 0 && lib.offset === 0)) return;
+  start = align(start);
+  const end = Math.min(lib.page.total, start + windowCount(node.clientHeight));
+  const from = lib.offset,
+    to = lib.offset + loadedCount();
+  if (start >= end) return;
   const generation = lib.windowGeneration;
-  const req = request(null, at);
-  if (direction < 0) req.limit = lib.offset - at;
+  const stale = () => generation !== lib.windowGeneration || !lib.active || !lib.page;
   lib.loadingWindow = true;
   lib.windowError = '';
-  const selector = '.album-cover,.group-open,tr[data-track-id]';
+  // The open album's band height must be known before its row can leave the window.
+  measure(node);
   try {
-    const next = await invoke<Page>('browse_library', { request: req });
-    // Swap rows only at rest, and take the anchor then, so a reveal glide is never cut short.
+    const overlap = Math.max(start, from) < Math.min(end, to);
+    const fetch = async (a: number, b: number) => {
+      if (a >= b) return null;
+      const req = request(null, a);
+      req.limit = Math.min(pageLimit, b - a);
+      return libraryWindow(req, b - a, stale);
+    };
+    const before = await fetch(start, overlap ? from : end);
+    const after = overlap ? await fetch(to, end) : null;
+    // Swap rows only at rest, so a reveal glide is never cut short.
     await glideSettled();
-    if (generation !== lib.windowGeneration || !lib.active || !lib.page) return;
-    const viewport = node.getBoundingClientRect();
-    const anchor = Array.from(node.querySelectorAll<HTMLElement>(selector)).find((element) => {
-      const rect = element.getBoundingClientRect();
-      return rect.bottom > viewport.top + 1 && rect.top < viewport.bottom;
-    });
-    const key = anchor?.dataset.key ?? anchor?.dataset.trackId;
-    const top = anchor?.getBoundingClientRect().top;
-    const oldScroll = node.scrollTop;
-    const glides = glide.count;
+    if (stale() || !lib.page) return;
+    const pick = (page: Page | null) => (!page ? [] : lib.view === 'tracks' ? page.tracks : page.groups);
+    const kept = overlap ? pick(lib.page).slice(Math.max(start, from) - from, Math.min(end, to) - from) : [];
+    const items = [...pick(before), ...kept, ...pick(after)];
+    const next = after ?? before!;
     lib.movingWindow = true;
-    const tracks =
-      lib.view === 'tracks'
-        ? direction > 0
-          ? [...lib.page.tracks, ...next.tracks]
-          : [...next.tracks, ...lib.page.tracks]
-        : [];
-    const groups =
-      lib.view !== 'tracks'
-        ? direction > 0
-          ? [...lib.page.groups, ...next.groups]
-          : [...next.groups, ...lib.page.groups]
-        : [];
-    const rows = tracks.length || groups.length;
-    let start = direction > 0 ? lib.offset : at;
-    if (rows > 150) {
-      if (direction > 0) {
-        start += rows - 150;
-        tracks.splice(0, Math.max(0, tracks.length - 150));
-        groups.splice(0, Math.max(0, groups.length - 150));
-      } else {
-        tracks.splice(150);
-        groups.splice(150);
-      }
-    }
     lib.offset = start;
-    lib.page = { ...next, tracks, groups };
-    if (lib.expanded && !groups.some((group) => group.key === lib.expanded) && lib.view !== 'tracks') {
+    lib.page = {
+      ...next,
+      tracks: lib.view === 'tracks' ? (items as Page['tracks']) : [],
+      groups: lib.view === 'tracks' ? [] : (items as Page['groups']),
+    };
+    // The spacers hold every row in place; App keeps the top row still against any fraction the measured pitch missed.
+    await tick();
+    // The open album's place came round again without it: it is gone from the library, so it closes.
+    const r = lib.reserved;
+    if (
+      r &&
+      lib.expanded === r.key &&
+      r.index >= start &&
+      r.index < start + items.length &&
+      !lib.page.groups.some((g) => g.key === r.key)
+    ) {
       lib.expanded = null;
       lib.inline = null;
+      lib.inlineRequest++;
+      lib.reserved = null;
     }
-    await tick();
-    await new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
-    const retained = Array.from(node.querySelectorAll<HTMLElement>(selector)).find(
-      (element) => (element.dataset.key ?? element.dataset.trackId) === key
-    );
-    // A glide that began after the swap already measured the new layout; restoring would cancel it.
-    if (retained && top !== undefined && glides === glide.count) {
-      const scale = node.getBoundingClientRect().height / Math.max(1, node.clientHeight);
-      node.scrollTop = oldScroll + (retained.getBoundingClientRect().top - top) / scale;
-    }
+    // The open album is back in the window with tracks from before a library change: bring them up to date.
+    if (lib.inline && lib.page.groups.some((g) => g.key === lib.expanded) && lib.inline.revision !== lib.page.revision)
+      setTimeout(() => void synchronizeCollection(), 0);
   } catch (e) {
     if (generation === lib.windowGeneration) {
       if (libraryChanged(e)) {
@@ -421,25 +489,38 @@ export async function load(reset = false, action = 'browse', began = performance
     lib.inline = null;
     lib.inlineRequest++;
   }
+  // A saved place, a reveal or another column count may leave the offset mid-row.
+  lib.offset = align(lib.offset);
   const req = request(null, lib.offset, reset ? null : (lib.page?.revision ?? null));
+  const count = windowCount();
+  req.limit = Math.min(pageLimit, count);
   const id = ++lib.browseEpoch;
+  const cancelled = () => !lib.active || id !== lib.browseEpoch;
   lib.loading = true;
   lib.error = '';
   try {
     let result: Page;
     try {
-      result = await invoke<Page>('browse_library', { request: req });
+      result = await libraryWindow(req, count, cancelled);
     } catch (e) {
       if (req.revision === null || !libraryChanged(e)) throw e;
-      if (!lib.active || id !== lib.browseEpoch) return;
+      if (cancelled()) return;
       req.revision = null;
-      result = await invoke<Page>('browse_library', { request: req });
+      result = await libraryWindow(req, count, cancelled);
     }
 
-    if (!lib.active || id !== lib.browseEpoch) return;
+    if (cancelled()) return;
     lib.page = result;
     lib.loading = false;
     await tick();
+    // Measured at once so the spacers are in place for whoever restores a scroll position next.
+    const node = document.querySelector<HTMLElement>('.results');
+    if (node) {
+      measure(node);
+      // The scroll area spans the whole collection: a new one starts at its top, not wherever the last one was.
+      if (reset) node.scrollTop = lib.libraryScroll = 0;
+      await tick();
+    }
     await new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
     lib.pumpWindow?.();
   } catch (e) {
@@ -490,9 +571,11 @@ export async function synchronizeCollection() {
     opened = lib.inlineRequest;
   const stale = () =>
     !lib.active || epoch !== lib.browseEpoch || generation !== lib.windowGeneration || opened !== lib.inlineRequest;
-  const rows = lib.view === 'tracks' ? lib.page.tracks.length : lib.page.groups.length;
+  const rows = loadedCount();
   // A window that reaches the end keeps reaching it, so an added album does not push the last one out of the grid.
-  const count = lib.offset + rows >= lib.page.total ? 150 : rows;
+  const count = Math.max(1, lib.offset + rows >= lib.page.total ? windowCount() : rows);
+  // An open album outside the window keeps its band's place; only one that was in it and is gone closes.
+  const openShown = !!lib.expanded && lib.page.groups.some((g) => g.key === lib.expanded);
   const retained = (req: Request, count: number) => libraryWindow(req, count, stale);
   try {
     for (let attempt = 0; ; attempt++) {
@@ -534,7 +617,7 @@ export async function synchronizeCollection() {
         const arrive = node && lib.view === 'albums' ? albumArrivals(node) : undefined;
         lib.page = next;
         lib.inline = nextInline;
-        if (lib.expanded && !group && lib.view !== 'tracks') {
+        if (lib.expanded && !group && openShown && lib.view !== 'tracks') {
           lib.expanded = null;
           lib.inline = null;
         }

@@ -6,8 +6,8 @@
   import './stats-shared.css';
 
   // One rediscovery card: tracks you came back to after a long break (back: follows the range),
-  // or favourites that have gone quiet (quiet: as of now). Until the history is long enough, the
-  // card says when it starts.
+  // favourites that have gone quiet (quiet: as of now), or tracks you play often and haven't
+  // liked (unliked: as of now). Until the history is long enough, back and quiet say when they start.
   let {
     kind,
     data,
@@ -16,7 +16,7 @@
     onplaytrack,
     onsave,
   }: {
-    kind: 'back' | 'quiet';
+    kind: 'back' | 'quiet' | 'unliked';
     data: Summary;
     rangeLabel?: string;
     disabled: boolean;
@@ -54,17 +54,27 @@
             ? 'Nothing came back after a long break in this range.'
             : `From ${opensLabel}, tracks you return to after ${away} away show here.`,
         }
-      : {
-          title: 'Gone quiet',
-          about: `Favourites not played in ${away}+`,
-          explain: `Tracks with 3 or more plays, or liked, that you haven't played for ${quietDays} days`,
-          tracks: data.goneQuiet ?? [],
-          meta: (t: RediscoverTrack) => `${span(t.awayDays)} ago`,
-          save: 'Gone quiet',
-          empty: ready
-            ? `None of your favourites have gone quiet.`
-            : `From ${opensLabel}, favourites you haven't played for ${away} show here.`,
-        }
+      : kind === 'unliked'
+        ? {
+            title: 'Played often, not liked',
+            about: `${data.oftenPlays ?? 5}+ plays`,
+            explain: `Tracks you have played ${data.oftenPlays ?? 5} or more times and haven't liked, most played first`,
+            tracks: data.notLiked ?? [],
+            meta: (t: RediscoverTrack) => plural(t.plays, 'play'),
+            save: 'Played often, not liked',
+            empty: `No track with ${data.oftenPlays ?? 5}+ plays is waiting for a like.`,
+          }
+        : {
+            title: 'Gone quiet',
+            about: `Favourites not played in ${away}+`,
+            explain: `Tracks with 3 or more plays, or liked, that you haven't played for ${quietDays} days`,
+            tracks: data.goneQuiet ?? [],
+            meta: (t: RediscoverTrack) => `${span(t.awayDays)} ago`,
+            save: 'Gone quiet',
+            empty: ready
+              ? `None of your favourites have gone quiet.`
+              : `From ${opensLabel}, favourites you haven't played for ${away} show here.`,
+          }
   );
 </script>
 

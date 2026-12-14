@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Busy from './Busy.svelte';
   import { onMount } from 'svelte';
   import { invoke } from '@tauri-apps/api/core';
   import Icon from './Icon.svelte';
@@ -170,6 +171,7 @@
       {#if notice}<p class="notice" role="status">{notice}</p>{/if}
     </div>{/if}
   <div class="body">
+    {#if loading && !splits.length}<Busy label="Looking for split albums" />{/if}
     {#if !loading && !error && !shown.length}<p class="empty">
         <Icon name="box" size={28} />{q ? 'Nothing matches your search.' : 'No split albums found.'}
       </p>{/if}
@@ -228,7 +230,7 @@
             </button>{/if}
         </div>
       </section>{/each}
-    {#if loading && splits.length}<p class="status" role="status">Loading…</p>
+    {#if loading && splits.length}<Busy size="small" label="Loading more split albums" />
     {:else if !loading && loaded < total && !q}<button class="more" onclick={() => void more()}>Show more</button>{/if}
   </div>
 </dialog>
@@ -338,11 +340,6 @@
     gap: 8px;
     margin: 60px 0;
     font-size: 12px;
-    color: var(--muted);
-  }
-  .status {
-    text-align: center;
-    font-size: 11px;
     color: var(--muted);
   }
   .more {

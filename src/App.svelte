@@ -80,8 +80,11 @@
     reveal,
     saved,
     scope,
+    setColumns,
     toggle,
   } from './lib/library/browse';
+  import { anchorOf, restoreAnchor, spaces, type Anchor } from './lib/collectionSpace';
+  import { glide } from './lib/collectionScroll';
   import { enqueue, like, play, playFilter, revealFolder } from './lib/library/playback';
   import { LIBRARY_CHANGED, onPush, watchVisibility } from './lib/push';
   import { shareLook } from './lib/look';
@@ -258,6 +261,21 @@
     lib.mixDialog = { context };
   }
   let results = $state<HTMLElement>();
+  // Spacers for the rows outside the loaded window. Whatever changes the space above (another window, row height or
+  // open album) leaves the row at the top of the screen where it was.
+  const space = $derived(spaces());
+  let held: Anchor | null = null;
+  $effect.pre(() => {
+    void space.above;
+    held = untrack(() => (results && !glide.active ? anchorOf(results) : null));
+  });
+  $effect(() => {
+    void space.above;
+    untrack(() => {
+      if (results && held && !glide.active) restoreAnchor(results, held);
+      held = null;
+    });
+  });
   const playTopTrack = (t: { id: number; title: string; albumKey: string | null }) =>
     t.albumKey && void playFilter({ group: { kind: 'album', key: t.albumKey } }, t.title, { startId: t.id });
   const saveTop = (ids: number[], name: string) =>
@@ -478,93 +496,113 @@
             data-loaded-offset={lib.offset}
             data-loaded-count={lib.page ? (lib.view === 'tracks' ? lib.page.tracks.length : lib.page.groups.length) : 0}
           >
-            <div class="scroll-edge" aria-hidden="true">{lib.offset > 0 ? 'Scroll up for earlier items' : ''}</div>
-            {#if lib.page && (lib.page.tracks.length || lib.page.groups.length)}
-              {#if lib.view === 'tracks'}<TrackTable
-                  tracks={lib.page.tracks}
-                  currentId={lib.currentId}
-                  onmove={lib.playlistId !== null &&
-                  !lib.openPlaylistRecord?.smart &&
-                  lib.sort === 'playlist' &&
-                  !lib.descending
-                    ? movePlaylistTrack
-                    : undefined}
-                  atEnd={lib.offset + lib.page.tracks.length >= lib.page.total}
-                  numberFrom={lib.playlistId !== null && lib.sort === 'playlist' && !lib.descending
-                    ? lib.offset
-                    : undefined}
-                  disabled={lib.locked || lib.loading}
-                  onplay={(id) => play(false, id)}
-                  onlike={like}
-                  onedit={(id) => (lib.editing = id)}
-                  onenqueue={(id) => enqueue(id)}
-                />
-              {:else if lib.view === 'albums'}<AlbumGrid
-                  padding={lib.collectionPadding}
-                  movingWindow={lib.movingWindow || lib.jumping}
-                  following={lib.jumping}
-                  artworkMode={lib.artworkMode}
-                  size={lib.coverSize}
-                  groups={lib.page.groups}
-                  expanded={lib.expanded}
-                  inline={lib.inline}
-                  loading={lib.inlineLoading}
-                  error={lib.inlineError}
-                  offset={lib.inlineOffset}
-                  currentId={lib.currentId}
-                  playingAlbum={lib.currentAlbum}
-                  ontheater={openTheater}
-                  disabled={lib.locked || lib.loading}
-                  onexpand={(g, at = 0) => {
-                    if (lib.expanded === g.key && at === 0 && !lib.inlineError) {
+            <div
+              class="collection-space"
+              aria-hidden="true"
+              data-view={lib.view}
+              style:height={`${space.above}px`}
+              style:--pitch={`${lib.pitch}px`}
+              style:--columns={lib.columns}
+              style:--gap={`${lib.collectionPadding}px`}
+            ></div>
+            <div class="collection-list">
+              {#if lib.page && (lib.page.tracks.length || lib.page.groups.length)}
+                {#if lib.view === 'tracks'}<TrackTable
+                    tracks={lib.page.tracks}
+                    currentId={lib.currentId}
+                    onmove={lib.playlistId !== null &&
+                    !lib.openPlaylistRecord?.smart &&
+                    lib.sort === 'playlist' &&
+                    !lib.descending
+                      ? movePlaylistTrack
+                      : undefined}
+                    atEnd={lib.offset + lib.page.tracks.length >= lib.page.total}
+                    numberFrom={lib.playlistId !== null && lib.sort === 'playlist' && !lib.descending
+                      ? lib.offset
+                      : undefined}
+                    disabled={lib.locked || lib.loading}
+                    onplay={(id) => play(false, id)}
+                    onlike={like}
+                    onedit={(id) => (lib.editing = id)}
+                    onenqueue={(id) => enqueue(id)}
+                  />
+                {:else if lib.view === 'albums'}<AlbumGrid
+                    padding={lib.collectionPadding}
+                    movingWindow={lib.movingWindow || lib.jumping}
+                    following={lib.jumping}
+                    artworkMode={lib.artworkMode}
+                    size={lib.coverSize}
+                    groups={lib.page.groups}
+                    expanded={lib.expanded}
+                    inline={lib.inline}
+                    loading={lib.inlineLoading}
+                    error={lib.inlineError}
+                    offset={lib.inlineOffset}
+                    currentId={lib.currentId}
+                    playingAlbum={lib.currentAlbum}
+                    ontheater={openTheater}
+                    disabled={lib.locked || lib.loading}
+                    onexpand={(g, at = 0) => {
+                      if (lib.expanded === g.key && at === 0 && !lib.inlineError) {
+                        lib.expanded = null;
+                        lib.inline = null;
+                        lib.inlineRequest++;
+                      } else void expand(g, at);
+                    }}
+                    onclose={() => {
                       lib.expanded = null;
                       lib.inline = null;
                       lib.inlineRequest++;
-                    } else void expand(g, at);
-                  }}
-                  onclose={() => {
-                    lib.expanded = null;
-                    lib.inline = null;
-                    lib.inlineRequest++;
-                  }}
-                  onplay={(g, id) => play(false, id ?? null, scope(g))}
-                  onlike={like}
-                  onpage={(g, at) => expand(g, at)}
-                />
-              {:else}<GroupList
-                  groups={lib.page.groups}
-                  view={lib.view}
-                  expanded={lib.expanded}
-                  inline={lib.inline}
-                  inlineLoading={lib.inlineLoading}
-                  inlineError={lib.inlineError}
-                  inlineOffset={lib.inlineOffset}
-                  bind:recursive={lib.recursive}
-                  currentId={lib.currentId}
+                    }}
+                    onplay={(g, id) => play(false, id ?? null, scope(g))}
+                    onlike={like}
+                    onpage={(g, at) => expand(g, at)}
+                    oncolumns={setColumns}
+                  />
+                {:else}<GroupList
+                    groups={lib.page.groups}
+                    view={lib.view}
+                    expanded={lib.expanded}
+                    inline={lib.inline}
+                    inlineLoading={lib.inlineLoading}
+                    inlineError={lib.inlineError}
+                    inlineOffset={lib.inlineOffset}
+                    bind:recursive={lib.recursive}
+                    currentId={lib.currentId}
+                    loading={lib.loading}
+                    blocked={lib.locked}
+                    ontoggle={toggle}
+                    onexpand={(group, at) => expand(group, at)}
+                    onplay={(shuffle, id, group) => play(shuffle, id, scope(group))}
+                    onlike={like}
+                    onedit={(id) => (lib.editing = id)}
+                    onenqueue={(id) => enqueue(id)}
+                  />{/if}
+              {:else}<LibraryEmpty
                   loading={lib.loading}
-                  blocked={lib.locked}
-                  ontoggle={toggle}
-                  onexpand={(group, at) => expand(group, at)}
-                  onplay={(shuffle, id, group) => play(shuffle, id, scope(group))}
-                  onlike={like}
-                  onedit={(id) => (lib.editing = id)}
-                  onenqueue={(id) => enqueue(id)}
+                  error={lib.error}
+                  hasRoots={lib.roots.length > 0}
+                  emptyPlaylist={lib.playlistId !== null && !lib.search}
+                  filtered={lib.filtered}
+                  running={lib.running}
+                  busy={!!lib.busy}
+                  onretry={() => void load(true, 'retry')}
+                  onaddroot={addRoot}
+                  onclear={clearFilters}
+                  onscan={() => startJob('scan')}
                 />{/if}
-            {:else}<LibraryEmpty
-                loading={lib.loading}
-                error={lib.error}
-                hasRoots={lib.roots.length > 0}
-                emptyPlaylist={lib.playlistId !== null && !lib.search}
-                filtered={lib.filtered}
-                running={lib.running}
-                busy={!!lib.busy}
-                onretry={() => void load(true, 'retry')}
-                onaddroot={addRoot}
-                onclear={clearFilters}
-                onscan={() => startJob('scan')}
-              />{/if}
+            </div>
+            <div
+              class="collection-space below"
+              aria-hidden="true"
+              data-view={lib.view}
+              style:height={`${space.below}px`}
+              style:--pitch={`${lib.pitch}px`}
+              style:--columns={lib.columns}
+              style:--gap={`${lib.collectionPadding}px`}
+            ></div>
             <div class="scroll-edge" aria-live="polite">
-              {#if lib.loadingWindow}Loading more…{:else if lib.windowError}<span role="alert">
+              {#if lib.windowError}<span role="alert">
                   {lib.windowError}
                 </span><button onclick={() => void load(true, 'refresh changed collection')}>
                   Refresh collection
@@ -822,6 +860,29 @@
   }
   .results.loading {
     opacity: 0.6;
+  }
+  /* Rows not loaded yet: faint placeholders at the rows' own pitch, seen while a drag outruns the loading. */
+  .collection-space {
+    --placeholder: color-mix(in srgb, var(--ink) 5%, transparent);
+    flex: none;
+  }
+  .collection-space:not([data-view='albums']) {
+    background: linear-gradient(transparent calc(var(--pitch) - 1px), var(--line) 0) 0 0 / 100% var(--pitch);
+  }
+  .collection-space[data-view='albums'] {
+    margin-inline: var(--gap);
+    background: linear-gradient(var(--placeholder) calc(var(--pitch) - var(--gap)), transparent 0) 0 var(--gap) / 100%
+      var(--pitch);
+    mask: linear-gradient(to right, #000 calc(100% - var(--gap)), transparent 0) 0 0 /
+      calc((100% + var(--gap)) / var(--columns)) 100%;
+  }
+  .collection-space.below[data-view='albums'] {
+    background-position: 0 0;
+  }
+  .scroll-edge:has([role='alert']) {
+    position: sticky;
+    bottom: 0;
+    background: var(--panel);
   }
   @media (max-width: 1050px) {
     .app-shell {

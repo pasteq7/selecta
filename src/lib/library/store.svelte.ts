@@ -220,6 +220,12 @@ class LibraryStore {
   windowError = $state('');
   windowGeneration = 0;
   pumpWindow: (() => void) | undefined;
+  // The scroll area spans the whole collection (see ../collectionSpace): spacers stand in for the rows outside the
+  // loaded window, sized from the measured row pitch and the album grid's column count.
+  columns = $state(1);
+  pitch = $state(0);
+  // An open album or group whose row has left the loaded window keeps its measured extra height in the spacers.
+  reserved = $state.raw<{ key: string; index: number; extra: number } | null>(null);
 }
 
 export const lib = new LibraryStore();

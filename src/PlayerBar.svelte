@@ -19,7 +19,7 @@
   import { previewNav } from './lib/previewNav.svelte';
   import Waveform from './Waveform.svelte';
   import { seekView, setSeekStyle } from './lib/seekStyle.svelte';
-  import { artworkPalette } from './lib/palette';
+  import { artworkPalette, artworkTone } from './lib/palette';
   import { onPush, PLAYER_STATUS } from './lib/push';
   import { playhead } from './lib/playhead.svelte';
   import SeekBar from './SeekBar.svelte';
@@ -665,6 +665,36 @@
     const unpalette = artworkPalette(key, () => {});
     return () => (stop(), unpalette());
   });
+  // The covers of the tracks Previous and Next would play are loaded ahead, with their colours: at the bar's size, and at
+  // Theater's while it is open. A skip then finds its cover decoded, so cover and title change in the same frame.
+  let neighbourArt = $state<(string | null)[]>([]);
+  const queueShape = $derived(
+    session && !session.preview
+      ? `${session.current?.id}:${session.selectionId}:${session.selectionIndex}:${session.shuffled}:${session.repeat}:${session.likedOnly}`
+      : null
+  );
+  $effect(() => {
+    if (!queueShape) {
+      neighbourArt = [];
+      return;
+    }
+    let live = true;
+    invoke<(string | null)[]>('queue_neighbour_art').then(
+      (keys) => live && (neighbourArt = keys),
+      () => {} // Only a head start; the cover still loads when its track plays.
+    );
+    return () => (live = false);
+  });
+  $effect(() => {
+    const keys = [...new Set(neighbourArt.filter((key): key is string => !!key))];
+    const bar = artButton?.querySelector('.cover')?.getBoundingClientRect().width ?? 0;
+    const theater = viewMode === 'theater' ? Math.min(innerWidth - 84, innerHeight - 222) : 0;
+    const stops = keys.flatMap((key) => [
+      ...[bar, theater].filter(Boolean).map((pixels) => prefetchArtwork(key, pixels)),
+      artworkTone(key, 'auto', () => {}),
+    ]);
+    return () => stops.forEach((stop) => stop());
+  });
   // The Album colours theme follows the playing track's artwork.
   let albumTick = $state(0);
   $effect(() => {
@@ -779,6 +809,7 @@
           {#if session?.preview}<Icon name="play" size={24} />{:else}<Thumbnail
               artKey={session?.current?.artKey ?? null}
               label={session?.current?.album ?? ''}
+              hold
             />{/if}
         </span>
       </button>{/if}

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Busy from './Busy.svelte';
   import { onMount, tick } from 'svelte';
   import { invoke } from '@tauri-apps/api/core';
   import Icon from './Icon.svelte';
@@ -646,7 +647,7 @@
           : ' · Bypassed'}
       </span><span role="status">{sending ? 'Applying…' : error ? 'Change not applied' : 'Saved automatically'}</span>
     </footer>
-  {:else}<p class="loading" role="status">Loading…</p>{/if}
+  {:else}<Busy label="Loading the equalizer" />{/if}
   {#if error}<div class="eq-error" role="alert">
       {error}
       <div>
@@ -1005,11 +1006,6 @@
     display: flex;
     gap: 6px;
     margin-top: 6px;
-  }
-  .loading {
-    color: var(--muted);
-    font-size: 12px;
-    margin: 24px 0;
   }
   .mode-row {
     display: flex;

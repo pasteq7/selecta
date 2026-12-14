@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Busy from './Busy.svelte';
   import { onMount } from 'svelte';
   import { invoke } from '@tauri-apps/api/core';
   import { message, type Group } from './lib/types';
@@ -129,7 +130,7 @@
   </header>
   {#if error}<p class="error" role="alert">{error}</p>{/if}
   {#if notice}<p class="error" role="status">{notice}</p>{/if}
-  {#if !summary && busy}<p class="sub" role="status">Loading…</p>{/if}
+  {#if !summary && busy}<Busy label="Loading album metadata" />{/if}
   {#if summary}
     <form
       onsubmit={(event) => {

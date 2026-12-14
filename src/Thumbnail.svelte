@@ -1,17 +1,31 @@
 <script lang="ts">
-  import { artworkSize, measureArtwork, observeArtwork, thumbnail } from './lib/thumbnails';
-  // `seed`: an already-loaded image of the same artwork (often smaller), shown instead of the loading shimmer.
+  import { untrack } from 'svelte';
+  import { artworkSize, largestCachedArtwork, measureArtwork, observeArtwork, thumbnail } from './lib/thumbnails';
+  // `seed`: an already-loaded image of the same artwork (often smaller), shown instead of the loading shimmer. Without
+  // one, any size of the same artwork that is already decoded stands in.
+  // `hold`: for covers whose artwork changes in place (the playing track's): keep the previous cover until the next
+  // one is decoded, then fade the next one in over it, never passing through the loading shimmer.
   let {
     artKey,
     label = '',
     small = false,
     seed = null,
-  }: { artKey: string | null; label?: string; small?: boolean; seed?: string | null } = $props();
+    hold = false,
+  }: { artKey: string | null; label?: string; small?: boolean; seed?: string | null; hold?: boolean } = $props();
   let near = $state(false),
     visible = $state(false),
     size = $state(0);
   let loaded = $state<{ key: string; url: string } | null>(null);
   let failedKey = $state<string | null>(null);
+  // The previous cover, painted under the next one while it fades in.
+  let under = $state<string | null>(null);
+  const standIn = $derived(seed ?? (artKey ? largestCachedArtwork(artKey) : null));
+  const shown = $derived.by(() => {
+    if (!artKey || failedKey === artKey) return null;
+    if (loaded?.key === artKey) return loaded;
+    if (standIn) return { key: artKey, url: standIn };
+    return hold ? loaded : null;
+  });
   // Stable per-album tint so blank covers in a grid don't all look alike.
   const hue = $derived.by(() => {
     let h = 0;
@@ -37,6 +51,7 @@
     const key = artKey;
     if (!key || !near) {
       loaded = null;
+      under = null;
       return;
     }
     if (!size) return;
@@ -46,6 +61,9 @@
       size,
       visible ? 1 : 0,
       (url) => {
+        // May run inside this effect (a cache hit), so what is on screen is read untracked.
+        const before = untrack(() => shown);
+        if (hold && before && before.key !== key) under = before.url;
         loaded = { key, url };
       },
       () => (failedKey = key)
@@ -53,14 +71,13 @@
   });
 </script>
 
-<span use:watch class="cover" class:small>
-  {#if loaded?.key === artKey && loaded}<img
-      src={loaded.url}
+<span use:watch class="cover" class:small style:background={under ? `center / cover no-repeat url("${under}")` : null}>
+  {#if shown}<img
+      src={shown.url}
       alt=""
       decoding="async"
-    />{:else if artKey && failedKey !== artKey && seed}<img
-      src={seed}
-      alt=""
+      class:arrive={!!under}
+      onanimationend={() => (under = null)}
     />{:else if artKey && failedKey !== artKey}<span class="skeleton" class:waiting={!near} aria-hidden="true"
     ></span>{:else}<span class="blank" style:--hue={hue} aria-hidden="true">
       <svg viewBox="0 0 100 100">
@@ -162,5 +179,19 @@
     width: 100%;
     height: 100%;
     object-fit: cover;
+  }
+  /* A held cover's successor fades in over it (the old one is the cover's background meanwhile). */
+  img.arrive {
+    animation: arrive 0.22s ease-out;
+  }
+  @keyframes arrive {
+    from {
+      opacity: 0;
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    img.arrive {
+      animation-duration: 1ms;
+    }
   }
 </style>

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Busy from './Busy.svelte';
   // What the collection area shows when there are no rows to list.
   let {
     loading,
@@ -27,9 +28,8 @@
   } = $props();
 </script>
 
-{#if loading}<div class="empty" role="status">
-    <span>◌</span>
-    <h2>Opening your collection…</h2>
+{#if loading}<div class="empty">
+    <Busy size="large" text="Opening your collection" />
   </div>
 {:else if error}<div class="empty">
     <span>!</span>

@@ -185,3 +185,42 @@ fn checkpoint_contention_and_storage_failure_are_not_audio_failures() {
     assert!(session.errors.last().unwrap().contains("music continues"));
     assert_eq!(session.ids, vec![123]);
 }
+#[test]
+fn neighbour_art_is_what_previous_and_next_would_play() {
+    let profile = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(format!(
+        "../.local/tests/neighbour-art-{}-{}",
+        std::process::id(),
+        library::now()
+    ));
+    let lib = library::Library::new(&profile).unwrap();
+    let db = lib.connect().unwrap();
+    db.execute_batch(
+        "INSERT INTO roots(id,path,path_key,label,status) VALUES(1,'r','r','r','ok');
+         INSERT INTO folders(id,root_id,relative,path_key,name) VALUES(1,1,'','','f');",
+    )
+    .unwrap();
+    // Only track 3 is liked; track 4 has no artwork.
+    for id in 1..=4 {
+        let art = (id != 4).then(|| format!("art{id}"));
+        db.execute("INSERT INTO library_tracks(id,root_id,folder_id,relative,path_key,folder_key,size,mtime,created,title,artist,album,album_artist,genre,format,metadata_status,album_key,edition,title_sort,artist_sort,album_sort,genre_sort,search_text,seen,favorite,art_key) VALUES(?1,1,1,?2,?2,'',0,'','','t','a','b','a','g','wav','ok','k','','t','a','b','g','t',1,?3,?4)", rusqlite::params![id, format!("{id}.wav"), i64::from(id == 3), art]).unwrap();
+    }
+    let mut s = Session::new(PathBuf::from("unused-generated-test-player"));
+    assert_eq!(s.neighbour_art(&lib).unwrap(), [None, None]);
+    s.ids = vec![1, 2, 3, 4];
+    s.settings.natural = s.ids.clone();
+    s.index = 0;
+    let art = |s: &Session| {
+        s.neighbour_art(&lib)
+            .unwrap()
+            .map(|k| k.unwrap_or_default())
+    };
+    assert_eq!(art(&s), ["", "art2"]);
+    // Repeat all wraps Previous round to track 4, which has no artwork.
+    s.settings.repeat = Repeat::All;
+    assert_eq!(art(&s), ["", "art2"]);
+    s.index = 1;
+    assert_eq!(art(&s), ["art1", "art3"]);
+    // Liked only skips to the liked track both ways, wrapping with Repeat all.
+    s.settings.liked_only = true;
+    assert_eq!(art(&s), ["art3", "art3"]);
+}

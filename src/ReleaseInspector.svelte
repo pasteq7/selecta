@@ -1,4 +1,6 @@
 <script lang="ts">
+  import Skeleton from './Skeleton.svelte';
+  import Busy from './Busy.svelte';
   // The release panel beside Discover's grid. Everyday actions sit in a fixed header (play, save,
   // open in a store); the track list scrolls under it; sending to a program and rare link tools
   // stay folded away until asked for.
@@ -519,7 +521,7 @@
       </p>{/if}
 
     <section class="tracks" aria-label="Tracks">
-      {#if trackLoading && !tracks}<p class="quiet" role="status">Loading tracks…</p>{/if}
+      {#if trackLoading && !tracks}<Skeleton count={5} label="Loading tracks" />{/if}
       {#if trackError}<p class="quiet error">
           {trackError}
           <button class="text-button" disabled={trackLoading} onclick={() => loadTracks(true)}>Retry</button>
@@ -582,7 +584,7 @@
           </small>{/if}
       </summary>
       <div class="send-body">
-        {#if linkLoading}<p class="quiet" role="status">Matching Amazon Music…</p>{:else if link && !link.exact}<p
+        {#if linkLoading}<Busy size="small" text="Matching Amazon Music" />{:else if link && !link.exact}<p
             class="quiet"
           >
             Programs get the Amazon Music link, and no exact match was found. Paste the release page to use it.

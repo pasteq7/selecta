@@ -476,8 +476,8 @@ fn plan(db: &Connection, sql: &str, values: &[Value]) -> Result<Vec<String>> {
     Ok(rows)
 }
 pub fn browse(lib: &Library, r: Request) -> Result<Page> {
-    if !(1..=50).contains(&r.limit) || r.offset > 1_000_000 {
-        return Err("Library pages must contain 1–50 rows".into());
+    if !(1..=200).contains(&r.limit) || r.offset > 1_000_000 {
+        return Err("Library pages must contain 1–200 rows".into());
     }
     let start = std::time::Instant::now();
     let db = lib.connect()?;

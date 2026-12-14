@@ -16,10 +16,16 @@ Leave out empty groups. One user-visible change per line, written for users; the
 - Settings > Storage shows what takes space on disk. It opens the profile folder, clears the cache, compacts the library or removes backups.
 - One cache limit, from 250 MB to 5 GB, keeps preview clips, spectrum analysis and the web cache in check.
 - Reset settings, or reset everything, from Settings > Storage: Selecta keeps a copy of its databases in Backups and restarts to finish.
+- Stats > Library counts your liked tracks and charts how your likes grew. A new list shows tracks you play often but haven't liked.
 
 ### Changed
 
+- The collection's scrollbar covers the whole library: drag it, or press Home or End, to reach any album or track.
+- An open album stays open when you scroll far away from it.
 - When many files change in a music folder at once, Selecta's catch-up shows its progress and can be stopped instead of running unseen.
+- Changing tracks no longer flashes an empty cover in the player bar, mini player or Theater: the old one fades into the new.
+- The next and previous tracks' covers load ahead, so a skip changes cover, title and Theater's colours together.
+- Loading shows placeholder rows and covers, or a sliding bar, instead of "Loading…" text, and only when it takes long enough to notice.
 
 ### Fixed
 

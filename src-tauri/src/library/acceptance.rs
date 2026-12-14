@@ -568,11 +568,20 @@ mod tests {
         assert!(query::browse(
             &lib,
             Request {
-                limit: 51,
+                limit: 201,
                 ..Default::default()
             }
         )
         .is_err());
+        // A whole collection window (up to 200 rows) comes back in one call.
+        assert!(query::browse(
+            &lib,
+            Request {
+                limit: 200,
+                ..Default::default()
+            }
+        )
+        .is_ok());
         assert!(query::browse(
             &lib,
             Request {

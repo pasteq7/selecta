@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Busy from './Busy.svelte';
   import { onMount } from 'svelte';
   import { invoke } from '@tauri-apps/api/core';
   import { message, type Session } from './lib/types';
@@ -282,7 +283,7 @@
       </label>
     </div>
     <p class="hint">Space plays or pauses. Media keys work while Selecta has focus.</p>
-  {:else}<p role="status">Loading playback settings…</p>{/if}
+  {:else}<Busy label="Loading playback settings" />{/if}
   <GlobalHotkeys {blocked} />
   <Scrobbling {blocked} />
 </section>
