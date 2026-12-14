@@ -23,6 +23,7 @@ mod session;
 mod smtc;
 mod spectrum;
 mod sqlite;
+mod storage;
 mod thumbbar;
 mod transfer;
 mod tray;
@@ -161,6 +162,8 @@ fn handler() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static {
         discovery::api::discovery_action,
         updates::update_status,
         updates::update_action,
+        storage::storage_status,
+        storage::storage_action,
     ]
 }
 fn run() -> Result<(), Box<dyn std::error::Error>> {
@@ -183,6 +186,11 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         }
     };
     let portable_copy = matches!(layout, updates::Layout::Portable { .. });
+    let storage_layout = match layout {
+        updates::Layout::Installed => "installed",
+        updates::Layout::Portable { .. } => "portable",
+        updates::Layout::Custom => "custom",
+    };
     let mut opened = profile::Profile::open(root.clone());
     if let Some(old) = std::env::var_os(updates::AFTER_UPDATE) {
         // Started by a portable update: the old copy may still be shutting down. Wait for it to
@@ -212,6 +220,8 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     if portable_copy {
         portable::cleanup(exe_dir);
     }
+    // First, while nothing has the profile's files open: a reset asked for last time.
+    storage::prepare(&profile.root);
     let updated_from = profile::backup_on_upgrade(&profile.root, env!("CARGO_PKG_VERSION"))?;
     let context = tauri::generate_context!();
     let updater_config = context.config().plugins.0.get("updater");
@@ -231,6 +241,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     player::prewarm(&binary);
     let transfers = transfer::Service::new(runtime.lib.clone())?;
     let discoveries = discovery::Service::new(runtime.lib.clone())?;
+    let storage = storage::Service::new(&profile.root, storage_layout, runtime.lib.clone());
     discoveries.watch_followed();
     let shared = Arc::new(Mutex::new(Backend { profile }));
     let window_store = Arc::new(window_state::Store::open(&profile_root));
@@ -273,7 +284,8 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         .manage(runtime)
         .manage(transfers)
         .manage(discoveries)
-        .manage(updates);
+        .manage(updates)
+        .manage(storage);
     // The updater plugin exists only in release builds that check; its own commands stay
     // unreachable because no capability grants them.
     let builder = if update_check.is_ok() {
@@ -357,6 +369,8 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             app.state::<Arc<discovery::Service>>().shutdown();
             // Last, with playback stopped: a downloaded update installs now.
             app.state::<Arc<updates::Service>>().install_pending();
+            // After a reset: open again, and the new start does the reset.
+            storage::relaunch();
         }
     });
     Ok(())

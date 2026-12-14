@@ -21,6 +21,13 @@ mod sources;
 mod tests;
 mod workflow;
 mod ytdlp;
+
+/// Trims the preview clips in `dir` to their share of the cache limit.
+pub fn prune_previews(dir: &std::path::Path) {
+    if crate::profile::reject_reparse(dir).is_ok() {
+        fallback::prune(dir);
+    }
+}
 use crate::library::err;
 use crate::library::{self, Error, Result};
 use rusqlite::{params, OptionalExtension};

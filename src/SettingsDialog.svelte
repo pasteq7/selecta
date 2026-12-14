@@ -4,6 +4,7 @@
   import AppearanceSettings from './AppearanceSettings.svelte';
   import Icon from './Icon.svelte';
   import ProgramSettings from './ProgramSettings.svelte';
+  import StorageSettings from './StorageSettings.svelte';
   import UpdateSettings from './UpdateSettings.svelte';
   import YtDlpSettings from './YtDlpSettings.svelte';
 
@@ -40,6 +41,7 @@
     ['appearance', 'Appearance'],
     ['providers', 'AI providers'],
     ['programs', 'External programs'],
+    ['storage', 'Storage'],
     ['updates', 'Updates'],
   ];
 
@@ -94,6 +96,7 @@
           {:else if section === 'library'}{@render librarySettings()}
           {:else if section === 'providers'}{@render providerSettings()}
           {:else if section === 'programs'}<ProgramSettings {roots} /><YtDlpSettings />
+          {:else if section === 'storage'}<StorageSettings />
           {:else if section === 'updates'}<UpdateSettings />{/if}
         </div>
       </div>

@@ -159,10 +159,14 @@ pub(super) fn cached(path: &Path) -> bool {
     true
 }
 /// Keep the clip cache small: a clip is cheap to fetch again, and Bandcamp and YouTube clips are
-/// full tracks. Past 150 MB the least recently played go first, and a clip not played for three
-/// days goes.
+/// full tracks. Past their share of the cache limit the least recently played go first, and a
+/// clip not played for three days goes.
 pub(super) fn prune(dir: &Path) {
-    prune_to(dir, 150 * 1024 * 1024, Duration::from_secs(3 * 86400));
+    prune_to(
+        dir,
+        crate::storage::budget(crate::storage::Cache::Previews),
+        Duration::from_secs(3 * 86400),
+    );
 }
 fn prune_to(dir: &Path, budget: u64, max_age: Duration) {
     let Ok(entries) = std::fs::read_dir(dir) else {

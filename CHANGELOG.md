@@ -11,6 +11,12 @@ Leave out empty groups. One user-visible change per line, written for users; the
 
 ## [Unreleased]
 
+### Added
+
+- Settings > Storage shows what takes space on disk. It opens the profile folder, clears the cache, compacts the library or removes backups.
+- One cache limit, from 250 MB to 5 GB, keeps preview clips, spectrum analysis and the web cache in check.
+- Reset settings, or reset everything, from Settings > Storage: Selecta keeps a copy of its databases in Backups and restarts to finish.
+
 ### Changed
 
 - When many files change in a music folder at once, Selecta's catch-up shows its progress and can be stopped instead of running unseen.

@@ -41,9 +41,6 @@ fn window(segment: Segment) -> (f64, u32) {
 
 /// Bump when the analysis or encoding changes, so saved results are recomputed.
 const CACHE_VERSION: u32 = 1;
-/// Saved results (one file per track in the profile's `spectrum` folder) stay under this size;
-/// the least recently used go first.
-const CACHE_LIMIT: u64 = 300 * 1024 * 1024;
 
 /// Name of a track's saved result: changes with the path, size, modified time, analysis version
 /// and band layout, so an edited or replaced file is analysed again.
@@ -87,6 +84,16 @@ fn save(dir: &Path, name: &str, frames: &[u8]) {
         let _ = std::fs::remove_file(&temp);
         return;
     }
+    prune_keeping(dir, Some(name));
+}
+
+/// Keeps saved results (one file per track in the profile's `spectrum` folder) within their share
+/// of the cache limit; the least recently used go first.
+pub fn prune(dir: &Path) {
+    prune_keeping(dir, None);
+}
+
+fn prune_keeping(dir: &Path, keep: Option<&str>) {
     let Ok(entries) = std::fs::read_dir(dir) else {
         return;
     };
@@ -106,10 +113,14 @@ fn save(dir: &Path, name: &str, frames: &[u8]) {
     files.sort();
     let mut total: u64 = files.iter().map(|f| f.1).sum();
     for (_, len, path) in files {
-        if total <= CACHE_LIMIT {
+        if total <= crate::storage::budget(crate::storage::Cache::Spectrum) {
             break;
         }
-        if path.file_name().is_some_and(|n| n != name) && std::fs::remove_file(&path).is_ok() {
+        if path
+            .file_name()
+            .is_some_and(|n| Some(n) != keep.map(std::ffi::OsStr::new))
+            && std::fs::remove_file(&path).is_ok()
+        {
             total = total.saturating_sub(len);
         }
     }

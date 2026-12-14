@@ -20,6 +20,8 @@ The app is named Selecta, with application ID `dev.selecta.a1e48c8e`. It starts 
 
 The profile (`library.sqlite3`, `preferences.sqlite3`, caches) lives in `%LOCALAPPDATA%\dev.selecta.a1e48c8e\profile`, or in `profile` beside the executable for a portable copy. `SELECTA_PROFILE` overrides it for development and tests, and must be an absolute path that is empty or app-owned.
 
+Settings › Storage (`storage.rs`) measures the profile, keeps the rebuildable caches (preview clips, spectrum analysis, WebView2's cache) under one user-chosen limit, and resets settings or the whole profile. Work on files that are in use while Selecta runs (the web cache, the databases) is written to `storage-pending.json` and done by the next start, right after the profile lock is taken; a reset first copies the databases to `backups/before-reset-<time>/` and then restarts Selecta.
+
 ## Native boundary
 
 - The UI calls typed Tauri commands and gets bounded, paged results, structured errors and credential-presence flags. It never gets arbitrary filesystem or process authority, raw mpv commands, filter expressions or stored secrets.

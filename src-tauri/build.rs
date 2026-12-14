@@ -35,6 +35,8 @@ const COMMANDS: &[&str] = &[
     "locate_track",
     "update_status",
     "update_action",
+    "storage_status",
+    "storage_action",
 ];
 fn main() {
     // Icon-only edits must rerun the Windows resource compiler in this build script.

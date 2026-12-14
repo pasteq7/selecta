@@ -94,6 +94,11 @@ pub fn backup_before(root: &Path, next: &str, current: &str) -> Result<(), Strin
     copy_databases(root, next, current)
 }
 
+/// Copies the databases to `backups/before-<label>/`, noting the version they came from.
+pub fn backup_databases(root: &Path, label: &str, from: &str) -> Result<(), String> {
+    copy_databases(root, label, from)
+}
+
 fn copy_databases(root: &Path, version: &str, from: &str) -> Result<(), String> {
     let backups = root.join("backups");
     reject_reparse(&backups)?;
