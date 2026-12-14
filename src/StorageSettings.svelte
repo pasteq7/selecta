@@ -1,8 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { slide } from 'svelte/transition';
+  import { fade, slide } from 'svelte/transition';
   import { message } from './lib/types';
-  import { showToast } from './lib/toast.svelte';
   import {
     formatBytes,
     storageAction,
@@ -21,6 +20,25 @@
   /** The destructive action waiting for a second click. */
   let confirming = $state<'backups' | 'settings' | 'everything' | null>(null);
   let restarting = $state(false);
+  /** The limit just clicked, shown at once while it saves. */
+  let chosen = $state<number | null>(null);
+
+  type Job = 'compact' | 'clearCache' | 'removeBackups';
+  /** The row action running now: its button shows a sliding bar. */
+  let working = $state<Job | null>(null);
+  /** How the last row action went, shown where its button was: a success fades after a moment. */
+  let outcome = $state<{ job: Job; text: string; ok: boolean } | null>(null);
+  let outcomeTimer: ReturnType<typeof setTimeout> | undefined;
+  const WORKING: Record<Job, string> = {
+    compact: 'Compacting…',
+    clearCache: 'Clearing…',
+    removeBackups: 'Removing…',
+  };
+  const JOB: Partial<Record<StoragePartId, Job>> = {
+    library: 'compact',
+    cache: 'clearCache',
+    backups: 'removeBackups',
+  };
 
   onMount(() => {
     void storageStatus()
@@ -59,23 +77,48 @@
   /** Compacting is offered once it would give back at least this much. */
   const WORTH_COMPACTING = 1024 * 1024;
 
-  async function run(action: StorageAction, done?: (before: StorageStatus, after: StorageStatus) => string) {
+  async function run(action: StorageAction) {
     if (pending || !status) return;
     pending = true;
     error = '';
-    const before = status;
     try {
       status = await storageAction(action);
-      const note = done?.(before, status);
-      if (note) showToast(note, 'success');
-      confirming = null;
     } catch (e) {
       error = message(e);
     } finally {
       pending = false;
+      chosen = null;
     }
   }
-  const freed = (before: StorageStatus, after: StorageStatus) => formatBytes(Math.max(0, before.total - after.total));
+
+  /** Long enough to see the working state, so a quick action still reads as done. */
+  const settle = (since: number) => new Promise((r) => setTimeout(r, Math.max(0, 600 - (performance.now() - since))));
+
+  async function runJob(job: Job) {
+    if (pending || !status) return;
+    pending = true;
+    working = job;
+    error = '';
+    clearTimeout(outcomeTimer);
+    outcome = null;
+    const before = status.total;
+    const since = performance.now();
+    try {
+      const after = await storageAction({ kind: job });
+      await settle(since);
+      status = after;
+      const freed = before - after.total;
+      outcome = { job, text: freed > 0 ? `Freed ${formatBytes(freed)}` : 'Done', ok: true };
+      outcomeTimer = setTimeout(() => (outcome = null), 2800);
+      confirming = null;
+    } catch (e) {
+      await settle(since);
+      outcome = { job, text: message(e), ok: false };
+    } finally {
+      pending = false;
+      working = null;
+    }
+  }
 
   async function copyPath() {
     if (!status) return;
@@ -102,6 +145,13 @@
     });
   }
 
+  // Largest first as the page opens, then kept: a row must not move away right after its button was used.
+  let order: StoragePartId[] = [];
+  const rows = $derived.by(() => {
+    if (!status) return [];
+    if (!order.length) order = status.parts.map((p) => p.id);
+    return order.flatMap((id) => status!.parts.filter((p) => p.id === id));
+  });
   const cache = $derived(status?.parts.find((p) => p.id === 'cache')?.bytes ?? 0);
   const describe = $derived(
     status ? status.parts.map((p) => `${PARTS[p.id].label} ${formatBytes(p.bytes)}`).join(', ') : ''
@@ -113,7 +163,7 @@
   {#if status}
     <div class="overview">
       <p class="figure">
-        <span class="total">{formatBytes(status.total)}</span>
+        {#key status.total}<span class="total" in:fade={{ duration: 400 }}>{formatBytes(status.total)}</span>{/key}
         <span class="caption">
           used by Selecta{status.free !== null ? ` · ${formatBytes(status.free)} free on this drive` : ''}
         </span>
@@ -136,7 +186,7 @@
 
     <div class="group">
       <h3>What takes space</h3>
-      {#each status.parts as part (part.id)}
+      {#each rows as part (part.id)}
         <div class="row">
           <span class="dot" style:background={PARTS[part.id].color} aria-hidden="true"></span>
           <div class="words">
@@ -148,28 +198,32 @@
                 )}.{/if}
               {#if part.id === 'cache' && status.webCachePending}The web cache clears the next time Selecta starts.{/if}
             </p>
+            {#if outcome && !outcome.ok && outcome.job === JOB[part.id]}<p class="bad" role="alert">
+                {outcome.text}
+              </p>{/if}
           </div>
-          <span class="size">{formatBytes(part.bytes)}</span>
+          {#key part.bytes}<span class="size" in:fade={{ duration: 400 }}>{formatBytes(part.bytes)}</span>{/key}
           <div class="act">
-            {#if part.id === 'library' && status.reclaimable >= WORTH_COMPACTING}<button
-                onclick={() => run({ kind: 'compact' }, (b, a) => `Library compacted. Freed ${freed(b, a)}.`)}
+            {#if working && working === JOB[part.id]}<button class="working" disabled aria-busy="true">
+                {WORKING[working]}<i aria-hidden="true"></i>
+              </button>
+            {:else if outcome?.ok && outcome.job === JOB[part.id]}<span
+                class="done"
+                role="status"
+                in:fade={{ duration: 200 }}
+              >
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6.5 12.5 3.5 3.5 7.5-8" /></svg>{outcome.text}
+              </span>
+            {:else if part.id === 'library' && status.reclaimable >= WORTH_COMPACTING}<button
+                onclick={() => runJob('compact')}
               >
                 Compact
               </button>
-            {:else if part.id === 'cache' && part.bytes > 0}<button
-                onclick={() => run({ kind: 'clearCache' }, (b, a) => `Cache cleared. Freed ${freed(b, a)}.`)}
-              >
-                Clear
-              </button>
+            {:else if part.id === 'cache' && part.bytes > 0}<button onclick={() => runJob('clearCache')}>Clear</button>
             {:else if part.id === 'backups' && part.bytes > 0}
               {#if confirming === 'backups'}<button class="link" onclick={() => (confirming = null)}>
                   Cancel
-                </button><button
-                  class="danger"
-                  onclick={() => run({ kind: 'removeBackups' }, (b, a) => `Backups removed. Freed ${freed(b, a)}.`)}
-                >
-                  Remove
-                </button>
+                </button><button class="danger" onclick={() => runJob('removeBackups')}>Remove</button>
               {:else}<button onclick={() => (confirming = 'backups')}>Remove…</button>{/if}
             {/if}
           </div>
@@ -189,9 +243,13 @@
         <div class="segmented" role="radiogroup" aria-label="Cache limit">
           {#each status.limits as bytes (bytes)}<button
               role="radio"
-              aria-checked={status.cacheLimit === bytes}
-              class:on={status.cacheLimit === bytes}
-              onclick={() => status?.cacheLimit !== bytes && run({ kind: 'limit', bytes })}
+              aria-checked={(chosen ?? status.cacheLimit) === bytes}
+              class:on={(chosen ?? status.cacheLimit) === bytes}
+              onclick={() => {
+                if (pending || (chosen ?? status?.cacheLimit) === bytes) return;
+                chosen = bytes;
+                void run({ kind: 'limit', bytes });
+              }}
             >
               {formatBytes(bytes)}
             </button>{/each}
@@ -454,7 +512,11 @@
       background 0.2s,
       border-color 0.2s,
       color 0.2s,
-      opacity 0.2s;
+      opacity 0.2s,
+      transform 0.1s;
+  }
+  button:active:not(:disabled) {
+    transform: scale(0.96);
   }
   button:hover:not(:disabled) {
     border-color: color-mix(in srgb, var(--ink) 30%, var(--line));
@@ -502,10 +564,69 @@
     opacity: 0.55;
     cursor: default;
   }
+  /* Working: the label says what is happening; a bar slides along the bottom edge, like the app's busy mark. */
+  button.working {
+    position: relative;
+    overflow: hidden;
+    color: var(--muted);
+    cursor: progress;
+  }
+  button.working:disabled {
+    opacity: 1;
+  }
+  button.working i {
+    position: absolute;
+    left: 10px;
+    right: 10px;
+    bottom: 4px;
+    height: 2px;
+    border-radius: 2px;
+    overflow: hidden;
+    background: color-mix(in srgb, currentColor 20%, transparent);
+  }
+  button.working i::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    width: 40%;
+    border-radius: inherit;
+    background: var(--accent);
+    animation: slide 1.1s ease-in-out infinite;
+  }
+  @keyframes slide {
+    from {
+      transform: translateX(-100%);
+    }
+    to {
+      transform: translateX(250%);
+    }
+  }
+  .done {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 7px 0;
+    font-size: 12px;
+    color: #4fb477;
+    white-space: nowrap;
+  }
+  .done svg {
+    width: 15px;
+    height: 15px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 2.2;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
   @media (prefers-reduced-motion: reduce) {
     .bar span,
     button {
       transition: none;
+    }
+    button.working i::after {
+      left: 30%;
+      animation: none;
     }
   }
 </style>
