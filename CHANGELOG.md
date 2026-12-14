@@ -11,8 +11,13 @@ Leave out empty groups. One user-visible change per line, written for users; the
 
 ## [Unreleased]
 
+### Added
+
+- Settings > Storage also shows how much space your music takes, in its own folders outside the profile.
+
 ### Changed
 
+- Settings > Storage opens at once with the last figures, and measures in a fraction of a second instead of several.
 - Program runs import straight from their working folder, without a copy in Selecta's profile: faster, and less disk used.
 
 ### Fixed

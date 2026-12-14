@@ -198,19 +198,30 @@ pub fn relaunch() {
     }
 }
 
-/// Bytes and files under `path`, not following junctions or links.
+/// Bytes of the files under `path`, not following junctions or links.
 fn measure(path: &Path) -> u64 {
-    let Ok(meta) = fs::symlink_metadata(path) else {
-        return 0;
-    };
-    if meta.file_type().is_symlink() || reparse(&meta) {
+    match fs::symlink_metadata(path) {
+        Ok(meta) => measured(path, &meta),
+        Err(_) => 0,
+    }
+}
+
+/// On Windows a directory listing already carries each entry's size and attributes, so this
+/// opens no file: asking each of ten thousand covers for its own metadata took seconds.
+fn measured(path: &Path, meta: &fs::Metadata) -> u64 {
+    if meta.file_type().is_symlink() || reparse(meta) {
         return 0;
     }
     if !meta.is_dir() {
         return meta.len();
     }
     fs::read_dir(path)
-        .map(|entries| entries.flatten().map(|e| measure(&e.path())).sum())
+        .map(|entries| {
+            entries
+                .flatten()
+                .map(|e| e.metadata().map_or(0, |m| measured(&e.path(), &m)))
+                .sum()
+        })
         .unwrap_or(0)
 }
 
@@ -309,6 +320,15 @@ pub struct Status {
     limits: [u64; 5],
     /// The web cache is cleared the next time Selecta starts.
     web_cache_pending: bool,
+    /// The indexed music files, which live outside the profile.
+    music: Option<Music>,
+}
+
+#[derive(Serialize, Debug)]
+pub struct Music {
+    bytes: u64,
+    files: u64,
+    folders: u64,
 }
 
 #[derive(Deserialize, Debug)]
@@ -380,22 +400,12 @@ impl Service {
             ("backups", 0),
             ("other", 0),
         ];
-        let web = web_cache(root);
-        for entry in fs::read_dir(root).into_iter().flatten().flatten() {
-            let name = entry.file_name().to_string_lossy().into_owned();
-            let bytes = measure(&entry.path());
-            let part = match name.as_str() {
-                n if n.starts_with("library.sqlite3") => 0,
-                "thumbnails" => 1,
-                "previews" | "spectrum" => 2,
-                "backups" | "tag-backups" => 3,
-                _ => 4,
-            };
-            parts[part].1 += bytes;
-        }
-        // The web cache lives inside `webview`, counted under other until here.
-        parts[4].1 = parts[4].1.saturating_sub(web);
-        parts[2].1 += web;
+        // The music totals come from the database while the folders are walked.
+        let music = std::thread::scope(|scope| {
+            let music = scope.spawn(|| self.music().ok());
+            self.measure_parts(&mut parts);
+            music.join().ok().flatten()
+        });
         let total = parts.iter().map(|p| p.1).sum();
         let mut parts: Vec<Part> = parts
             .into_iter()
@@ -412,7 +422,46 @@ impl Service {
             cache_limit: LIMIT.load(Ordering::Relaxed),
             limits: LIMITS,
             web_cache_pending: self.pending().clear_web_cache,
+            music,
         }
+    }
+
+    fn measure_parts(&self, parts: &mut [(&'static str, u64); 5]) {
+        let root = &self.root;
+        let web = web_cache(root);
+        for entry in fs::read_dir(root).into_iter().flatten().flatten() {
+            let name = entry.file_name().to_string_lossy().into_owned();
+            let bytes = measure(&entry.path());
+            let part = match name.as_str() {
+                n if n.starts_with("library.sqlite3") => 0,
+                "thumbnails" => 1,
+                "previews" | "spectrum" => 2,
+                "backups" | "tag-backups" => 3,
+                _ => 4,
+            };
+            parts[part].1 += bytes;
+        }
+        // The web cache lives inside `webview`, counted under other until here.
+        parts[4].1 = parts[4].1.saturating_sub(web);
+        parts[2].1 += web;
+    }
+
+    /// Size and number of the files the library indexes, as of its last scan. The tracks of a CUE
+    /// sheet share one audio image, counted once through its first track.
+    fn music(&self) -> Result<Music, String> {
+        let db = self.lib.connect().map_err(Into::<String>::into)?;
+        db.query_row(
+            "SELECT COALESCE(SUM(size),0),COUNT(*),COUNT(DISTINCT root_id) FROM library_tracks WHERE removed=0 AND cue_index<=1",
+            [],
+            |r| {
+                Ok(Music {
+                    bytes: r.get::<_, i64>(0)?.max(0) as u64,
+                    files: r.get::<_, i64>(1)?.max(0) as u64,
+                    folders: r.get::<_, i64>(2)?.max(0) as u64,
+                })
+            },
+        )
+        .map_err(|e| e.to_string())
     }
 
     /// Free pages in the library database plus its write-ahead log, which compacting returns.
@@ -624,6 +673,35 @@ mod tests {
         assert!(root.join("webview/EBWebView/Default/Preferences").is_file());
         assert!(root.join("spectrum/a.bin").is_file());
         fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn music_counts_each_file_once_and_skips_removed_tracks() {
+        let root = fresh("music");
+        let lib = crate::library::Library::new(&root).unwrap();
+        let db = lib.connect().unwrap();
+        db.execute_batch(
+            "INSERT INTO roots(id,path,path_key,label,status) VALUES(1,'r','r','r','ok');
+            INSERT INTO folders(id,root_id,relative,path_key,name) VALUES(1,1,'','','f');",
+        )
+        .unwrap();
+        // (key, size, cue index, removed): a file, a CUE image of three tracks, a removed file.
+        for (id, (key, size, cue, removed)) in [
+            ("a.flac", 1000, 0, 0),
+            ("image.flac#1", 5000, 1, 0),
+            ("image.flac#2", 5000, 2, 0),
+            ("image.flac#3", 5000, 3, 0),
+            ("gone.flac", 7000, 0, 1),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            db.execute("INSERT INTO library_tracks(id,root_id,folder_id,relative,path_key,folder_key,size,mtime,created,title,artist,album,album_artist,genre,format,metadata_status,album_key,edition,title_sort,artist_sort,album_sort,genre_sort,search_text,seen,removed,cue_index) VALUES(?1,1,1,?2,?2,'',?3,'','','t','a','b','a','','flac','ok','k','','t','a','b','','t',1,?4,?5)",
+                rusqlite::params![id as i64 + 1, key, size, removed, cue]).unwrap();
+        }
+        drop(db);
+        let music = Service::new(&root, "custom", lib).status().music.unwrap();
+        assert_eq!((music.bytes, music.files, music.folders), (6000, 2, 1));
     }
 
     #[test]

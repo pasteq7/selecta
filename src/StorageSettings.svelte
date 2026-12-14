@@ -5,6 +5,7 @@
   import { message } from './lib/types';
   import {
     formatBytes,
+    lastStorageStatus,
     storageAction,
     storageStatus,
     type StorageAction,
@@ -14,7 +15,10 @@
 
   // Settings > Storage: how much the profile takes and what for, one limit for everything Selecta can
   // rebuild, and resets. Rust measures and does the work; a reset restarts Selecta, which finishes it.
-  let status = $state<StorageStatus | null>(null);
+  // The last visit's figures show at once; fresh ones replace them as soon as they're measured.
+  let status = $state<StorageStatus | null>(lastStorageStatus());
+  /** Whether `status` was measured on this visit. */
+  let fresh = $state(false);
   let error = $state('');
   let pending = $state(false);
   let copied = $state(false);
@@ -43,13 +47,16 @@
 
   onMount(() => {
     void storageStatus()
-      .then((s) => (status = s))
+      .then((s) => {
+        if (!pending) status = s;
+        fresh = true;
+      })
       .catch((e) => (error = message(e)));
   });
 
   const PARTS: Record<StoragePartId, { label: string; about: string; color: string }> = {
     library: {
-      label: 'Library',
+      label: 'Library index',
       about: 'Your collection’s index, playlists, ratings and play history.',
       color: 'var(--accent)',
     },
@@ -84,6 +91,7 @@
     error = '';
     try {
       status = await storageAction(action);
+      fresh = true;
     } catch (e) {
       error = message(e);
     } finally {
@@ -107,8 +115,10 @@
     try {
       const after = await storageAction({ kind: job });
       await settle(since);
+      // Against figures from an earlier visit, a difference would mean nothing.
+      const freed = fresh ? before - after.total : 0;
       status = after;
-      const freed = before - after.total;
+      fresh = true;
       outcome = { job, text: freed > 0 ? `Freed ${formatBytes(freed)}` : 'Done', ok: true };
       outcomeTimer = setTimeout(() => (outcome = null), 2800);
       confirming = null;
@@ -230,6 +240,21 @@
           </div>
         </div>
       {/each}
+      {#if status.music && status.music.files > 0}<div class="row music">
+          <span class="dot" aria-hidden="true"></span>
+          <div class="words">
+            <strong>Your music</strong>
+            <p>
+              {status.music.files.toLocaleString()} files in {status.music.folders === 1
+                ? 'your music folder'
+                : `${status.music.folders} music folders`}, outside the profile. Selecta reads them and leaves them
+              where they are.
+            </p>
+          </div>
+          {#key status.music.bytes}<span class="size" in:fade={{ duration: 400 }}>{formatBytes(status.music.bytes)}</span
+            >{/key}
+          <div class="act"></div>
+        </div>{/if}
     </div>
 
     <div class="group">
@@ -412,6 +437,11 @@
     width: 8px;
     height: 8px;
     border-radius: 50%;
+  }
+  /* Outside the profile, so outside the bar: a ring instead of a dot. */
+  .music .dot {
+    box-sizing: border-box;
+    border: 1.5px solid color-mix(in srgb, var(--muted) 70%, var(--panel));
   }
   .words {
     flex: 1;
