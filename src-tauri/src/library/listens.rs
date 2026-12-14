@@ -189,7 +189,8 @@ fn streaks(mut days: Vec<i64>, today: i64) -> (i64, i64) {
 /// local midnight in Unix seconds, NULL for tracks indexed before added times were kept. An
 /// album is added with its first track (undated if any track is); only tracks still in the
 /// library count.
-const GROWTH_SQL: &str = "WITH t AS (SELECT album_key,size,duration,CASE WHEN added_at>0 THEN added_at END AS a
+// A CUE sheet's tracks share one audio image, whose size is counted once, with its first track.
+const GROWTH_SQL: &str = "WITH t AS (SELECT album_key,CASE WHEN cue_index<=1 THEN size ELSE 0 END AS size,duration,CASE WHEN added_at>0 THEN added_at END AS a
     FROM library_tracks WHERE removed=0),
   joined AS (SELECT a,1 AS tracks,0 AS albums,size AS bytes,duration AS seconds FROM t
     UNION ALL SELECT CASE WHEN count(a)=count(*) THEN min(a) END,0,1,0,0 FROM t GROUP BY album_key)
@@ -333,7 +334,7 @@ pub fn stats(lib: &Library, from: i64, to: Option<i64>, offset: i64) -> Result<s
         )
         .map_err(err)?;
     let formats = rows(
-        "SELECT lower(format),count(*),coalesce(sum(size),0),coalesce(sum(duration),0) FROM library_tracks WHERE removed=0
+        "SELECT lower(format),count(*),coalesce(sum(CASE WHEN cue_index<=1 THEN size END),0),coalesce(sum(duration),0) FROM library_tracks WHERE removed=0
          GROUP BY lower(format) ORDER BY 2 DESC,1",
         &[],
         &|r| {
@@ -574,6 +575,37 @@ mod tests {
         assert_eq!(row(2), (Some(day + 86_400), 1, 0));
         assert_eq!(growth[1]["bytes"], 2000);
         assert_eq!(growth.as_array().unwrap().len(), 3);
+        let _ = std::fs::remove_dir_all(profile);
+    }
+    #[test]
+    fn sizes_count_a_cue_image_once() {
+        let profile = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(format!(
+            "../.local/tests/cue-size-{}-{}",
+            std::process::id(),
+            now()
+        ));
+        let lib = Library::new(&profile).unwrap();
+        let db = lib.connect().unwrap();
+        db.execute_batch(
+            "INSERT INTO roots(id,path,path_key,label,status) VALUES(1,'r','r','r','ok');
+            INSERT INTO folders(id,root_id,relative,path_key,name) VALUES(1,1,'','','f');",
+        )
+        .unwrap();
+        // A 1000-byte file and the three tracks of one 5000-byte CUE image.
+        for (id, key, size, cue) in [
+            (1, "a.flac", 1000, 0),
+            (2, "image.flac#1", 5000, 1),
+            (3, "image.flac#2", 5000, 2),
+            (4, "image.flac#3", 5000, 3),
+        ] {
+            db.execute("INSERT INTO library_tracks(id,root_id,folder_id,relative,path_key,folder_key,size,mtime,created,title,artist,album,album_artist,genre,format,metadata_status,album_key,edition,title_sort,artist_sort,album_sort,genre_sort,search_text,seen,cue_index,added_at) VALUES(?1,1,1,?2,?2,'',?3,'','','t','x','b','x','','flac','ok','k','','t','x','b','','t',1,?4,1704067200)",
+                rusqlite::params![id, key, size, cue]).unwrap();
+        }
+        drop(db);
+        let stats = stats(&lib, 0, None, 0).unwrap();
+        assert_eq!(stats["formats"][0]["tracks"], 4);
+        assert_eq!(stats["formats"][0]["bytes"], 6000);
+        assert_eq!(stats["growth"][0]["bytes"], 6000);
         let _ = std::fs::remove_dir_all(profile);
     }
     #[test]
