@@ -11,8 +11,14 @@ Leave out empty groups. One user-visible change per line, written for users; the
 
 ## [Unreleased]
 
+### Changed
+
+- When many files change in a music folder at once, Selecta's catch-up shows its progress and can be stopped instead of running unseen.
+
 ### Fixed
 
+- Rescan works while Selecta is catching up on folder changes: it takes over instead of failing with "A library job is already running".
+- A scan that stops unexpectedly no longer blocks every later rescan until Selecta restarts.
 - An open album's cover follows a long tracklist to its last row; its reflection fades out instead of stopping the cover early.
 
 ## [0.3.2] - 2026-12-12

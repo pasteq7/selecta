@@ -609,12 +609,10 @@ pub fn execute(service: &Service, record: &mut ImportRecord, cancel: &AtomicBool
     });
     // Coordinate with the existing library worker; avoid concurrent scans/writers.
     let waiting = std::time::Instant::now();
-    while service
-        .lib
-        .busy
-        .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
-        .is_err()
-    {
+    let busy = loop {
+        if let Some(busy) = service.lib.try_busy() {
+            break busy;
+        }
         if cancel.load(Ordering::Relaxed) || service.stop.load(Ordering::Relaxed) {
             return Err(
                 "Published output retained; cancelled while waiting for the destination refresh"
@@ -627,7 +625,7 @@ pub fn execute(service: &Service, record: &mut ImportRecord, cancel: &AtomicBool
         }
         service.update(record.job.id,|j|j.phase="Published and verified; waiting for the active scan before refresh and Wishlist reconciliation".into());
         std::thread::sleep(std::time::Duration::from_millis(50));
-    }
+    };
     {
         service.lib.cancel.store(false, Ordering::Relaxed);
         service.update(record.job.id, |j| {
@@ -637,7 +635,7 @@ pub fn execute(service: &Service, record: &mut ImportRecord, cancel: &AtomicBool
             service
                 .lib
                 .refresh_import(record.options.root_id, &record.job.published, cancel);
-        service.lib.busy.store(false, Ordering::SeqCst);
+        drop(busy);
         if let Err(error) = result {
             service.update(record.job.id, |j| {
                 j.warnings

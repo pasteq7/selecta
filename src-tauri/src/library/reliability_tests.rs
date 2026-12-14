@@ -1175,3 +1175,150 @@ fn watched_additions_are_indexed_without_a_rescan() {
     assert_eq!(count(&lib), 4, "whole-root refresh indexes new folders");
     assert!(!lib.busy.load(Ordering::SeqCst));
 }
+fn background_profile(name: &str) -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .parent()
+        .unwrap()
+        .join(".local/tests")
+        .join(format!(
+            "{name}-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ))
+}
+fn wait_for_job(lib: &Library, id: u64) -> Job {
+    let began = std::time::Instant::now();
+    loop {
+        let job = lib.status().unwrap();
+        if job.id == id && job.state != "running" && !lib.busy.load(Ordering::SeqCst) {
+            return job;
+        }
+        assert!(
+            began.elapsed() < Duration::from_secs(60),
+            "job {id} never finished"
+        );
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+#[test]
+fn quick_background_passes_stay_hidden_and_whole_root_ones_show() {
+    let lib = Library::new(&background_profile("background-shown")).unwrap();
+    let root = lib.profile.join("generated/Music");
+    fixtures::create_wav(&root.join("Album A/one.wav"), 0.2).unwrap();
+    let added = lib.add_root(&root).unwrap();
+    let id = lib.start("scan", None).unwrap();
+    let scanned = wait_for_job(&lib, id);
+    assert_eq!(scanned.state, "complete");
+    // A few folders, done well inside the delay: the finished scan stays on show.
+    fixtures::create_wav(&root.join("Album B/two.wav"), 0.2).unwrap();
+    lib.index_changes(added.id, vec![PathBuf::from("Album B")], false)
+        .unwrap();
+    let after = lib.status().unwrap();
+    assert_eq!(
+        (after.id, after.kind.as_str(), after.state.as_str()),
+        (id, "scan", "complete")
+    );
+    // A whole-root pass shows as its own job, finished like a scan.
+    fixtures::create_wav(&root.join("Album C/three.wav"), 0.2).unwrap();
+    lib.index_changes(added.id, Vec::new(), true).unwrap();
+    let shown = lib.status().unwrap();
+    assert!(shown.id > id);
+    assert_eq!(shown.kind, "index");
+    assert_eq!(shown.state, "complete");
+    assert_eq!(shown.phase, reliability::BACKGROUND_PHASE);
+    assert!(!lib.busy.load(Ordering::SeqCst));
+}
+#[test]
+fn rescan_takes_over_from_the_background_pass() {
+    let lib = Library::new(&background_profile("background-rescan")).unwrap();
+    let root = lib.profile.join("generated/Music");
+    fixtures::create_wav(&root.join("Album A/one.wav"), 0.2).unwrap();
+    let added = lib.add_root(&root).unwrap();
+    lib.scan(None).unwrap();
+    fixtures::create_wav(&root.join("Album B/two.wav"), 0.2).unwrap();
+    // Hold the database so the background pass is stuck mid-way when Rescan is pressed.
+    let blocker = lib.connect().unwrap();
+    blocker.execute_batch("BEGIN IMMEDIATE").unwrap();
+    let pass = {
+        let lib = lib.clone();
+        std::thread::spawn(move || lib.index_changes(added.id, Vec::new(), true).is_ok())
+    };
+    let began = std::time::Instant::now();
+    while !lib.background().running {
+        assert!(
+            began.elapsed() < Duration::from_secs(10),
+            "pass never started"
+        );
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    let id = lib
+        .start("scan", None)
+        .expect("Rescan is accepted during a background pass");
+    assert!(
+        lib.start("scan", None).is_err(),
+        "a second Rescan is not queued twice"
+    );
+    let queued = lib.status().unwrap();
+    assert_eq!((queued.id, queued.state.as_str()), (id, "running"));
+    blocker.execute_batch("ROLLBACK").unwrap();
+    drop(blocker);
+    assert!(pass.join().unwrap());
+    let job = wait_for_job(&lib, id);
+    assert_eq!(
+        (job.kind.as_str(), job.state.as_str()),
+        ("scan", "complete"),
+        "{:?}",
+        job.errors
+    );
+    let tracks = query::browse(&lib, Request::default())
+        .unwrap()
+        .tracks
+        .len();
+    assert_eq!(tracks, 2, "the scan picked up what the pass was indexing");
+    assert!(!lib.background().running);
+}
+#[test]
+fn rescan_during_an_import_explains_the_wait() {
+    let lib = Library::new(&background_profile("background-import")).unwrap();
+    let held = lib.try_busy().unwrap();
+    let error = lib.start("scan", None).unwrap_err().to_string();
+    assert!(error.contains("import"), "{error}");
+    drop(held);
+    assert!(!lib.busy.load(Ordering::SeqCst));
+}
+#[test]
+fn a_job_that_panics_frees_the_library() {
+    let lib = Library::new(&background_profile("background-panic")).unwrap();
+    let root = lib.profile.join("generated/Music");
+    fixtures::create_wav(&root.join("Album A/one.wav"), 0.2).unwrap();
+    let added = lib.add_root(&root).unwrap();
+    let unwound = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        let _busy = lib.try_busy().unwrap();
+        panic!("job failed");
+    }));
+    assert!(unwound.is_err());
+    assert!(
+        !lib.busy.load(Ordering::SeqCst),
+        "the guard let go while unwinding"
+    );
+    lib.connect()
+        .unwrap()
+        .execute("UPDATE roots SET status='scanning' WHERE id=?1", [added.id])
+        .unwrap();
+    let result = lib.guarded(|| panic!("scan failed"));
+    assert!(result
+        .unwrap_err()
+        .to_string()
+        .contains("stopped unexpectedly"));
+    let status: String = lib
+        .connect()
+        .unwrap()
+        .query_row("SELECT status FROM roots WHERE id=?1", [added.id], |r| {
+            r.get(0)
+        })
+        .unwrap();
+    assert_eq!(status, "partial", "a root is not left showing as scanning");
+}

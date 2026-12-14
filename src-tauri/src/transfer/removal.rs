@@ -10,14 +10,9 @@ impl Service {
         id: u64,
         before_move: impl FnOnce(&Job) -> Result<G>,
     ) -> Result<()> {
-        if self
-            .lib
-            .busy
-            .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
-            .is_err()
-        {
+        let Some(busy) = self.lib.try_busy() else {
             return Err("Wait for the library job before removing imported content".into());
-        }
+        };
         let result = self.remove_imported_inner(id, before_move);
         if let Err(error) = &result {
             let mut changed = false;
@@ -43,7 +38,7 @@ impl Service {
                 }
             }
         }
-        self.lib.busy.store(false, Ordering::SeqCst);
+        drop(busy);
         result
     }
     fn remove_imported_inner<G>(

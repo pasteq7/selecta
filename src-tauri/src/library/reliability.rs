@@ -10,6 +10,11 @@ use std::{
 };
 use windows_sys::Win32::Storage::FileSystem::*;
 
+/// A background pass still going after this shows as a library job (a whole-root one at once).
+pub(super) const SHOW_BACKGROUND_AFTER: Duration = Duration::from_secs(2);
+/// What the library job says while the watcher indexes folder changes.
+pub(super) const BACKGROUND_PHASE: &str = "Updating after folder changes…";
+
 pub fn identity(file: &File) -> Result<String> {
     let mut info: BY_HANDLE_FILE_INFORMATION = unsafe { std::mem::zeroed() };
     if unsafe { GetFileInformationByHandle(file.as_raw_handle(), &mut info) } == 0 {
@@ -190,45 +195,116 @@ impl Library {
     }
     /// Indexes paths a watch saw added or written under `root` (whole root on overflow), the
     /// way a published import is: relink first, then index only those paths, never prune.
-    /// Runs silently: the visible library job is left as it was. Gives the paths back when a
-    /// scan or import holds the library.
+    /// A quick pass runs silently and leaves the visible library job as it was; a whole-root
+    /// pass, or one still going after [`SHOW_BACKGROUND_AFTER`], shows as a job the user can
+    /// stop. A Rescan pressed meanwhile cancels the pass and takes over. Gives the paths back
+    /// when a scan or import holds the library.
     pub(super) fn index_changes(
-        &self,
+        self: &Arc<Self>,
         root: i64,
         paths: Vec<PathBuf>,
         whole: bool,
     ) -> std::result::Result<(), (Vec<PathBuf>, bool)> {
-        if self
-            .busy
-            .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
-            .is_err()
-        {
-            return Err((paths, whole));
-        }
-        let shown = self.status().ok();
+        let busy = {
+            let mut background = self.background();
+            let Some(busy) = self.try_busy() else {
+                return Err((paths, whole));
+            };
+            background.running = true;
+            self.background_cancel.store(false, Ordering::SeqCst);
+            busy
+        };
         self.cancel.store(false, Ordering::SeqCst);
-        let _ = (|| -> Result<()> {
-            self.sync_paths()?;
-            let Some(root_path) = self.roots()?.into_iter().find(|r| r.id == root) else {
-                return Ok(());
-            };
-            // `roots()` gives display paths (no `\\?\`); `scan_root` only accepts paths under
-            // the canonical root, so build the targets from that same form.
-            let Ok(root_path) = safe_fs::validate_root(Path::new(&root_path.path), &self.profile)
-            else {
-                return Ok(());
-            };
-            let targets = watch::indexable(&root_path, paths, whole);
-            if targets.is_empty() {
-                return Ok(());
+        let shown = self.status().unwrap_or_default();
+        // Hidden until shown: the last job keeps its id and state, so the UI reports nothing.
+        self.update(|j| {
+            *j = Job {
+                id: shown.id,
+                kind: shown.kind.clone(),
+                state: shown.state.clone(),
+                phase: BACKGROUND_PHASE.into(),
+                errors: shown.errors.clone(),
+                ..Default::default()
             }
-            self.refresh_import(root, &targets, &AtomicBool::new(false))
-        })();
-        if let Some(shown) = shown {
+        });
+        let started = std::time::Instant::now();
+        let visible = AtomicBool::new(false);
+        let show = || {
+            // A Rescan pressed meanwhile already owns the visible job.
+            let background = self.background();
+            if background.queued.is_none() && !visible.swap(true, Ordering::SeqCst) {
+                let id = self.sequence.fetch_add(1, Ordering::SeqCst);
+                self.update(|j| {
+                    j.id = id;
+                    j.kind = "index".into();
+                    j.state = "running".into();
+                    j.errors.clear();
+                });
+            }
+        };
+        let (done, finished) = std::sync::mpsc::channel::<()>();
+        let result = std::thread::scope(|s| {
+            if whole {
+                show();
+            } else {
+                let show = &show;
+                s.spawn(move || {
+                    if finished.recv_timeout(SHOW_BACKGROUND_AFTER)
+                        == Err(std::sync::mpsc::RecvTimeoutError::Timeout)
+                    {
+                        show();
+                    }
+                });
+            }
+            let result = self.guarded(|| self.index_paths(root, paths, whole));
+            drop(done);
+            result
+        });
+        // The timer thread has ended (the scope joined it), so `visible` is settled.
+        let mut background = self.background();
+        background.running = false;
+        if let Some(queued) = background.queued.take() {
+            // Keep `busy` for the queued scan, so nothing else can take the library first.
+            std::mem::forget(busy);
+            self.update(|j| {
+                *j = Job {
+                    id: j.id,
+                    kind: j.kind.clone(),
+                    state: j.state.clone(),
+                    phase: j.phase.clone(),
+                    ..Default::default()
+                }
+            });
+            drop(background);
+            self.spawn_scan(queued);
+            return Ok(());
+        }
+        if visible.load(Ordering::SeqCst) {
+            self.finish(started, result);
+        } else {
             self.update(|j| *j = shown);
         }
-        self.busy.store(false, Ordering::SeqCst);
+        // Let go of `busy` before `background`: a Rescan in between must see one or the other.
+        drop(busy);
+        drop(background);
         Ok(())
+    }
+    fn index_paths(&self, root: i64, paths: Vec<PathBuf>, whole: bool) -> Result<()> {
+        self.sync_paths()?;
+        let Some(root_path) = self.roots()?.into_iter().find(|r| r.id == root) else {
+            return Ok(());
+        };
+        // `roots()` gives display paths (no `\\?\`); `scan_root` only accepts paths under
+        // the canonical root, so build the targets from that same form.
+        let Ok(root_path) = safe_fs::validate_root(Path::new(&root_path.path), &self.profile)
+        else {
+            return Ok(());
+        };
+        let targets = watch::indexable(&root_path, paths, whole);
+        if targets.is_empty() {
+            return Ok(());
+        }
+        self.refresh_import(root, &targets, &self.background_cancel)
     }
     /// A track that failed to open is flagged removed when its file (or whole folder) is
     /// gone while the music root itself is reachable. Offline roots and files that still

@@ -122,6 +122,23 @@ pub struct Root {
     pub error: Option<String>,
 }
 
+/// Holds [`Library::busy`] until dropped, so a job that panics still frees the library.
+pub(crate) struct Busy<'a>(&'a AtomicBool);
+impl Drop for Busy<'_> {
+    fn drop(&mut self) {
+        self.0.store(false, Ordering::SeqCst);
+    }
+}
+
+/// The watcher's background pass, while it holds `busy`, and a Rescan waiting to take over.
+#[derive(Default)]
+struct Background {
+    running: bool,
+    /// The root of a Rescan pressed during the pass (`Some(None)`: all roots). The pass is
+    /// cancelled and hands `busy` straight to that scan, so nothing else can slip in between.
+    queued: Option<Option<i64>>,
+}
+
 pub struct Library {
     pub profile: PathBuf,
     pub db_path: PathBuf,
@@ -129,6 +146,9 @@ pub struct Library {
     pub job: Mutex<Job>,
     pub busy: AtomicBool,
     pub cancel: AtomicBool,
+    background: Mutex<Background>,
+    /// Stops the background pass for a Rescan; the user's Stop uses `cancel`.
+    background_cancel: AtomicBool,
     /// Scans in progress. The artwork-upgrade worker waits for 0 so it never
     /// rewrites rows between a scan's commit batches.
     pub(crate) scanning: AtomicU64,
@@ -157,6 +177,8 @@ impl Library {
             job: Mutex::new(Job::default()),
             busy: AtomicBool::new(false),
             cancel: AtomicBool::new(false),
+            background: Mutex::default(),
+            background_cancel: AtomicBool::new(false),
             scanning: AtomicU64::new(0),
             sequence: AtomicU64::new(1),
             sync_audit: AtomicU64::new(0),
@@ -274,15 +296,30 @@ impl Library {
             .ok_or("Added root is unavailable".into())
     }
     pub fn status(&self) -> Result<Job> {
-        self.job
+        // A job that panicked mid-update must not hide every later job.
+        Ok(self
+            .job
             .lock()
-            .map(|j| j.clone())
-            .map_err(|_| "Library job unavailable".into())
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone())
     }
     pub fn update(&self, f: impl FnOnce(&mut Job)) {
-        if let Ok(mut j) = self.job.lock() {
-            f(&mut j);
-        }
+        f(&mut self
+            .job
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner));
+    }
+    /// Takes `busy` if it is free.
+    pub(crate) fn try_busy(&self) -> Option<Busy<'_>> {
+        self.busy
+            .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
+            .ok()
+            .map(|_| Busy(&self.busy))
+    }
+    fn background(&self) -> std::sync::MutexGuard<'_, Background> {
+        self.background
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
     }
     pub fn cancelled(&self) -> Result<()> {
         if self.cancel.load(Ordering::Relaxed) {
@@ -295,12 +332,18 @@ impl Library {
         if kind != "scan" {
             return Err("Unknown library job".into());
         }
-        if self
-            .busy
-            .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
-            .is_err()
-        {
-            return Err("A library job is already running".into());
+        let mut background = self.background();
+        let busy = self.try_busy();
+        if busy.is_none() {
+            if background.queued.is_some() {
+                return Err("A scan is already starting".into());
+            }
+            if !background.running {
+                return Err(
+                    "An import or removal is still updating the library; rescan when it finishes"
+                        .into(),
+                );
+            }
         }
         let id = self.sequence.fetch_add(1, Ordering::SeqCst);
         self.cancel.store(false, Ordering::SeqCst);
@@ -313,32 +356,61 @@ impl Library {
                 ..Default::default()
             }
         });
+        match busy {
+            Some(busy) => {
+                drop(background);
+                std::mem::forget(busy);
+                self.spawn_scan(root);
+            }
+            // The full scan covers whatever the background pass was indexing: stop it, and
+            // it starts this scan as it lets go (see `leave_background`).
+            None => {
+                background.queued = Some(root);
+                self.background_cancel.store(true, Ordering::SeqCst);
+            }
+        }
+        Ok(id)
+    }
+    /// Runs the scan the current job shows. The caller has taken `busy` for it.
+    fn spawn_scan(self: &Arc<Self>, root: Option<i64>) {
         let lib = self.clone();
         std::thread::spawn(move || {
+            let _busy = Busy(&lib.busy);
             let start = std::time::Instant::now();
-            let result = lib.scan(root);
-            lib.update(|j| {
-                j.elapsed_ms = start.elapsed().as_secs_f64() * 1000.;
-                j.state = match result {
-                    Ok(()) => "complete",
-                    Err(_) => {
-                        if lib.cancel.load(Ordering::Relaxed) {
-                            "cancelled"
-                        } else {
-                            "failed"
-                        }
-                    }
-                }
-                .into();
-                if let Err(e) = result {
-                    if j.errors.len() < 25 {
-                        j.errors.push(e.to_string());
-                    }
-                }
-            });
-            lib.busy.store(false, Ordering::SeqCst);
+            let result = lib.guarded(|| lib.scan(root));
+            lib.finish(start, result);
         });
-        Ok(id)
+    }
+    /// Runs `work`, turning a panic into an error. A root left mid-scan is marked partial,
+    /// as an incomplete walk is, so it is not shown as scanning until the app restarts.
+    fn guarded(&self, work: impl FnOnce() -> Result<()>) -> Result<()> {
+        std::panic::catch_unwind(std::panic::AssertUnwindSafe(work)).unwrap_or_else(|_| {
+            if let Ok(db) = self.connect() {
+                let _ = db.execute(
+                    "UPDATE roots SET status='partial',error='Scan stopped unexpectedly; existing entries retained. Rescan this root.' WHERE status='scanning'",
+                    [],
+                );
+            }
+            Err("The scan stopped unexpectedly; existing entries retained. Rescan to try again.".into())
+        })
+    }
+    /// Marks the shown job finished with `result`.
+    fn finish(&self, start: std::time::Instant, result: Result<()>) {
+        let cancelled = self.cancel.load(Ordering::Relaxed);
+        self.update(|j| {
+            j.elapsed_ms = start.elapsed().as_secs_f64() * 1000.;
+            j.state = match result {
+                Ok(()) => "complete",
+                Err(_) if cancelled => "cancelled",
+                Err(_) => "failed",
+            }
+            .into();
+            if let Err(e) = result {
+                if j.errors.len() < 25 {
+                    j.errors.push(e.to_string());
+                }
+            }
+        });
     }
     pub fn stop_job(&self, id: u64) -> Result<()> {
         if self.status()?.id != id || !self.busy.load(Ordering::Relaxed) {
