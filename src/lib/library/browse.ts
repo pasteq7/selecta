@@ -12,12 +12,14 @@ import { libraryChanged, libraryWindow } from '../libraryPages';
 import {
   align,
   anchorOf,
+  followScrolling,
   loadedCount,
   measure,
   pageLimit,
   perRow,
   restoreAnchor,
   rowAt,
+  scrolling,
   windowCount,
   type Anchor,
 } from '../collectionSpace';
@@ -324,10 +326,12 @@ export function lazyCollection(node: HTMLElement) {
     pump();
   };
   // Another scale, width or cover size changes every row's height and the spacers with it: the row at the top stays put.
+  // While the reader scrolls, the anchor from the last frame is already out of date; App holds the rows against the
+  // spacer change instead.
   const relayout = () => {
     const held = anchor;
     if (lib.screen !== 'library' || !lib.page || lib.movingWindow || glide.active) return pump();
-    if (measure(node)) void tick().then(() => restoreAnchor(node, held));
+    if (measure(node) && !scrolling()) void tick().then(() => restoreAnchor(node, held));
     pump();
   };
   lib.pumpWindow = pump;
@@ -351,6 +355,7 @@ export function lazyCollection(node: HTMLElement) {
     if (lib.playlistId !== null) playlistScrolled();
     else libraryScrolled();
   };
+  const unfollow = followScrolling(node);
   node.addEventListener('scroll', remember, { passive: true });
   node.addEventListener('scroll', scrolled, { passive: true });
   const observer = new ResizeObserver(relayout);
@@ -360,6 +365,7 @@ export function lazyCollection(node: HTMLElement) {
   pump();
   return {
     destroy() {
+      unfollow();
       node.removeEventListener('scroll', remember);
       cancelAnimationFrame(back);
       cancelAnimationFrame(frame);
@@ -485,6 +491,7 @@ export async function load(reset = false, action = 'browse', began = performance
   lib.windowError = '';
   if (reset) {
     lib.offset = 0;
+    lib.spaceShift = 0;
     lib.expanded = null;
     lib.inline = null;
     lib.inlineRequest++;

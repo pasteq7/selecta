@@ -1,3 +1,4 @@
+import { glide } from './collectionScroll';
 import { lib } from './library/store.svelte';
 
 // The collection scrolls through every item, loaded or not. Only a window of rows is rendered; a spacer above it and
@@ -42,7 +43,9 @@ export function spaces() {
   const first = Math.floor(lib.offset / n),
     loaded = Math.ceil(loadedCount() / n),
     rows = Math.ceil(page.total / n);
-  let above = first * pitch,
+  // While the reader scrolls, the space above takes up what the pitch estimate missed (see restoreAnchor). The first
+  // window has nothing above it to trim.
+  let above = Math.max(0, first * pitch + (first > 0 ? lib.spaceShift : 0)),
     below = Math.max(0, rows - first - loaded) * pitch;
   // Out of the window, an open album keeps the height of its band where it would be.
   const band = openBand();
@@ -59,6 +62,7 @@ export function rowAt(y: number) {
     pitch = lib.pitch;
   if (!page || pitch <= 0) return 0;
   const rows = Math.ceil(page.total / perRow());
+  if (lib.offset > 0) y -= lib.spaceShift;
   const band = openBand();
   if (band) {
     const end = (band.row + 1) * pitch;
@@ -152,21 +156,79 @@ export function measure(node: HTMLElement) {
 const anchorSelector = '.album-cover,.group-open,tr[data-track-id]';
 export type Anchor = { key: string; top: number };
 
-/** The first row the reader can see, and where it is: kept in place across changes above it. */
+// A scroll position written by script stops a wheel or touchpad glide where it is, so while the reader's scroll is
+// moving, rows are held still by trimming the space above instead. The trim goes back into the scroll position once
+// the scroll comes to rest, where moving it is invisible.
+let moving = false;
+let rest = 0;
+// The anchor an absorbed change was held against, for the run that follows the trim (which must not re-anchor on the
+// rows' displaced position and trim the other way).
+let carried: { anchor: Anchor; above: number } | null = null;
+
+function settle() {
+  clearTimeout(rest);
+  // A reveal glide skips anchoring: hand the trim back only once it is over.
+  if (glide.active) {
+    rest = window.setTimeout(settle, 120);
+    return;
+  }
+  moving = false;
+  if (lib.spaceShift) lib.spaceShift = 0;
+}
+
+/** Whether the reader's scroll is moving (until it comes to rest). */
+export const scrolling = () => moving;
+
+/** Follows the reader's scrolling of the collection, so anchoring knows when it may move the scroll position. */
+export function followScrolling(node: HTMLElement) {
+  const scrolled = () => {
+    moving = true;
+    clearTimeout(rest);
+    // `scrollend` settles it; the timer is a fallback for a scroll that ends without one.
+    rest = window.setTimeout(settle, 250);
+  };
+  node.addEventListener('scroll', scrolled, { passive: true });
+  node.addEventListener('scrollend', settle);
+  return () => {
+    node.removeEventListener('scroll', scrolled);
+    node.removeEventListener('scrollend', settle);
+    clearTimeout(rest);
+    moving = false;
+  };
+}
+
+/** The first row the reader can see, and where it is: kept in place across changes above it. When the screen shows
+ * only space for rows still loading, the nearest loaded row holds that space still instead. */
 export function anchorOf(node: HTMLElement): Anchor | null {
   const viewport = node.getBoundingClientRect();
   const scale = scaleOf(node);
+  let nearest: Anchor | null = null;
+  let distance = Infinity;
   for (const element of node.querySelectorAll<HTMLElement>(anchorSelector)) {
+    const key = element.dataset.key ?? element.dataset.trackId;
+    if (key === undefined) continue;
     const rect = element.getBoundingClientRect();
-    if (rect.bottom > viewport.top + 1 && rect.top < viewport.bottom) {
-      const key = element.dataset.key ?? element.dataset.trackId;
-      return key === undefined ? null : { key, top: (rect.top - viewport.top) / scale };
+    const anchor = { key, top: (rect.top - viewport.top) / scale };
+    if (rect.bottom > viewport.top + 1 && rect.top < viewport.bottom) return anchor;
+    const away = Math.max(viewport.top - rect.bottom, rect.top - viewport.bottom);
+    if (away < distance) {
+      distance = away;
+      nearest = anchor;
     }
   }
-  return null;
+  return nearest;
 }
 
-/** Scrolls so the anchored row is back where it was; false when it is no longer rendered. */
+/** The anchor to hold across a change of the space above to `above`: the one a trim was just made against, if this
+ * change is that trim, otherwise the row on screen now. */
+export function heldAnchor(node: HTMLElement, above: number) {
+  const kept = carried && Math.abs(carried.above - above) < 0.01 ? carried.anchor : null;
+  carried = null;
+  return kept ?? anchorOf(node);
+}
+
+/** Puts the anchored row back where it was; false when it is no longer rendered. At rest it scrolls; while the reader
+ * scrolls it trims the space above instead, so their glide carries on. */
 export function restoreAnchor(node: HTMLElement, anchor: Anchor | null) {
   if (!anchor) return false;
   const element = Array.from(node.querySelectorAll<HTMLElement>(anchorSelector)).find(
@@ -175,6 +237,16 @@ export function restoreAnchor(node: HTMLElement, anchor: Anchor | null) {
   if (!element) return false;
   const scale = scaleOf(node);
   const top = (element.getBoundingClientRect().top - node.getBoundingClientRect().top) / scale;
-  if (Math.abs(top - anchor.top) > 0.5) node.scrollTop += top - anchor.top;
+  const delta = top - anchor.top;
+  if (Math.abs(delta) <= 0.5) return true;
+  // Trimming also shortens the scroll range: near the end it would pull the view back, so it scrolls there instead.
+  const room = node.scrollHeight - node.clientHeight - node.scrollTop;
+  if (moving && lib.offset > 0 && spaces().above - delta >= 0 && room >= delta) {
+    lib.spaceShift -= delta;
+    carried = { anchor, above: spaces().above };
+  } else {
+    node.scrollTop += delta;
+    if (lib.offset === 0) lib.spaceShift = 0;
+  }
   return true;
 }

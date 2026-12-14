@@ -83,7 +83,7 @@
     setColumns,
     toggle,
   } from './lib/library/browse';
-  import { anchorOf, restoreAnchor, spaces, type Anchor } from './lib/collectionSpace';
+  import { heldAnchor, restoreAnchor, spaces, type Anchor } from './lib/collectionSpace';
   import { glide } from './lib/collectionScroll';
   import { enqueue, like, play, playFilter, revealFolder } from './lib/library/playback';
   import { LIBRARY_CHANGED, onPush, watchVisibility } from './lib/push';
@@ -267,7 +267,7 @@
   let held: Anchor | null = null;
   $effect.pre(() => {
     void space.above;
-    held = untrack(() => (results && !glide.active ? anchorOf(results) : null));
+    held = untrack(() => (results && !glide.active ? heldAnchor(results, space.above) : null));
   });
   $effect(() => {
     void space.above;

@@ -224,6 +224,9 @@ class LibraryStore {
   // loaded window, sized from the measured row pitch and the album grid's column count.
   columns = $state(1);
   pitch = $state(0);
+  // Pixels the space above the window gives up while the reader is scrolling, to hold the rows still without moving
+  // the scroll position; zero at rest.
+  spaceShift = $state(0);
   // An open album or group whose row has left the loaded window keeps its measured extra height in the spacers.
   reserved = $state.raw<{ key: string; index: number; extra: number } | null>(null);
 }
