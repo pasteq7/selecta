@@ -470,7 +470,6 @@ impl Service {
             // A retry keeps the first attempt's baseline, so files the program
             // started before it was stopped still count as new output.
             let prior = self.data()?.retries.get(&id).cloned();
-            let attempt = prior.as_ref().map_or(0, |r| r.attempt);
             let before = match prior {
                 Some(r) => r.baseline,
                 None => {
@@ -567,22 +566,13 @@ impl Service {
                 }
                 return Ok((code, vec![], None));
             }
-            let scratch = self.lib.profile.join("program-output");
-            crate::profile::reject_reparse(&scratch)?;
-            std::fs::create_dir_all(&scratch).map_err(err)?;
-            let scratch = scratch.join(if attempt == 0 {
-                id.to_string()
-            } else {
-                format!("{id}-retry{attempt}")
-            });
-            std::fs::create_dir(&scratch).map_err(err)?;
-            self.update(id, |j| j.stage = Some(scratch.clone()));
-            let dest = scratch.join("Program output");
-            // Include needed parent directories even when they predate this run; never include old files.
+            // Nothing is copied: the import reads these files from the working folder, checking
+            // each against the hash taken here, so a file changed since cannot slip in.
             let mut selected = new;
             if selected.len() > fs::MAX_FILES {
                 return Err(
-                    "New output exceeds 10,000 import entries; working output retained".into(),
+                    "New output exceeds 10,000 import entries; it stays in the working folder"
+                        .into(),
                 );
             }
             let mut total = 0u64;
@@ -591,13 +581,12 @@ impl Service {
                     .checked_add(entry.bytes)
                     .ok_or("Output size overflow")?;
                 if total > fs::MAX_BYTES {
-                    return Err("New output exceeds 20 GiB; working output retained".into());
+                    return Err("New output exceeds 20 GiB; it stays in the working folder".into());
                 }
                 let path = cwd.join(fs::relative(&entry.relative)?);
                 let _parent = fs::pin_dirs(path.parent().ok_or("Missing output parent")?)?;
                 entry.sha256 = fs::digest_checked(&mut fs::read(&path)?, Some(&cancel))?;
             }
-            // Everything selected so far is new in the working folder; parents added below may predate the run.
             let working = Working {
                 folder: cwd.clone(),
                 files: selected.iter().filter(|e| !e.directory).cloned().collect(),
@@ -607,80 +596,7 @@ impl Service {
                     .map(|e| e.relative.clone())
                     .collect(),
             };
-            let mut dir_names = selected
-                .iter()
-                .filter(|e| e.directory)
-                .map(|e| e.relative.clone())
-                .collect::<std::collections::HashSet<_>>();
-            for file in &files {
-                let mut parent = Path::new(&file.relative).parent();
-                while let Some(p) = parent {
-                    if p.as_os_str().is_empty() {
-                        break;
-                    }
-                    let rel = p.to_string_lossy().replace('\\', "/");
-                    dir_names.insert(rel);
-                    parent = p.parent();
-                }
-            }
-            for name in dir_names {
-                if !selected.iter().any(|e| e.relative == name) {
-                    selected.push(fs::Entry {
-                        relative: name,
-                        directory: true,
-                        bytes: 0,
-                        sha256: String::new(),
-                        identity: String::new(),
-                    });
-                }
-            }
-            selected.sort_by(|a, b| a.relative.cmp(&b.relative));
-            fs::copy_tree(&cwd, &dest, &selected, &cancel)?;
-            let mut sources = vec![];
-            let mut non_zip = false;
-            for e in &selected {
-                if !e.directory {
-                    let p = Path::new(&e.relative);
-                    if p.extension().is_some_and(|s| s.eq_ignore_ascii_case("zip")) {
-                        sources.push(Source {
-                            path: dest.join(p),
-                            label: p
-                                .file_stem()
-                                .ok_or("ZIP has no name")?
-                                .to_string_lossy()
-                                .into_owned(),
-                            zip: true,
-                        });
-                    } else if library::scan::FORMATS.contains(
-                        &p.extension()
-                            .unwrap_or_default()
-                            .to_string_lossy()
-                            .to_ascii_lowercase()
-                            .as_str(),
-                    ) {
-                        non_zip = true;
-                    }
-                }
-            }
-            if non_zip
-                || files.iter().any(|e| {
-                    !Path::new(&e.relative)
-                        .extension()
-                        .is_some_and(|s| s.eq_ignore_ascii_case("zip"))
-                })
-            {
-                sources.clear();
-                sources.push(Source {
-                    path: dest,
-                    label: format!("Program output {id}"),
-                    zip: false,
-                });
-            }
-            if sources.len() > 32 {
-                return Err(
-                    "More than 32 output ZIPs; scratch output retained for manual review".into(),
-                );
-            }
+            let sources = run_sources(id, &working)?;
             Ok((code, sources, Some(working)))
         })();
         match result {
@@ -716,7 +632,7 @@ impl Service {
                             "Program exited {code} (it may have crashed) but left new output; check the log, then Send to Import or dismiss"
                         )
                     } else if count > 0 {
-                        "New output held safely; Send to Import or dismiss to continue the queue"
+                        "New output ready in the working folder; Send to Import or dismiss to continue the queue"
                             .into()
                     } else {
                         "Complete; no new importable output".into()
@@ -963,7 +879,43 @@ fn stopped_run(d: &Data, id: u64) -> Result<()> {
 }
 /// What a run added to its working folder since `before` was taken: new paths, leaving out files
 /// that are only an older file moved or renamed.
-fn created(before: &[fs::Entry], after: Vec<fs::Entry>) -> Vec<fs::Entry> {
+/// What a run's review imports: each new ZIP as its own album when the run made only ZIPs,
+/// otherwise the run's new files as one tree. Both are read in place from the working folder.
+pub(super) fn run_sources(id: u64, working: &Working) -> Result<Vec<Source>> {
+    let zip = |e: &fs::Entry| {
+        Path::new(&e.relative)
+            .extension()
+            .is_some_and(|s| s.eq_ignore_ascii_case("zip"))
+    };
+    if working.files.is_empty() || !working.files.iter().all(zip) {
+        return Ok(vec![Source {
+            path: working.folder.clone(),
+            label: format!("Program output {id}"),
+            zip: false,
+        }]);
+    }
+    if working.files.len() > 32 {
+        return Err(
+            "More than 32 output ZIPs; they stay in the working folder for manual review".into(),
+        );
+    }
+    working
+        .files
+        .iter()
+        .map(|e| {
+            Ok(Source {
+                path: working.folder.join(fs::relative(&e.relative)?),
+                label: Path::new(&e.relative)
+                    .file_stem()
+                    .ok_or("ZIP has no name")?
+                    .to_string_lossy()
+                    .into_owned(),
+                zip: true,
+            })
+        })
+        .collect()
+}
+pub(super) fn created(before: &[fs::Entry], after: Vec<fs::Entry>) -> Vec<fs::Entry> {
     let paths = before
         .iter()
         .map(|e| e.relative.to_lowercase())

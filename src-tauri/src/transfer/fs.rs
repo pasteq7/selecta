@@ -245,6 +245,18 @@ pub fn copy_new(
     let copied = copy_entries(source, dest, &mut entries, false, cancel, on_file)?;
     Ok((entries, copied))
 }
+/// Copy files whose hashes are already known, each checked against its hash as it is read, so a
+/// file changed since it was listed stops the copy. Returns (the listed entries, the copy's inventory).
+pub fn copy_known(
+    source: &Path,
+    dest: &Path,
+    mut entries: Vec<Entry>,
+    cancel: &AtomicBool,
+    on_file: &dyn Fn(),
+) -> Result<(Vec<Entry>, Vec<Entry>)> {
+    let copied = copy_entries(source, dest, &mut entries, true, cancel, on_file)?;
+    Ok((entries, copied))
+}
 fn copy_entries(
     source: &Path,
     dest: &Path,
@@ -290,7 +302,11 @@ fn copy_entries(
             }
             let digest: String = hash.finalize().iter().map(|b| format!("{b:02x}")).collect();
             if expect_hashes && digest != entry.sha256 {
-                return Err("Source changed since review; nothing removed".into());
+                return Err(format!(
+                    "{} changed since it was listed; nothing was imported or removed",
+                    entry.relative
+                )
+                .into());
             }
             entry.sha256 = digest;
             on_file();

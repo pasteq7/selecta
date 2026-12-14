@@ -57,13 +57,42 @@ pub struct Review {
     #[serde(default)]
     pub working_folder: Option<PathBuf>,
 }
-/// What a program run created in its working folder: only these files and folders may be deleted
-/// after its output is imported, and each file only while its bytes still match.
+/// What a program run created in its working folder, hashed when the run finished. Its import
+/// reads exactly these files where the program left them, each only while its bytes still match;
+/// the same list bounds what may be deleted after the import.
 #[derive(Clone, Serialize, Deserialize)]
 pub struct Working {
     pub folder: PathBuf,
     pub files: Vec<fs::Entry>,
     pub dirs: Vec<String>,
+}
+impl Working {
+    /// Everything an import of the run copies: its new files and folders, plus the folders above
+    /// them that predate the run, so the copy keeps the tree the program wrote.
+    fn entries(&self) -> Vec<fs::Entry> {
+        let mut dirs = self
+            .dirs
+            .iter()
+            .cloned()
+            .collect::<std::collections::HashSet<_>>();
+        for file in &self.files {
+            let mut parent = Path::new(&file.relative).parent();
+            while let Some(p) = parent.filter(|p| !p.as_os_str().is_empty()) {
+                dirs.insert(p.to_string_lossy().replace('\\', "/"));
+                parent = p.parent();
+            }
+        }
+        let mut out = self.files.clone();
+        out.extend(dirs.into_iter().map(|relative| fs::Entry {
+            relative,
+            directory: true,
+            bytes: 0,
+            sha256: String::new(),
+            identity: String::new(),
+        }));
+        out.sort_by(|a, b| a.relative.cmp(&b.relative));
+        out
+    }
 }
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -266,10 +295,49 @@ impl Service {
         });
         let s = service.clone();
         std::thread::spawn(move || s.worker());
+        let s = service.clone();
+        std::thread::spawn(move || s.sweep_program_output());
         Ok(service)
     }
     fn id(&self) -> u64 {
         self.sequence.fetch_add(1, Ordering::Relaxed)
+    }
+    /// Earlier versions copied each program run's output into the profile before importing
+    /// it, and copies of retried, skipped or failed runs were never freed. Runs now import from
+    /// their working folder, so those copies only duplicate files kept there or in the library.
+    /// A copy an unfinished import still names as its source stays until that entry is cleared.
+    fn sweep_program_output(&self) {
+        let base = self.lib.profile.join("program-output");
+        if crate::profile::reject_reparse(&base).is_err() || !base.is_dir() {
+            return;
+        }
+        let mut held = vec![];
+        if let Ok(db) = self.lib.connect() {
+            if let Ok(mut stmt) = db.prepare("SELECT json FROM import_jobs") {
+                if let Ok(rows) = stmt.query_map([], |r| r.get::<_, String>(0)) {
+                    for record in rows
+                        .flatten()
+                        .filter_map(|raw| serde_json::from_str::<ImportRecord>(&raw).ok())
+                        .filter(|r| !["complete", "removed"].contains(&r.job.state.as_str()))
+                    {
+                        held.extend(record.review.sources.into_iter().map(|s| s.path));
+                    }
+                }
+            }
+        } else {
+            return;
+        }
+        for entry in std::fs::read_dir(&base).into_iter().flatten().flatten() {
+            let run = entry.path();
+            if held
+                .iter()
+                .any(|p| fs::within(p, &run) || fs::within(&run, p))
+            {
+                continue;
+            }
+            let _ = std::fs::remove_dir_all(&run);
+        }
+        let _ = std::fs::remove_dir(&base);
     }
     fn data(&self) -> Result<std::sync::MutexGuard<'_, Data>> {
         self.data
@@ -527,7 +595,18 @@ impl Service {
                 .cloned()
                 .ok_or("Import review changed")?
         };
-        imports::validate(self, &review, &options)?;
+        // A run's import reads the files the run recorded in its working folder.
+        let working = match review.from_run {
+            Some(run) => Some(
+                self.data()?
+                    .working
+                    .get(&run)
+                    .cloned()
+                    .ok_or("This run's output is no longer known; run it again")?,
+            ),
+            None => None,
+        };
+        imports::validate(self, &review, working.as_ref(), &options)?;
         let id = self.id();
         let job = Job {
             id,
@@ -546,13 +625,6 @@ impl Service {
                     .clone()
             }),
             ..Default::default()
-        };
-        let working = if options.remove_sources {
-            review
-                .from_run
-                .and_then(|run| self.data().ok()?.working.get(&run).cloned())
-        } else {
-            None
         };
         let mut record = ImportRecord {
             job: job.clone(),
@@ -614,6 +686,37 @@ impl Service {
             || !r.job.published.is_empty()
         {
             return Err("This job has published output or is active; inspect its recovery paths before another import".into());
+        }
+        if let Some(run) = r.review.from_run {
+            // A run's import reads the files the run recorded, so the review comes back with that
+            // list instead of whole folders: the working folder holds other things too.
+            let working = r
+                .working
+                .filter(|w| {
+                    r.review
+                        .sources
+                        .iter()
+                        .all(|s| fs::within(&s.path, &w.folder))
+                })
+                .ok_or("This run's files are no longer known; import them from its working folder by hand")?;
+            let mut d = self.data()?;
+            if d.review.is_some() {
+                return Err("Finish or dismiss the current import review first".into());
+            }
+            if d.chain.is_some() && d.chain != Some(run) {
+                return Err("Finish the active program/import chain first".into());
+            }
+            let review = Review {
+                id: self.id(),
+                sources: r.review.sources,
+                from_run: Some(run),
+                working_folder: Some(working.folder.clone()),
+            };
+            d.working.insert(run, working);
+            d.review = Some(review.clone());
+            d.review_error = None;
+            d.revision += 1;
+            return Ok(review);
         }
         self.sources(
             r.review.sources.into_iter().map(|s| s.path).collect(),
@@ -762,7 +865,7 @@ impl Service {
                                 d.chain = None;
                                 if let Some(j) = d.jobs.iter_mut().find(|j| j.id == run) {
                                     j.state = "complete".into();
-                                    j.phase=if imported{"Command/import chain complete; output and recovery copies retained"}else{"Import did not finish; inspect the import recovery entry"}.into();
+                                    j.phase=if imported{"Command/import chain complete"}else{"Import did not finish; the run's files stay in its working folder"}.into();
                                 }
                             }
                             self.wake.notify_all();

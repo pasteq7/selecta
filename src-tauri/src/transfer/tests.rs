@@ -55,6 +55,42 @@ fn options(review: &Review, root: i64, remove: bool) -> ImportOptions {
         remove_sources: remove,
     }
 }
+/// Hold what appeared in `folder` since `before` as a finished program run's new output, the way
+/// `run_program` does, and open its import review.
+fn held_since(service: &Service, id: u64, folder: &Path, before: &[fs::Entry]) -> Review {
+    let folder = fs::canonical(folder).unwrap();
+    let new = programs::created(
+        before,
+        fs::inventory(&folder, &AtomicBool::new(false)).unwrap(),
+    );
+    let working = Working {
+        folder,
+        files: new.iter().filter(|e| !e.directory).cloned().collect(),
+        dirs: new
+            .iter()
+            .filter(|e| e.directory)
+            .map(|e| e.relative.clone())
+            .collect(),
+    };
+    let sources = programs::run_sources(id, &working).unwrap();
+    // The last import's run hands its chain back just after the import is marked done.
+    let until = Instant::now() + Duration::from_secs(5);
+    while service.data().unwrap().chain.is_some() {
+        assert!(Instant::now() < until, "previous chain never ended");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    {
+        let mut d = service.data().unwrap();
+        d.outputs.insert(id, sources);
+        d.working.insert(id, working);
+        d.chain = Some(id);
+    }
+    service.handoff(id).unwrap()
+}
+/// Everything in `folder` is the run's new output.
+fn held(service: &Service, id: u64, folder: &Path) -> Review {
+    held_since(service, id, folder, &[])
+}
 #[test]
 fn import_destination_checks_only_its_own_path() {
     let lib = lib("destination-path");
@@ -76,7 +112,7 @@ fn import_destination_checks_only_its_own_path() {
         let mut opt = options(&review, root_id, false);
         opt.destination = destination.into();
         assert_eq!(
-            imports::validate(&service, &review, &opt).is_ok(),
+            imports::validate(&service, &review, None, &opt).is_ok(),
             ok,
             "{destination:?}"
         );
@@ -177,11 +213,11 @@ fn import_reliability_direct_program_output_and_recoverable_removal() {
     disk::create_dir_all(root.join("Ambient")).unwrap();
     let root_id = lib.add_root(&root).unwrap().id;
     let service = Service::new(lib.clone()).unwrap();
-    let incoming = lib.profile.join("program-output/42/Program output 42");
+    let incoming = lib.profile.join("generated/Run 42");
     disk::create_dir_all(incoming.join("Actual album")).unwrap();
     wave(&incoming.join("Actual album/song.wav"));
     disk::write(incoming.join("sidecar.txt"), b"preserved").unwrap();
-    let review = service.sources(vec![incoming.clone()], Some(42)).unwrap();
+    let review = held(&service, 42, &incoming);
     let job = wait(
         &service,
         service.import(options(&review, root_id, false)).unwrap(),
@@ -196,10 +232,10 @@ fn import_reliability_direct_program_output_and_recoverable_removal() {
             .matching_tracks,
         1
     );
-    let second_source = lib.profile.join("program-output/84/Program output 84");
+    let second_source = lib.profile.join("generated/Run 84");
     disk::create_dir_all(second_source.join("Next album")).unwrap();
     wave(&second_source.join("Next album/next.wav"));
-    let second_review = service.sources(vec![second_source], Some(84)).unwrap();
+    let second_review = held(&service, 84, &second_source);
     let second_job = wait(
         &service,
         service
@@ -244,7 +280,9 @@ fn import_reliability_direct_program_output_and_recoverable_removal() {
         .unwrap()
         .next()
         .is_some());
-    gone(&lib.profile.join("program-output/42"));
+    // Not asked to delete them, the run's own files stay where the program wrote them.
+    assert!(incoming.join("Actual album/song.wav").is_file());
+    assert!(!lib.profile.join("program-output").exists());
     service.shutdown();
 }
 #[test]
@@ -321,10 +359,10 @@ fn imports_merge_into_existing_artist_folders_without_overwriting() {
     let root_id = lib.add_root(&root).unwrap().id;
     let service = Service::new(lib.clone()).unwrap();
     // Program output already shaped Artist/Album.
-    let output = lib.profile.join("program-output/7/Program output 7");
+    let output = lib.profile.join("generated/Run 7");
     disk::create_dir_all(output.join("Artist/New album")).unwrap();
     wave(&output.join("Artist/New album/new.wav"));
-    let review = service.sources(vec![output], Some(7)).unwrap();
+    let review = held(&service, 7, &output);
     let job = wait(
         &service,
         service.import(options(&review, root_id, false)).unwrap(),
@@ -776,7 +814,7 @@ fn m3_comment_option_audio_samples_and_mixed_program_zips() {
         samples
     );
     assert_eq!(fs::hash(&audio).unwrap(), before);
-    let output = lib.profile.join("program-output/42/Output");
+    let output = lib.profile.join("generated/Output");
     disk::create_dir_all(&output).unwrap();
     disk::copy(&audio, output.join("Loose.wav")).unwrap();
     disk::write(output.join("notes.txt"), b"new sidecar").unwrap();
@@ -786,16 +824,18 @@ fn m3_comment_option_audio_samples_and_mixed_program_zips() {
         .unwrap();
     zip.write_all(&disk::read(&audio).unwrap()).unwrap();
     zip.finish().unwrap();
-    let review = service.sources(vec![output.clone()], Some(42)).unwrap();
+    let review = held(&service, 42, &output);
     let job = wait(
         &service,
         service.import(options(&review, root_id, true)).unwrap(),
     );
     assert_eq!(job.state, "complete", "{:?}", job.error);
-    gone(&lib.profile.join("program-output/42"));
-    assert!(root.join("Ambient/Output/Archive/inside.wav").exists());
-    assert!(root.join("Ambient/Output/Archive.zip").exists());
-    assert!(root.join("Ambient/Output/notes.txt").exists());
+    assert!(root.join("Ambient/Archive/inside.wav").exists());
+    assert!(root.join("Ambient/Archive.zip").exists());
+    assert!(root.join("Ambient/notes.txt").exists());
+    assert!(root.join("Ambient/Loose.wav").exists());
+    // Asked to delete them, the run's files leave its working folder, which itself stays.
+    assert!(output.is_dir() && disk::read_dir(&output).unwrap().next().is_none());
     service.shutdown();
 }
 #[test]
@@ -864,12 +904,13 @@ fn m3_native_program_fifo_output_stop() {
         std::thread::sleep(Duration::from_millis(20));
     };
     assert_eq!(review.from_run, Some(first));
-    let scratch = &review.sources[0].path;
-    assert!(scratch.join("New Album/track.wav").exists());
-    assert!(scratch.join("New Album/empty").is_dir());
-    assert!(!scratch.join("existing.txt").exists());
-    assert!(!scratch.join("seed.wav").exists());
-    assert!(!scratch.join("renamed-existing.wav").exists());
+    assert_eq!(review.sources[0].path, fs::canonical(&cwd).unwrap());
+    let created = service.data().unwrap().working[&first].clone();
+    let has = |p: &str| {
+        created.files.iter().any(|e| e.relative == p) || created.dirs.iter().any(|d| d == p)
+    };
+    assert!(has("New Album/track.wav") && has("New Album/empty"));
+    assert!(!has("existing.txt") && !has("seed.wav") && !has("renamed-existing.wav"));
     let received = disk::read_to_string(cwd.join("received-args.txt")).unwrap();
     assert!(received.contains(address) && received.contains("C:\\A B\\\"literal\""));
     let log = service.log(first).unwrap();
@@ -1030,12 +1071,16 @@ fn failed_program_run_retries_in_place_with_first_baseline() {
     assert!(service.data().unwrap().retries.contains_key(&id));
     assert!(baseline.is_empty());
     assert!(service.log(id).unwrap().contains("--- Retry 1 ---"));
-    assert!(lib
-        .profile
-        .join(format!(
-            "program-output/{id}-retry1/Program output/partial.wav"
-        ))
-        .exists());
+    {
+        // The review reads the run's files in place: nothing is copied anywhere.
+        let d = service.data().unwrap();
+        assert_eq!(d.outputs[&id][0].path, fs::canonical(&cwd).unwrap());
+        assert!(d.working[&id]
+            .files
+            .iter()
+            .any(|e| e.relative == "partial.wav"));
+    }
+    assert!(!lib.profile.join("program-output").exists());
     // Retrying a run held for review drops that handoff and collects every attempt's files.
     service.handoff(id).unwrap();
     wave(&cwd.join("missing.wav"));
@@ -1046,10 +1091,13 @@ fn failed_program_run_retries_in_place_with_first_baseline() {
     }
     let job = wait(&service, id);
     assert_eq!(job.state, "awaitingReview", "{:?}", job.error);
-    let second = lib
-        .profile
-        .join(format!("program-output/{id}-retry2/Program output"));
-    assert!(second.join("partial.wav").exists() && second.join("missing.wav").exists());
+    {
+        let d = service.data().unwrap();
+        let files = &d.working[&id].files;
+        assert!(["partial.wav", "missing.wav"]
+            .iter()
+            .all(|f| files.iter().any(|e| e.relative == *f)));
+    }
     assert_eq!(service.overview().unwrap().jobs.len(), 1);
     // Importing the output ends retries: a rerun would import the same tracks twice.
     let root = lib.profile.join("generated/Library");
@@ -1058,7 +1106,11 @@ fn failed_program_run_retries_in_place_with_first_baseline() {
     let review = service.handoff(id).unwrap();
     let import = service.import(options(&review, root_id, false)).unwrap();
     assert!(!service.data().unwrap().retries.contains_key(&id));
-    wait(&service, import);
+    assert_eq!(wait(&service, import).state, "complete");
+    assert!(
+        root.join("Ambient/partial.wav").is_file() && root.join("Ambient/missing.wav").is_file()
+    );
+    assert!(cwd.join("partial.wav").is_file());
     let job = wait(&service, id);
     assert!(!job.retryable && job.state == "complete");
     assert!(service.retry_run(id).is_err());
@@ -1286,4 +1338,130 @@ fn import_genre_fills_missing_or_replaces_on_request() {
 fn journals_from_before_explicit_genres_still_load() {
     let old: ImportOptions = serde_json::from_str(r#"{"reviewId":1,"destination":"Ambient","rootId":1,"genreFromDestination":true,"cleanComments":true,"removeSources":false}"#).unwrap();
     assert!(old.genre_from_destination && old.genre.is_none() && !old.replace_genre);
+}
+#[test]
+fn run_imports_read_only_unchanged_run_files_from_the_working_folder() {
+    let lib = lib("run-in-place");
+    let root = lib.profile.join("generated/Library");
+    disk::create_dir_all(root.join("Ambient")).unwrap();
+    let root_id = lib.add_root(&root).unwrap().id;
+    let service = Service::new(lib.clone()).unwrap();
+    let cwd = lib.profile.join("generated/Downloads");
+    disk::create_dir_all(cwd.join("Album")).unwrap();
+    wave(&cwd.join("Album/one.wav"));
+    let review = held(&service, 5, &cwd);
+    // Added to the working folder after the run, this is not part of its output.
+    disk::write(cwd.join("Album/later.txt"), b"not the run's").unwrap();
+    let song = cwd.join("Album/one.wav");
+    let original = disk::read(&song).unwrap();
+    disk::write(&song, b"changed after the run").unwrap();
+    let job = wait(
+        &service,
+        service.import(options(&review, root_id, true)).unwrap(),
+    );
+    assert_eq!(job.state, "failed");
+    assert!(job.error.unwrap().contains("Album/one.wav changed"));
+    assert!(!root.join("Ambient/Album").exists());
+    assert_eq!(disk::read(&song).unwrap(), b"changed after the run");
+    // Put back as the run left it, the import can be retried from history.
+    disk::write(&song, &original).unwrap();
+    let review = service.retry(job.id).unwrap();
+    assert_eq!(review.from_run, Some(5));
+    let job = wait(
+        &service,
+        service.import(options(&review, root_id, true)).unwrap(),
+    );
+    assert_eq!(job.state, "complete", "{:?}", job.error);
+    assert!(root.join("Ambient/Album/one.wav").is_file());
+    assert!(!root.join("Ambient/Album/later.txt").exists());
+    // Deleting the program's output takes only what the run created.
+    assert!(!song.exists());
+    assert!(cwd.join("Album/later.txt").is_file());
+    assert!(!lib.profile.join("program-output").exists());
+    service.shutdown();
+}
+#[test]
+fn runs_working_in_a_music_root_import_without_touching_the_rest() {
+    let lib = lib("run-in-root");
+    let root = lib.profile.join("generated/Root");
+    disk::create_dir_all(root.join("Ambient/Old")).unwrap();
+    wave(&root.join("Ambient/Old/old.wav"));
+    let root_id = lib.add_root(&root).unwrap().id;
+    let service = Service::new(lib.clone()).unwrap();
+    let before = fs::snapshot(&root, &AtomicBool::new(false)).unwrap();
+    disk::create_dir_all(root.join("Artist/Album")).unwrap();
+    wave(&root.join("Artist/Album/new.wav"));
+    let review = held_since(&service, 9, &root, &before);
+    let job = wait(
+        &service,
+        service.import(options(&review, root_id, true)).unwrap(),
+    );
+    assert_eq!(job.state, "complete", "{:?}", job.error);
+    assert!(root.join("Ambient/Artist/Album/new.wav").is_file());
+    assert!(!root.join("Artist").exists());
+    assert!(root.join("Ambient/Old/old.wav").is_file());
+    // Output written inside the destination itself cannot be imported into it.
+    let before = fs::snapshot(&root, &AtomicBool::new(false)).unwrap();
+    disk::create_dir_all(root.join("Ambient/Stray")).unwrap();
+    wave(&root.join("Ambient/Stray/stray.wav"));
+    let review = held_since(&service, 10, &root, &before);
+    assert!(service
+        .import(options(&review, root_id, false))
+        .unwrap_err()
+        .message()
+        .contains("wrote into the import destination"));
+    service.shutdown();
+}
+#[test]
+fn old_program_output_copies_are_swept_unless_an_unfinished_import_names_them() {
+    let lib = lib("sweep");
+    let base = lib.profile.join("program-output");
+    disk::create_dir_all(base.join("1/Program output/Album")).unwrap();
+    disk::write(base.join("1/Program output/Album/a.wav"), b"x").unwrap();
+    disk::create_dir_all(base.join("2-retry1/Program output")).unwrap();
+    disk::write(base.join("2-retry1/Program output/b.wav"), b"x").unwrap();
+    let held = base.join("2-retry1/Program output");
+    let record = ImportRecord {
+        job: Job {
+            id: 3,
+            kind: "import".into(),
+            state: "failed".into(),
+            ..Default::default()
+        },
+        review: Review {
+            id: 4,
+            sources: vec![Source {
+                path: held.clone(),
+                label: "Program output 2".into(),
+                zip: false,
+            }],
+            from_run: Some(2),
+            working_folder: None,
+        },
+        options: ImportOptions {
+            review_id: 4,
+            destination: String::new(),
+            root_id: 1,
+            genre_from_destination: false,
+            genre: None,
+            replace_genre: false,
+            clean_comments: false,
+            remove_sources: false,
+        },
+        working: None,
+    };
+    let db = lib.connect().unwrap();
+    db.execute_batch(
+        "CREATE TABLE IF NOT EXISTS import_jobs(id INTEGER PRIMARY KEY,json TEXT NOT NULL)",
+    )
+    .unwrap();
+    db.execute(
+        "INSERT INTO import_jobs VALUES(?1,?2)",
+        rusqlite::params![3i64, serde_json::to_string(&record).unwrap()],
+    )
+    .unwrap();
+    let service = Service::new(lib.clone()).unwrap();
+    gone(&base.join("1"));
+    assert!(held.join("b.wav").is_file());
+    service.shutdown();
 }

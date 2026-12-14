@@ -46,7 +46,22 @@ pub fn directories(root: &Path) -> Result<Vec<String>> {
     out.sort();
     Ok(out)
 }
-pub fn validate(service: &Service, review: &Review, options: &ImportOptions) -> Result<PathBuf> {
+/// The program run whose working folder holds this source: the import reads only the files the
+/// run recorded there, in place, each checked against the hash taken when the run finished.
+fn own_run<'a>(
+    review: &Review,
+    working: Option<&'a Working>,
+    source: &Source,
+) -> Option<&'a Working> {
+    review.from_run?;
+    working.filter(|w| fs::within(&source.path, &w.folder))
+}
+pub fn validate(
+    service: &Service,
+    review: &Review,
+    working: Option<&Working>,
+    options: &ImportOptions,
+) -> Result<PathBuf> {
     let root = service.root(options.root_id)?;
     let dest = if options.destination.is_empty() {
         root.clone()
@@ -65,6 +80,21 @@ pub fn validate(service: &Service, review: &Review, options: &ImportOptions) -> 
     let roots = service.lib.roots()?;
     for source in &review.sources {
         let p = fs::canonical(&source.path)?;
+        if let Some(run) = own_run(review, working, source) {
+            // A program may work inside a music root, so its folder is not held to the rules for
+            // chosen folders; only the files it created are read, and none may be in the destination.
+            if fs::within(&p, &service.lib.profile)
+                && !fs::within(&p, &service.lib.profile.join("generated"))
+            {
+                return Err("Application data is not importable".into());
+            }
+            for file in &run.files {
+                if fs::within(&run.folder.join(fs::relative(&file.relative)?), &dest) {
+                    return Err("The program wrote into the import destination; choose another destination folder".into());
+                }
+            }
+            continue;
+        }
         if fs::within(&p, &dest) || fs::within(&dest, &p) {
             return Err("Import sources and destination must not overlap".into());
         }
@@ -76,7 +106,6 @@ pub fn validate(service: &Service, review: &Review, options: &ImportOptions) -> 
         }
         if fs::within(&p, &service.lib.profile)
             && !fs::within(&p, &service.lib.profile.join("generated"))
-            && !fs::within(&p, &service.lib.profile.join("program-output"))
         {
             return Err("Application data is not importable".into());
         }
@@ -88,6 +117,28 @@ pub fn validate(service: &Service, review: &Review, options: &ImportOptions) -> 
         }
     }
     Ok(dest)
+}
+/// Open a run's ZIP and check it is still the file the run recorded. The handle admits no writer,
+/// so keeping it open keeps the ZIP as checked while it is extracted.
+fn unchanged_zip(run: &Working, path: &Path, cancel: &AtomicBool) -> Result<disk::File> {
+    let relative = path
+        .strip_prefix(&run.folder)
+        .map_err(err)?
+        .to_string_lossy()
+        .replace('\\', "/");
+    let expected = run
+        .files
+        .iter()
+        .find(|e| e.relative == relative)
+        .ok_or("This ZIP is not part of the run's output")?;
+    let mut file = fs::read(path)?;
+    if fs::digest_checked(&mut file, Some(cancel))? != expected.sha256 {
+        return Err(format!(
+            "{relative} changed in the working folder since the run finished; nothing was imported"
+        )
+        .into());
+    }
+    Ok(file)
 }
 /// Extract into a new folder, hashing while writing. Returns the written files' hashes (relative to
 /// `dest`); files are flushed later in one pass before publication.
@@ -275,7 +326,12 @@ pub fn execute(service: &Service, record: &mut ImportRecord, cancel: &AtomicBool
         return Err("Cancelled before staging".into());
     }
     let id = record.job.id;
-    let dest = validate(service, &record.review, &record.options)?;
+    let dest = validate(
+        service,
+        &record.review,
+        record.working.as_ref(),
+        &record.options,
+    )?;
     let root = service.root(record.options.root_id)?;
     // Recovery copies (only made when tags are edited or sources are removed) stay in the profile.
     let stage_base = service.lib.profile.join("import-staging");
@@ -325,7 +381,12 @@ pub fn execute(service: &Service, record: &mut ImportRecord, cancel: &AtomicBool
         }
         let payload = sibling.join(format!("album-{n}"));
         service.update(id, |j| j.phase = format!("Copying {}", source.label));
+        let run = own_run(&record.review, record.working.as_ref(), source);
         let (originals, mut staged) = if source.zip {
+            // Held open, a run's ZIP cannot be rewritten while it is checked and extracted.
+            let _held = run
+                .map(|w| unchanged_zip(w, &source.path, cancel))
+                .transpose()?;
             let hashed = extract(&source.path, &payload, cancel)?;
             let staged = fs::with_hashes(fs::listing(&payload, cancel)?, &hashed)?;
             let files = staged.iter().filter(|e| !e.directory).count() as u64;
@@ -334,6 +395,13 @@ pub fn execute(service: &Service, record: &mut ImportRecord, cancel: &AtomicBool
                 j.progress += files;
             });
             (staged.clone(), staged)
+        } else if let Some(run) = run {
+            let entries = run.entries();
+            let files = run.files.len() as u64;
+            service.update(id, |j| j.total += files);
+            fs::copy_known(&source.path, &payload, entries, cancel, &|| {
+                service.update(id, |j| j.progress += 1);
+            })?
         } else {
             let listed = fs::listing(&source.path, cancel)?;
             let files = listed.iter().filter(|e| !e.directory).count() as u64;
@@ -551,24 +619,6 @@ pub fn execute(service: &Service, record: &mut ImportRecord, cancel: &AtomicBool
         std::thread::spawn(move || {
             let _ = disk::remove_dir_all(&stage);
         });
-    }
-    // A program run's output was copied into the profile only to be imported. Once it is
-    // published and verified it duplicates the library; the program's own working output stays.
-    if !keep_recovery && record.review.from_run.is_some() {
-        let base = service.lib.profile.join("program-output");
-        for (source, _, _, _) in &albums {
-            if let Some(run_dir) = source
-                .path
-                .strip_prefix(&base)
-                .ok()
-                .and_then(|p| p.components().next())
-                .map(|c| base.join(c))
-            {
-                std::thread::spawn(move || {
-                    let _ = disk::remove_dir_all(&run_dir);
-                });
-            }
-        }
     }
     // Asked for at review: the program's own copy in its working folder goes too, now that the
     // import is published and verified. Only what that run created, and only while unchanged.

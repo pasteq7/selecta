@@ -172,7 +172,6 @@ impl Tracker {
 
 impl Service {
     pub fn watch(&self, id: u64) -> Result<Watch> {
-        let scratch = self.lib.profile.join("program-output");
         let (root, known, live, ids) = {
             let d = self.data()?;
             let job = d.jobs.iter().find(|j| j.id == id).ok_or("Unknown run")?;
@@ -198,14 +197,10 @@ impl Service {
                         .collect::<HashSet<_>>()
                 });
                 (retry.cwd.clone(), set, live, ids)
-            } else if let Some(stage) = job.stage.as_ref().filter(|s| s.starts_with(&scratch)) {
-                // Finished with output: everything held in the scratch copy is new.
-                (
-                    stage.join("Program output"),
-                    Some(HashSet::new()),
-                    false,
-                    ids,
-                )
+            } else if let Some(working) = d.working.get(&id).cloned() {
+                // Finished with output that is no longer retryable: list what the run recorded.
+                drop(d);
+                return Ok(recorded(&working));
             } else {
                 return Ok(Watch {
                     folder: job.stage.as_deref().map(library::display_path),
@@ -261,6 +256,38 @@ impl Service {
             complete,
             truncated,
         })
+    }
+}
+
+/// What a finished run recorded, as far as it is still in its working folder.
+fn recorded(working: &Working) -> Watch {
+    let now = millis(SystemTime::now());
+    let mut files = working
+        .files
+        .iter()
+        .filter_map(|e| {
+            let path = working.folder.join(fs::relative(&e.relative).ok()?);
+            let m = std::fs::symlink_metadata(&path).ok()?;
+            let (folder, name) = e.relative.rsplit_once('/').unwrap_or(("", &e.relative));
+            Some(WatchedFile {
+                name: name.to_string(),
+                folder: folder.to_string(),
+                bytes: m.len(),
+                modified: m.modified().map(millis).unwrap_or(now),
+                status: status(&path, m.len(), u64::MAX, false),
+            })
+        })
+        .collect::<Vec<_>>();
+    files.sort_by(|a, b| b.modified.cmp(&a.modified).then(a.name.cmp(&b.name)));
+    let complete = files.iter().filter(|f| f.status == "complete").count();
+    let truncated = files.len() > SHOWN;
+    files.truncate(SHOWN);
+    Watch {
+        folder: Some(library::display_path(&working.folder)),
+        live: false,
+        files,
+        complete,
+        truncated,
     }
 }
 

@@ -11,6 +11,14 @@ Leave out empty groups. One user-visible change per line, written for users; the
 
 ## [Unreleased]
 
+### Changed
+
+- Program runs import straight from their working folder, without a copy in Selecta's profile: faster, and less disk used.
+
+### Fixed
+
+- Leftover copies of program runs no longer pile up under "Other" in Settings > Storage; Selecta clears old ones at startup.
+
 ## [0.4.0] - 2026-12-14
 
 ### Added
