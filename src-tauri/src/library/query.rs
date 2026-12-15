@@ -825,8 +825,10 @@ pub fn playback_file(lib: &Library, id: i64) -> Result<safe_fs::PlaybackFile> {
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Location {
+    /// The exact row of the track or its group: loaded windows may start and end at any row.
     pub offset: u32,
     pub group_key: Option<String>,
+    /// Start of the 50-track page holding the track inside its group.
     pub inline_offset: u32,
 }
 pub fn locate(lib: &Library, mut r: Request, id: i64) -> Result<Option<Location>> {
@@ -851,7 +853,7 @@ pub fn locate(lib: &Library, mut r: Request, id: i64) -> Result<Option<Location>
     if r.view == View::Tracks {
         let position:i64=db.query_row(&format!("SELECT position FROM (SELECT t.id,row_number() OVER(ORDER BY {})-1 AS position FROM library_tracks t WHERE {}) WHERE id=?",order(&r),target_predicate.sql),params_from_iter(&values),|row|row.get(0)).map_err(err)?;
         return Ok(Some(Location {
-            offset: (position / 50 * 50) as u32,
+            offset: position as u32,
             group_key: None,
             inline_offset: 0,
         }));
@@ -954,7 +956,7 @@ pub fn locate(lib: &Library, mut r: Request, id: i64) -> Result<Option<Location>
         return Ok(None);
     };
     Ok(Some(Location {
-        offset: (rank / 50 * 50) as u32,
+        offset: rank as u32,
         group_key: Some(key),
         inline_offset: (inline / 50 * 50) as u32,
     }))

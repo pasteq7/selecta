@@ -14,6 +14,7 @@ Leave out empty groups. One user-visible change per line, written for users; the
 
 ### Fixed
 
+- In a long library, the Now playing button and Jump to the playing track no longer miss albums just past the loaded rows.
 - Popular tracks also show on albums of several CDs when Deezer only has some of the discs, or names the edition differently.
 - Popular tracks find many more soundtracks and compilations, also when Deezer has another artist or translated titles.
 

@@ -1175,6 +1175,47 @@ fn watched_additions_are_indexed_without_a_rescan() {
     assert_eq!(count(&lib), 4, "whole-root refresh indexes new folders");
     assert!(!lib.busy.load(Ordering::SeqCst));
 }
+#[test]
+fn locate_names_the_exact_row_past_the_first_page() {
+    let lib = Library::new(&background_profile("locate")).unwrap();
+    let db = lib.connect().unwrap();
+    db.execute_batch(
+        "INSERT INTO roots(id,path,path_key,label,status) VALUES(1,'C:/music','c:/music','music','ready');",
+    )
+    .unwrap();
+    for id in 1..=120i64 {
+        let name = format!("album {id:03}");
+        db.execute(
+            "INSERT INTO folders(id,root_id,relative,path_key,name) VALUES(?1,1,?2,?2,?2)",
+            params![id, name],
+        )
+        .unwrap();
+        db.execute(
+            "INSERT INTO library_tracks(id,root_id,folder_id,relative,path_key,folder_key,size,mtime,created,title,artist,album,album_artist,genre,format,metadata_status,album_key,edition,title_sort,artist_sort,album_sort,genre_sort,search_text,seen) VALUES(?1,1,?1,?2||'/a.wav',?2||'/a.wav',?2,1,'1','1',?2,?2,?2,?2,'Pop','wav','ok',json_array(1,?2,?2,?2,NULL,''),'',?2,?2,?2,'pop','',1)",
+            params![id, name],
+        )
+        .unwrap();
+    }
+    groups::rebuild(&db).unwrap();
+    // The list loads windows that start and end at any row, so a page start is not enough to tell whether one
+    // holds the track. Both the summary (no filter) and the filtered path must agree.
+    for genre in [None, Some("Pop".to_owned())] {
+        for view in [View::Albums, View::Artists, View::Folders, View::Tracks] {
+            let request = Request {
+                view,
+                filter: Filter {
+                    genre: genre.clone(),
+                    ..Default::default()
+                },
+                ..Default::default()
+            };
+            for id in [1i64, 50, 82, 120] {
+                let at = query::locate(&lib, request.clone(), id).unwrap().unwrap();
+                assert_eq!(at.offset as i64, id - 1, "{genre:?} track {id}");
+            }
+        }
+    }
+}
 fn background_profile(name: &str) -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .parent()
