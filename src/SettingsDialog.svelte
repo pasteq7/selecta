@@ -2,14 +2,14 @@
   import type { Snippet } from 'svelte';
   import type { Root } from './lib/types';
   import AppearanceSettings from './AppearanceSettings.svelte';
+  import ExtrasSettings from './ExtrasSettings.svelte';
   import Icon from './Icon.svelte';
   import ProgramSettings from './ProgramSettings.svelte';
   import StorageSettings from './StorageSettings.svelte';
   import UpdateSettings from './UpdateSettings.svelte';
-  import YtDlpSettings from './YtDlpSettings.svelte';
 
   // The modal Settings dialog: a section list plus the open section. Library and Playback come from the app
-  // shell, AI providers from Discovery (which owns provider state); Appearance and Programs are self-contained.
+  // shell, AI providers from Discovery (which owns provider state); the rest are self-contained.
   let {
     open = $bindable(false),
     section = $bindable('library'),
@@ -37,6 +37,7 @@
 
   const SECTIONS = [
     ['library', 'Library'],
+    ['extras', 'Extras'],
     ['playback', 'Playback'],
     ['appearance', 'Appearance'],
     ['providers', 'AI providers'],
@@ -94,8 +95,9 @@
           {#if section === 'appearance'}<AppearanceSettings {onerror} />
           {:else if section === 'playback'}{@render playbackSettings()}
           {:else if section === 'library'}{@render librarySettings()}
+          {:else if section === 'extras'}<ExtrasSettings />
           {:else if section === 'providers'}{@render providerSettings()}
-          {:else if section === 'programs'}<ProgramSettings {roots} /><YtDlpSettings />
+          {:else if section === 'programs'}<ProgramSettings {roots} />
           {:else if section === 'storage'}<StorageSettings />
           {:else if section === 'updates'}<UpdateSettings />{/if}
         </div>

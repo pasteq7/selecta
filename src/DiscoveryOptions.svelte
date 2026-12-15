@@ -4,6 +4,7 @@
   import { PROVIDERS, type Provider } from './lib/discovery';
   import { REGIONS } from './lib/discoveryView';
   import { message } from './lib/types';
+  import { ytDlpElapsed, ytDlpProgress, ytdlp } from './lib/ytdlp.svelte';
   import './discovery-shared.css';
 
   // The gear popover next to "Find records": result count, store region, AI provider, YouTube fallback.
@@ -36,32 +37,31 @@
   } = $props();
 
   // Turning the fallback on without yt-dlp asks once, in the row, before winget installs it.
-  let ytStep = $state<'idle' | 'confirm' | 'installing'>('idle'),
+  let ytAsking = $state(false),
     ytError = $state('');
+  // Settings can install it meanwhile: then there is nothing left to ask.
+  const ytConfirm = $derived(ytAsking && !youtubeReady && !ytdlp.change);
   const ytNote = $derived(
-    ytStep === 'installing'
-      ? 'Installing yt-dlp…'
-      : ytError ||
-          (youtubeReady ? 'Plays a YouTube match when no store clip exists.' : 'Needs yt-dlp. Switch on to install it.')
+    ytDlpProgress() ||
+      ytError ||
+      (youtubeReady ? 'Plays a YouTube match when no store clip exists.' : 'Needs yt-dlp. Switch on to install it.')
   );
   function toggleYoutube(input: HTMLInputElement) {
     if (input.checked && !youtubeReady) {
       input.checked = false;
       ytError = '';
-      ytStep = 'confirm';
+      ytAsking = true;
       return;
     }
     onyoutube(input.checked);
   }
   async function installYtDlp() {
-    ytStep = 'installing';
+    ytAsking = false;
     ytError = '';
     try {
       await oninstallytdlp();
     } catch (e) {
       ytError = message(e);
-    } finally {
-      ytStep = 'idle';
     }
   }
 </script>
@@ -118,21 +118,28 @@
     </div>
     <label class="switch-row">
       <span>
-        <strong>YouTube fallback</strong><small class:error={!!ytError} aria-live="polite">{ytNote}</small>
+        <strong>YouTube fallback</strong><small class:error={!!ytError && !ytdlp.change} aria-live="polite">
+          {ytNote}
+        </small>{#if ytdlp.change}<small>
+            {ytDlpElapsed()} · can take several minutes
+          </small>{/if}
       </span><input
         type="checkbox"
         role="switch"
         aria-label="YouTube fallback"
         checked={youtube && youtubeReady}
-        disabled={ytStep !== 'idle'}
+        disabled={ytConfirm || !!ytdlp.change}
         onchange={(e) => toggleYoutube(e.currentTarget)}
       />
     </label>
-    {#if ytStep === 'confirm'}
+    {#if ytConfirm}
       <div class="yt-confirm" role="group" aria-label="Install yt-dlp">
-        <small>Installs yt-dlp (about 25 MB) for your account with winget, accepting its terms.</small>
+        <small>
+          Installs yt-dlp for your account with winget, accepting its terms. With the FFmpeg and Deno it needs, that is
+          a download of up to 275 MB.
+        </small>
         <div>
-          <button class="text-action" onclick={() => (ytStep = 'idle')}>Cancel</button><button
+          <button class="text-action" onclick={() => (ytAsking = false)}>Cancel</button><button
             class="primary"
             onclick={installYtDlp}
           >

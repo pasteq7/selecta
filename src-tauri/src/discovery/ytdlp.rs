@@ -13,6 +13,11 @@ const INSTALL_COMMAND: &str = "winget install --id yt-dlp.yt-dlp --exact --sourc
 /// winget's "no applicable update" exit code (APPINSTALLER_CLI_ERROR_UPDATE_NOT_APPLICABLE).
 const NO_UPDATE: i32 = 0x8A15002B_u32 as i32;
 static BUSY: AtomicBool = AtomicBool::new(false);
+/// winget also fetches the FFmpeg and Deno yt-dlp depends on, about 275 MB in all, and stopping it
+/// halfway leaves a partial install: allow for a slow connection.
+const CHANGE_LIMIT: Duration = Duration::from_secs(30 * 60);
+/// What the running install or update is downloading, for the UI to show.
+static STEP: Mutex<Option<&'static str>> = Mutex::new(None);
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -35,6 +40,24 @@ pub(super) fn status() -> Status {
         path: path.map(|p| p.display().to_string()),
         can_install: winget().is_ok(),
     }
+}
+
+/// The part being downloaded right now; `None` before the first one and when nothing is running.
+pub(super) fn step() -> Option<&'static str> {
+    *STEP.lock().unwrap_or_else(|e| e.into_inner())
+}
+fn set_step(step: Option<&'static str>) {
+    *STEP.lock().unwrap_or_else(|e| e.into_inner()) = step;
+}
+/// winget's messages are localized, but it prints each download's address: go by the file name.
+fn downloading(line: &str) -> Option<&'static str> {
+    let url = line
+        .split_whitespace()
+        .find(|word| word.starts_with("https://"))?;
+    let file = url.rsplit('/').next()?.to_ascii_lowercase();
+    [("ffmpeg", "FFmpeg"), ("deno", "Deno"), ("yt-dlp", "yt-dlp")]
+        .into_iter()
+        .find_map(|(prefix, name)| file.starts_with(prefix).then_some(name))
 }
 
 enum UpdateCheck {
@@ -245,6 +268,7 @@ impl Busy {
 }
 impl Drop for Busy {
     fn drop(&mut self) {
+        set_step(None);
         BUSY.store(false, Ordering::SeqCst);
     }
 }
@@ -291,11 +315,11 @@ fn hidden(exe: &Path) -> Command {
 }
 fn version(path: &Path) -> Option<String> {
     let mut command = hidden(path);
-    command.arg("--version").stdout(Stdio::piped());
-    let out = command.output().ok()?;
-    let text = String::from_utf8_lossy(&out.stdout);
-    let v = text.lines().next()?.trim();
-    (out.status.success() && !v.is_empty() && v.len() <= 40).then(|| v.to_owned())
+    command.arg("--version");
+    // The first start after an update is slow: yt-dlp unpacks itself and the antivirus reads it.
+    let out = run_with_timeout(command, "Reading yt-dlp version", Duration::from_secs(30)).ok()?;
+    let v = out.detail.lines().next()?.trim();
+    (out.code == 0 && !v.is_empty() && v.len() <= 40).then(|| v.to_owned())
 }
 struct RunOutput {
     code: i32,
@@ -310,51 +334,95 @@ impl RunOutput {
             .into()
     }
 }
-/// Drain both pipes while the process runs, keeping only their last 4 KiB for errors.
-fn capture(mut pipe: impl Read + Send + 'static) -> std::thread::JoinHandle<String> {
-    std::thread::spawn(move || {
-        let mut tail = Vec::new();
-        let mut buffer = [0; 1024];
-        while let Ok(count) = pipe.read(&mut buffer) {
-            if count == 0 {
-                break;
+/// Drains a pipe while its process runs, keeping only the last 4 KiB for errors.
+struct Capture {
+    tail: Arc<Mutex<Vec<u8>>>,
+    reader: std::thread::JoinHandle<()>,
+}
+impl Capture {
+    fn start(
+        mut pipe: impl Read + Send + 'static,
+        mut online: impl FnMut(&str) + Send + 'static,
+    ) -> Self {
+        let tail = Arc::new(Mutex::new(Vec::new()));
+        let kept = tail.clone();
+        let reader = std::thread::spawn(move || {
+            let mut line = Vec::new();
+            let mut buffer = [0; 1024];
+            while let Ok(count) = pipe.read(&mut buffer) {
+                if count == 0 {
+                    break;
+                }
+                for &byte in &buffer[..count] {
+                    if matches!(byte, b'\n' | b'\r') {
+                        online(&String::from_utf8_lossy(&line));
+                        line.clear();
+                    } else if line.len() < 4096 {
+                        line.push(byte);
+                    }
+                }
+                let mut tail = kept.lock().unwrap_or_else(|e| e.into_inner());
+                tail.extend_from_slice(&buffer[..count]);
+                let extra = tail.len().saturating_sub(4096);
+                tail.drain(..extra);
             }
-            tail.extend_from_slice(&buffer[..count]);
-            if tail.len() > 4096 {
-                tail.drain(..tail.len() - 4096);
-            }
+        });
+        Self { tail, reader }
+    }
+    /// The output so far. A helper the program left running can hold the pipe open long after the
+    /// program itself is done, so this waits for the end of it only until `deadline`.
+    fn finish(self, deadline: Instant) -> String {
+        while !self.reader.is_finished() && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(20));
         }
+        let tail = self.tail.lock().unwrap_or_else(|e| e.into_inner());
         String::from_utf8_lossy(&tail)
             .chars()
             .filter(|c| !c.is_control() || *c == '\n')
             .collect::<String>()
             .trim()
             .to_owned()
+    }
+}
+/// Run an install, update or uninstall hidden, retaining its exit code and bounded output.
+fn run(command: Command, what: &str) -> Result<RunOutput> {
+    run_watched(command, what, CHANGE_LIMIT, |line| {
+        if let Some(step) = downloading(line) {
+            set_step(Some(step));
+        }
     })
 }
-/// Run a hidden command for up to five minutes, retaining its exit code and bounded output.
-fn run(command: Command, what: &str) -> Result<RunOutput> {
-    run_with_timeout(command, what, Duration::from_secs(300))
+fn run_with_timeout(command: Command, what: &str, timeout: Duration) -> Result<RunOutput> {
+    run_watched(command, what, timeout, |_| {})
 }
-fn run_with_timeout(mut command: Command, what: &str, timeout: Duration) -> Result<RunOutput> {
+fn run_watched(
+    mut command: Command,
+    what: &str,
+    timeout: Duration,
+    online: impl FnMut(&str) + Send + 'static,
+) -> Result<RunOutput> {
     let mut child = command
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
         .map_err(|_| format!("{what}: the program could not start"))?;
-    let stdout = capture(child.stdout.take().ok_or("Missing installer stdout")?);
-    let stderr = capture(child.stderr.take().ok_or("Missing installer stderr")?);
+    let stdout = Capture::start(
+        child.stdout.take().ok_or("Missing installer stdout")?,
+        online,
+    );
+    let stderr = Capture::start(
+        child.stderr.take().ok_or("Missing installer stderr")?,
+        |_| {},
+    );
     let began = Instant::now();
     loop {
         if let Some(status) = child.try_wait().map_err(err)? {
-            let detail = [
-                stdout.join().unwrap_or_default(),
-                stderr.join().unwrap_or_default(),
-            ]
-            .into_iter()
-            .filter(|s| !s.is_empty())
-            .collect::<Vec<_>>()
-            .join("\n");
+            let deadline = Instant::now() + Duration::from_secs(2);
+            let detail = [stdout.finish(deadline), stderr.finish(deadline)]
+                .into_iter()
+                .filter(|s| !s.is_empty())
+                .collect::<Vec<_>>()
+                .join("\n");
             return Ok(RunOutput {
                 code: status.code().unwrap_or(-1),
                 detail,
@@ -363,9 +431,9 @@ fn run_with_timeout(mut command: Command, what: &str, timeout: Duration) -> Resu
         if began.elapsed() > timeout {
             let _ = child.kill();
             let _ = child.wait();
-            return Err(format!("{what} timed out").into());
+            return Err(format!("{what} took too long and was stopped. Try again.").into());
         }
-        std::thread::sleep(Duration::from_millis(250));
+        std::thread::sleep(Duration::from_millis(100));
     }
 }
 
@@ -453,6 +521,45 @@ mod tests {
         ] {
             assert!(!newer_version(installed, latest), "{installed} -> {latest}");
         }
+    }
+
+    #[test]
+    fn names_the_part_being_downloaded_whatever_the_language() {
+        for (line, part) in [
+            ("Downloading https://github.com/yt-dlp/FFmpeg-Builds/releases/download/autobuild-1/ffmpeg-N-1-win64-gpl.zip", Some("FFmpeg")),
+            ("Téléchargement en cours https://github.com/denoland/deno/releases/download/v2.9.9/deno-x86_64-pc-windows-msvc.zip", Some("Deno")),
+            ("  Downloading https://github.com/yt-dlp/yt-dlp/releases/download/2026.12.12/yt-dlp.exe", Some("yt-dlp")),
+            ("License: https://github.com/yt-dlp/yt-dlp/blob/master/LICENSE", None),
+            ("Successfully verified installer hash", None),
+        ] {
+            assert_eq!(downloading(line), part, "{line}");
+        }
+    }
+
+    #[test]
+    fn a_helper_left_running_does_not_hold_up_the_result() {
+        // ping inherits the output pipe and outlives cmd, like a background helper would.
+        let mut command = hidden(Path::new("cmd.exe"));
+        command.args(["/D", "/C", "echo done& start /B ping -n 15 127.0.0.1"]);
+        let began = Instant::now();
+        let output = run_with_timeout(command, "Test helper", Duration::from_secs(30)).unwrap();
+        assert!(
+            began.elapsed() < Duration::from_secs(8),
+            "{:?}",
+            began.elapsed()
+        );
+        assert_eq!(output.code, 0);
+        assert!(output.detail.contains("done"));
+    }
+
+    #[test]
+    fn a_program_that_never_ends_is_stopped() {
+        let mut command = hidden(Path::new("ping.exe"));
+        command.args(["-n", "30", "127.0.0.1"]);
+        let began = Instant::now();
+        let result = run_with_timeout(command, "Test program", Duration::from_secs(1));
+        assert!(result.err().unwrap().to_string().contains("took too long"));
+        assert!(began.elapsed() < Duration::from_secs(8));
     }
 
     #[test]

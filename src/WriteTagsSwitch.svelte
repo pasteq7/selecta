@@ -28,7 +28,11 @@
 <label class="write-tags">
   <div>
     <strong>Write tag edits to audio files</strong>
-    <p>{on ? 'Edited tags are written into the files.' : 'Edits stay in Selecta; files are not changed.'}</p>
+    <p>
+      {on
+        ? 'Edits also go into the audio file, after backing it up and checking the result.'
+        : 'Edits stay in Selecta; files are not changed.'} Likes, ratings, tags and notes always stay in Selecta.
+    </p>
   </div>
   <input
     type="checkbox"

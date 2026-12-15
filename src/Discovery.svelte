@@ -2,6 +2,7 @@
   import { onMount, untrack, type Snippet } from 'svelte';
   import { invoke } from '@tauri-apps/api/core';
   import { message, type Root, type Session, type DiscoveryReference } from './lib/types';
+  import { changeYtDlp } from './lib/ytdlp.svelte';
   import AlbumContext from './AlbumContext.svelte';
   import CatalogProgress from './CatalogProgress.svelte';
   import DiscoveryEmpty from './DiscoveryEmpty.svelte';
@@ -521,7 +522,7 @@
   }
   /** Install yt-dlp with winget (the user confirmed it in the options), then turn the fallback on. */
   async function installYtDlp() {
-    const { installed } = await act<{ installed: boolean }>('installYtDlp');
+    const { installed } = await changeYtDlp('install');
     youtubeReady = installed;
     if (installed) setYoutube(true);
   }

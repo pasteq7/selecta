@@ -13,8 +13,8 @@ Leave out empty groups. One user-visible change per line, written for users; the
 
 ### Added
 
-- Open albums can show which tracks are popular on Deezer: a flame on the top ones or a bar on all. Off by default, in Settings > Library.
-- Background analysis can score every album's popularity at once, so it shows as soon as you open one. Has its own switch.
+- Open albums can show which tracks are popular on Deezer: a flame on the top ones or a bar on all. Off by default, in Settings > Extras.
+- Settings > Extras can score every album's popularity at once, so it shows as soon as you open one. Has its own switch.
 - Smart playlists can pick top tracks or deep cuts and sort by popularity. New ideas: Hits I missed and Deep cuts I love.
 - Play what your filters find without saving a playlist. Save it later from the queue if you like it.
 - A mood can be combined with any other filter, such as calm and never played. Mood mixes can be edited.
@@ -25,6 +25,7 @@ Leave out empty groups. One user-visible change per line, written for users; the
 
 ### Changed
 
+- Settings has an Extras page: online lyrics, popular tracks, star ratings, scrobbling and yt-dlp. The Library page is shorter.
 - Mood mixes and smart playlists are now made in one window, with every filter one click away over a live track list.
 - Playlists show their first album cover whole with two more behind it, instead of a grid of four.
 - Smart playlists have a cover of their own: their name and a shape for what they pick, in their albums' colours.
@@ -32,6 +33,8 @@ Leave out empty groups. One user-visible change per line, written for users; the
 
 ### Fixed
 
+- Installing or updating yt-dlp shows what it is downloading and for how long, instead of looking stuck on one line.
+- Installing or updating yt-dlp is no longer cut off after 5 minutes, and gives its real download size: up to 275 MB.
 - WebP, GIF and BMP pictures now work as album artwork, instead of being refused after the picker offered them.
 - Choosing a composer or conductor now narrows the Albums and Artists views too, instead of listing the whole library.
 - Switching to an album in another row no longer shows the previous album's panel behind the new one.

@@ -43,6 +43,7 @@ pub enum Action {
     },
     ClearFinished {},
     YtDlpStatus {},
+    YtDlpStep {},
     YtDlpUpdateAvailable {},
     InstallYtDlp {},
     UpdateYtDlp {},
@@ -394,6 +395,7 @@ pub async fn discovery_action(
             } => json!(s.generate(context_id, fresh, explain)?),
             Action::ClearFinished {} => json!(s.clear_finished()?),
             Action::YtDlpStatus {} => json!(super::ytdlp::status()),
+            Action::YtDlpStep {} => json!(super::ytdlp::step()),
             Action::InstallYtDlp {} => json!(super::ytdlp::install()?),
             Action::UpdateYtDlp {} => {
                 let (status, updated) = super::ytdlp::update()?;

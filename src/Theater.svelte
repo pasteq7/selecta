@@ -405,7 +405,7 @@
       <h2 id="online-card-title">Find lyrics online</h2>
       <p>Selecta will ask LRCLIB (lrclib.net) for lyrics when a song has none, or none that follow the music.</p>
       <p class="sends">It sends each song’s artist, title, album and length. Nothing else, and no account.</p>
-      <p class="where">Applies to all songs. Turn it off anytime in Settings › Library.</p>
+      <p class="where">Applies to all songs. Turn it off anytime in Settings › Extras.</p>
       <div class="card-actions">
         <button class="turn-on" disabled={turningOn} onclick={turnOnOnline}>
           {turningOn ? 'Turning on…' : 'Turn on'}

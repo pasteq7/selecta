@@ -1,6 +1,6 @@
 import { invoke } from '@tauri-apps/api/core';
 
-// How popular an open album's tracks are (Settings > Library > Show popular tracks). Rust owns the setting, the Deezer
+// How popular an open album's tracks are (Settings > Extras > Show popular tracks). Rust owns the setting, the Deezer
 // match and the saved scores, and answers with no tracks while the setting is off.
 /** `level` is the bar's length (0 to 1); `top` marks the album's standouts. */
 export type Score = { id: number; place: number; of: number; level: number; top: boolean };

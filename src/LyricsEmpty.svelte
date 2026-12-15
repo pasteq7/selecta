@@ -61,7 +61,7 @@
     >
       <p>
         Turns on <b>Find lyrics online</b> for all songs. Selecta asks LRCLIB (lrclib.net) using each song’s artist, title,
-        album and length. You can turn it off in Library settings.
+        album and length. You can turn it off in Settings › Extras.
       </p>
       <div class="actions">
         <button class="on" onclick={turnOn}>Turn on</button><button class="link" onclick={() => (asking = false)}>

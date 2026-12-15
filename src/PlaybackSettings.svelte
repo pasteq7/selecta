@@ -5,7 +5,6 @@
   import { message, type Session } from './lib/types';
   import { onPush, PLAYER_STATUS } from './lib/push';
   import GlobalHotkeys from './GlobalHotkeys.svelte';
-  import Scrobbling from './Scrobbling.svelte';
   let { blocked = false, onerror }: { blocked?: boolean; onerror: (error: string) => void } = $props();
   let session = $state<Session | null>(null);
   let devices = $state<{ name: string; description: string }[]>([]);
@@ -285,7 +284,6 @@
     <p class="hint">Space plays or pauses. Media keys work while Selecta has focus.</p>
   {:else}<Busy label="Loading playback settings" />{/if}
   <GlobalHotkeys {blocked} />
-  <Scrobbling {blocked} />
 </section>
 
 <style>

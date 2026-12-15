@@ -10,7 +10,7 @@ export type Lyrics = {
   searchable: boolean;
 };
 
-// The Library setting "Find lyrics online", shared by Theater, track details and Settings. null = not read yet.
+// The Extras setting "Find lyrics online", shared by Theater, track details and Settings. null = not read yet.
 export const onlineLyrics = $state<{ on: boolean | null }>({ on: null });
 let reading = false;
 export function readOnlineLyrics() {

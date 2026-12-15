@@ -62,7 +62,7 @@
     {#if progress?.pending && !running}<p>
         Scoring the rest sends the artist and title of each album in your library to Deezer, about one every 3 seconds.{progress.enabled
           ? ''
-          : ' It also turns on Show popular tracks in Settings > Library.'}
+          : ' It also turns on Show popular tracks in Settings > Extras.'}
       </p>
       <button type="button" disabled={starting} onclick={() => void scoreAll()}>Score my library</button>{/if}
     {#if error}<p role="alert">{error}</p>{/if}

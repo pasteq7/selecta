@@ -3,7 +3,7 @@
   import { onMount } from 'svelte';
   import { invoke } from '@tauri-apps/api/core';
   import { message } from './lib/types';
-  let { blocked = false }: { blocked?: boolean } = $props();
+  // The ListenBrainz part of Settings > Extras: a token first, then a switch.
   type Status = { enabled: boolean; user: string | null; queued: number; error: string; lastSubmitted: number | null };
   let status = $state<Status | null>(null);
   let token = $state('');
@@ -35,32 +35,33 @@
   });
 </script>
 
-<section class="card" aria-labelledby="scrobble-title">
-  <h3 id="scrobble-title">Scrobbling (ListenBrainz)</h3>
-  <p>
-    Off by default. When on, each play that counts (half the track, or 4 minutes) is sent to ListenBrainz with its
-    artist, title, album, start time and length. File paths and names are never sent. Plays are queued here and retried
-    if you're offline. Pausing history also pauses scrobbling.
-  </p>
+<div class="scrobbling">
+  <label class="row">
+    <div>
+      <strong>Scrobble to ListenBrainz</strong>
+      <p>
+        Sends the artist, title, album, start time and length of each play that counts (half the track, or 4 minutes),
+        never file names. Plays made offline are sent later. Pausing history pauses this too.
+      </p>
+    </div>
+    {#if status?.user}<input
+        aria-label="Scrobble to ListenBrainz"
+        type="checkbox"
+        role="switch"
+        disabled={busy}
+        checked={status.enabled}
+        onchange={(e) => void act({ kind: 'scrobbleEnabled', enabled: e.currentTarget.checked })}
+      />{/if}
+  </label>
   {#if status}
     {#if status.user}
-      <label class="enable">
-        <input
-          type="checkbox"
-          role="switch"
-          disabled={blocked || busy}
-          checked={status.enabled}
-          onchange={(e) => void act({ kind: 'scrobbleEnabled', enabled: e.currentTarget.checked })}
-        />
-        Send plays to ListenBrainz as <strong>{status.user}</strong>
-      </label>
       <p class="state" role="status">
-        {status.queued} waiting to send{status.lastSubmitted
+        Connected as {status.user} · {status.queued} waiting to send{status.lastSubmitted
           ? ` · last sent ${new Date(status.lastSubmitted * 1000).toLocaleString()}`
           : ''}
       </p>
       <div class="actions">
-        <button disabled={blocked || busy} onclick={() => void act({ kind: 'scrobbleForget' })}>
+        <button disabled={busy} onclick={() => void act({ kind: 'scrobbleForget' })}>
           Forget token and clear queue
         </button>
       </div>
@@ -72,59 +73,61 @@
           autocomplete="off"
           spellcheck="false"
           bind:value={token}
-          disabled={blocked || busy}
+          disabled={busy}
           onkeydown={(e) => {
             if (e.key === 'Enter' && token.trim()) void save();
           }}
         />
       </label>
       <div class="actions">
-        <button disabled={blocked || busy || !token.trim()} onclick={() => void save()}>Check and save token</button>
+        <button disabled={busy || !token.trim()} onclick={() => void save()}>Check and save token</button>
       </div>
     {/if}
     {#if status.error}<p class="error" role="alert">{status.error}</p>{/if}
   {:else if !error}<Busy label="Loading scrobbling" />{/if}
   {#if error}<p class="error" role="alert">{error}</p>{/if}
-</section>
+</div>
 
 <style>
-  .card {
-    padding-top: 20px;
-    margin-top: 16px;
-    border-top: 1px solid var(--line);
+  .row {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 16px;
+    padding: 12px 0;
   }
-  h3 {
-    font-size: 16px;
+  .row:has(input) {
+    cursor: pointer;
+  }
+  .row > div {
+    min-width: 0;
+    max-width: 480px;
+  }
+  .row > input {
+    flex: none;
+  }
+  strong {
     font-weight: 500;
-    margin: 0 0 10px;
+    font-size: 13px;
   }
   p {
     color: var(--muted);
     font-size: 12px;
-    line-height: 1.7;
-    max-width: 720px;
+    line-height: 1.6;
+    margin: 3px 0 0;
   }
-  .enable,
   .token {
     display: flex;
+    flex-direction: column;
     gap: 8px;
     font-size: 12px;
-  }
-  .enable {
-    align-items: center;
-  }
-  .token {
-    flex-direction: column;
     color: var(--muted);
     max-width: 420px;
-  }
-  .state {
-    margin: 8px 0 0;
   }
   .actions {
     display: flex;
     gap: 10px;
-    margin-top: 14px;
+    margin: 14px 0 12px;
   }
   .actions button {
     background: var(--field);
@@ -132,9 +135,8 @@
     font-size: 12px;
   }
   .error {
-    color: var(--ink);
-    border-left: 3px solid var(--accent);
-    padding-left: 12px;
+    color: var(--error);
+    margin-top: 10px;
     overflow-wrap: anywhere;
   }
 </style>
