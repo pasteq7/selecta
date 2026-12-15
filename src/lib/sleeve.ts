@@ -32,7 +32,7 @@ export function motif(d: Draft): Motif {
     return m.energy < 0.8 ? 'sun' : 'bars';
   }
   if (d.popularity) return d.popularity === 'top' ? 'target' : 'deep';
-  if (d.liked || d.rating) return 'heart';
+  if (d.liked || d.ratings[0] >= 3) return 'heart';
   if (d.never || d.rarely !== null) return 'ring';
   if (d.often || d.recent || d.order === 'plays') return 'record';
   if (d.added || d.order === 'added') return 'sun';

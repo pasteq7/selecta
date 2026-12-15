@@ -8,6 +8,7 @@
     fromIdea,
     ideaOf,
     ideas,
+    leastStars,
     likeTrack,
     MOOD_MINUTES,
     moods,
@@ -16,6 +17,7 @@
     qualities,
     sameSpan,
     standings,
+    starsFrom,
     type Draft,
     type Key,
     type Span,
@@ -286,6 +288,13 @@
     },
   ]);
 
+  // Stars: any numbers together, 0 being unrated. All six are as good as none chosen.
+  const least = $derived(leastStars(draft.ratings));
+  function star(n: number) {
+    const next = draft.ratings.includes(n) ? draft.ratings.filter((r) => r !== n) : [...draft.ratings, n].sort();
+    onset({ ratings: next.length === 6 ? [] : next });
+  }
+
   // The typed years are one span beside the decades. They count once they have four digits.
   const decade = ([a, b]: Span) => a !== null && a % 10 === 0 && b === a + 9;
   let own = untrack(() => draft.years.find((y) => !decade(y)) ?? null);
@@ -362,16 +371,36 @@
     {@render option(idea.name, idea.hint, on, () => onset(on ? emptyDraft() : fromIdea(idea)))}
   {/each}
 {:else if open === 'favourites'}
-  {@render option('Liked', 'Tracks with a heart', draft.liked, () => onset({ liked: !draft.liked }))}
-  {#each [3, 4, 5] as stars (stars)}
-    {@const on = draft.rating === stars}
-    {@render option(
-      stars === 5 ? '5 stars' : `${stars}+ stars`,
-      stars === 5 ? 'Only the best' : `Rated ${stars} or more`,
-      on,
-      () => onset({ rating: on ? 0 : stars })
-    )}
-  {/each}
+  {@render option('Liked', 'Tracks with a heart', draft.liked, () => onset({ liked: !draft.liked, unliked: false }))}
+  {@render option('Not liked', 'Tracks without one', draft.unliked, () =>
+    onset({ unliked: !draft.unliked, liked: false })
+  )}
+  {#if lib.starRatings}
+    <div class="tune stars" role="group" aria-label="Stars, at least">
+      <span>At least</span>
+      {#each [1, 2, 3, 4] as n (n)}<button
+          type="button"
+          class:on={least === n}
+          aria-pressed={least === n}
+          aria-label={`At least ${n} ${n === 1 ? 'star' : 'stars'}`}
+          onclick={() => onset({ ratings: least === n ? [] : starsFrom(n) })}
+        >
+          {n}★
+        </button>{/each}
+    </div>
+    <div class="tune stars" role="group" aria-label="Stars, any of">
+      <span>Any of</span>
+      {#each [1, 2, 3, 4, 5, 0] as n (n)}{@const on = draft.ratings.includes(n)}<button
+          type="button"
+          class:on
+          aria-pressed={on}
+          aria-label={n ? `${n} ${n === 1 ? 'star' : 'stars'}` : 'Not rated'}
+          onclick={() => star(n)}
+        >
+          {n ? `${n}★` : 'None'}
+        </button>{/each}
+    </div>
+  {/if}
 {:else if open === 'plays'}
   {#each plays as p (p.label)}
     {@render option(p.label, p.hint, p.on, p.toggle)}
@@ -541,6 +570,20 @@
   .tune button.on {
     background: var(--accent);
     color: var(--on-accent);
+  }
+  /* One line each, with the numbers under each other. */
+  .stars {
+    flex-wrap: nowrap;
+    gap: 2px;
+    padding-bottom: 4px;
+  }
+  .stars span {
+    flex: none;
+    width: 56px;
+  }
+  .stars button {
+    flex: none;
+    padding-inline: 7px;
   }
   .typed {
     gap: 8px;

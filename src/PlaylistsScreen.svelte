@@ -8,7 +8,6 @@
   // its menu (the same one the sidebar list used: data-side="playlist").
   let {
     playlists,
-    openId,
     size,
     scroll,
     onscrolled,
@@ -20,7 +19,6 @@
     onimport,
   }: {
     playlists: Playlist[];
-    openId: number | null;
     size: number;
     /** Where the grid was left; it opens there again. */
     scroll: number;
@@ -99,7 +97,7 @@
     {#if sections.length > 1}<h2>{section.label}</h2>{/if}
     <div class="grid" style:--tile={`${size}px`}>
       {#each section.items as p (p.id)}
-        <div class="tile" class:open={p.id === openId}>
+        <div class="tile">
           <div class="frame" class:stacked={drawnStyle(p.look, isSmart(p), p.covers ?? []) === 'stack'}>
             <button
               class="art"
@@ -188,7 +186,7 @@
   .grid {
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(var(--tile), 1fr));
-    gap: 22px 18px;
+    gap: 24px 20px;
     margin-top: 14px;
   }
   .tile {
@@ -198,7 +196,7 @@
   }
   .frame {
     position: relative;
-    margin-bottom: 6px;
+    margin-bottom: 8px;
   }
   .art {
     display: block;
@@ -214,7 +212,11 @@
     background: transparent;
     transform: translateY(-2px);
   }
-  .open .art {
+  /* The keyboard focus ring follows the front cover of a stack, not the square around it. */
+  :global(:root[data-input='keyboard']) .stacked .art:focus-visible {
+    outline: none !important;
+  }
+  :global(:root[data-input='keyboard']) .stacked .art:focus-visible :global(.first) {
     outline: 2px solid var(--accent);
     outline-offset: 2px;
   }
@@ -238,9 +240,9 @@
       opacity 0.15s,
       transform 0.15s;
   }
-  /* The front cover of a stack is inset from the frame. */
+  /* The front cover of a stack ends short of the frame. */
   .stacked .play {
-    right: calc(8% + 8px);
+    right: calc(14% + 8px);
   }
   .tile:hover .play:enabled,
   .play:focus-visible {

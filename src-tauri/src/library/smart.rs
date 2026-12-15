@@ -746,6 +746,23 @@ mod tests {
             })
             .is_err());
         }
+        // Likes and stars: not liked, and exact numbers of stars with 0 for unrated.
+        db.execute_batch(
+            "UPDATE library_tracks SET favorite=(id=1),rating=CASE id WHEN 1 THEN 5 WHEN 2 THEN 2 ELSE 0 END;",
+        )
+        .unwrap();
+        let unliked = two(|f| f.unliked_only = true);
+        assert!(!unliked.as_array().unwrap().is_empty());
+        assert!(!unliked.as_array().unwrap().contains(&json!(1)));
+        assert_eq!(two(|f| f.ratings = vec![2, 5]), json!([1, 2]));
+        let unrated = two(|f| f.ratings = vec![0]);
+        assert!(unrated.as_array().unwrap().contains(&json!(3)));
+        assert!(!unrated.as_array().unwrap().contains(&json!(2)));
+        assert!(any(Filter {
+            ratings: vec![6],
+            ..Default::default()
+        })
+        .is_err());
         // Several source playlists: one that is gone adds nothing, a loop is refused through any.
         let sources = |ids: Vec<i64>| Rules {
             filter: Filter {

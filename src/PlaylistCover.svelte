@@ -203,20 +203,28 @@
     border: 0;
     border-radius: 0;
   }
-  /* Each cover shows a strip above the one in front; a light edge keeps dark ones apart on a dark theme. */
+  /* The covers step up to the right and fill the square together, so a stack has the edges of every other style: the
+     main one at the bottom left, the last at the top right. A light edge keeps dark ones apart on a dark theme. */
   .stack .face {
     box-shadow:
       0 0 0 1px color-mix(in srgb, var(--ink) 16%, transparent),
       0 -2px 8px #0005;
   }
   .stack .first {
-    inset: 16% 8% 0;
+    inset: 14% 14% 0 0;
   }
   .stack .second {
-    inset: 7.5% 11% 12.5%;
+    inset: 7% 7% 7% 7%;
   }
   .stack .third {
-    inset: 0 15% 30%;
+    inset: 0 0 14% 14%;
+  }
+  /* Only two covers: the same square, in one smaller step. */
+  .stack .second:first-child {
+    inset: 0 0 10% 10%;
+  }
+  .stack .second:first-child + .first {
+    inset: 10% 10% 0 0;
   }
   .second :global(img) {
     filter: brightness(0.85);

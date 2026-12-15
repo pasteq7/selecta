@@ -305,8 +305,9 @@
     look={p.look ?? null}
     choices={() => coverChoices({ playlist: p.id })}
     onsave={(look) => {
-      lib.coverPlaylist = null;
+      // Before closing: `p` follows coverPlaylist, so it is null after.
       void saveLook(p.id, look);
+      lib.coverPlaylist = null;
     }}
     onclose={() => (lib.coverPlaylist = null)}
   />{/if}
@@ -623,7 +624,6 @@
       <div class="screen">
         <PlaylistsScreen
           playlists={lib.playlists}
-          openId={lib.playlistId}
           size={lib.coverSize}
           scroll={lib.playlistsScroll}
           onscrolled={(top) => {

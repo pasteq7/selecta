@@ -27,8 +27,10 @@ export type Draft = {
   words: string;
   playlistIds: number[];
   liked: boolean;
-  /** Fewest stars; 0 is any. */
-  rating: number;
+  /** Not liked; never set together with `liked`. */
+  unliked: boolean;
+  /** The numbers of stars that match, lowest first; 0 is unrated. None is any. */
+  ratings: number[];
   never: boolean;
   /** Days; 0 is off. */
   lately: number;
@@ -137,7 +139,8 @@ export const emptyDraft = (): Draft => ({
   words: '',
   playlistIds: [],
   liked: false,
-  rating: 0,
+  unliked: false,
+  ratings: [],
   never: false,
   lately: 0,
   recent: 0,
@@ -193,6 +196,21 @@ const years = ([a, b]: Span) =>
       : b !== null
         ? `Until ${b}`
         : '';
+/** The stars from this number up. */
+export const starsFrom = (least: number) => [1, 2, 3, 4, 5].filter((n) => n >= least);
+/** The fewest stars when the choice is that number or more, else null. */
+export const leastStars = (ratings: number[]) =>
+  ratings[0] > 0 && ratings.length === 6 - ratings[0] ? ratings[0] : null;
+/** "3+ stars", "1 or 2 stars", "4 stars or none". */
+function starsText(ratings: number[]): string {
+  const least = leastStars(ratings);
+  if (least !== null && least < 5) return least === 1 ? '1+ star' : `${least}+ stars`;
+  const given = ratings.filter((n) => n > 0);
+  if (!given.length) return 'No stars';
+  const numbers = given.length > 1 ? `${given.slice(0, -1).join(', ')} or ${given.at(-1)}` : String(given[0]);
+  const text = `${numbers} ${numbers === '1' ? 'star' : 'stars'}`;
+  return ratings[0] === 0 ? `${text}, or none` : text;
+}
 const plays = (n: number) => `${n} ${n === 1 ? 'play' : 'plays'}`;
 const hours = (minutes: number) =>
   minutes % 60 ? `${minutes} min` : `${minutes / 60} ${minutes === 60 ? 'hour' : 'hours'}`;
@@ -299,11 +317,12 @@ export function chips(d: Draft, names: { track: string; playlist: (id: number) =
       clear: { more: { ...d.more, conductor: null } },
     },
     d.liked && { id: 'liked', key: 'favourites', text: 'Liked', clear: { liked: false } },
-    d.rating > 0 && {
+    d.unliked && { id: 'unliked', key: 'favourites', text: 'Not liked', clear: { unliked: false } },
+    d.ratings.length > 0 && {
       id: 'rating',
       key: 'favourites',
-      text: d.rating === 5 ? '5 stars' : `${d.rating}+ stars`,
-      clear: { rating: 0 },
+      text: starsText(d.ratings),
+      clear: { ratings: [] },
     },
     d.never && { id: 'never', key: 'plays', text: 'Never played', clear: { never: false } },
     d.lately > 0 && {
@@ -382,6 +401,7 @@ export function autoName(d: Draft, set: Chip[]): string {
 export function toRecipe(d: Draft, seed: number): Recipe {
   // One choice is saved as it always was; several as a list.
   const [from, to] = d.years.length === 1 ? d.years[0] : [null, null];
+  const least = leastStars(d.ratings);
   const one = <T>(all: T[]) => (all.length === 1 ? all[0] : null);
   const filter: Filter = {
     ...emptyFilter(),
@@ -392,13 +412,15 @@ export function toRecipe(d: Draft, seed: number): Recipe {
     yearFrom: from,
     yearTo: to,
     favoritesOnly: d.liked,
-    minRating: d.rating,
+    minRating: least ?? 0,
     playlistId: one(d.playlistIds),
     quality: d.quality || null,
     ...(d.genres.length > 1 && { genres: d.genres }),
     ...(d.artists.length > 1 && { artists: d.artists }),
     ...(d.years.length > 1 && { years: d.years }),
     ...(d.playlistIds.length > 1 && { playlistIds: d.playlistIds }),
+    ...(d.unliked && { unlikedOnly: true }),
+    ...(d.ratings.length > 0 && least === null && { ratings: d.ratings }),
   };
   const rules: Rules = {
     filter,
@@ -440,13 +462,14 @@ export function fromRecipe(recipe: Recipe): Draft {
   const rules = recipe.kind === 'smart' ? recipe.rules : mix?.rules;
   const f = recipe.kind === 'smart' ? recipe.rules.filter : recipe.request.filter;
   const { search, genre, artist, yearFrom, yearTo, favoritesOnly, minRating, playlistId, quality, ...others } = f;
-  const { genres, artists, years: spans, playlistIds, ...more } = others;
+  const { genres, artists, years: spans, playlistIds, unlikedOnly, ratings, ...more } = others;
   d.words = search ?? '';
   d.genres = genres ?? (genre ? [genre] : []);
   d.artists = artists ?? (artist ? [artist] : []);
   d.years = spans ?? (yearFrom || yearTo ? [[yearFrom ?? null, yearTo ?? null]] : []);
   d.liked = !!favoritesOnly;
-  d.rating = minRating ?? 0;
+  d.unliked = !!unlikedOnly;
+  d.ratings = ratings ?? (minRating ? starsFrom(minRating) : []);
   d.playlistIds = playlistIds ?? (playlistId ? [playlistId] : []);
   d.quality = quality ?? '';
   d.more = Object.fromEntries(Object.entries(more).filter(([, v]) => v !== null && v !== undefined && v !== false));

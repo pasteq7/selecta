@@ -14,8 +14,19 @@ Leave out empty groups. One user-visible change per line, written for users; the
 
 ## [0.5.1] - 2026-12-15
 
+### Added
+
+- Smart playlists can pick tracks you have not liked, and any number of stars, unrated included.
+
+### Changed
+
+- Smart playlists only offer star filters while Star ratings is on in Settings > Extras.
+- The last opened playlist no longer has a border on the Playlists tab.
+- Stacked playlist covers fill the same square as every other cover style, and line up with the name and track count.
+
 ### Fixed
 
+- Change cover now saves what you pick for a playlist. Use this cover closed the window without changing anything.
 - In a long library, the Now playing button and Jump to the playing track no longer miss albums just past the loaded rows.
 - Popular tracks also show on albums of several CDs when Deezer only has some of the discs, or names the edition differently.
 - Popular tracks find many more soundtracks and compilations, also when Deezer has another artist or translated titles.

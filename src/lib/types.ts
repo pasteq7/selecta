@@ -29,6 +29,8 @@ export type Filter = {
   yearFrom: number | null;
   yearTo: number | null;
   favoritesOnly?: boolean;
+  /** Only tracks without a like; smart playlists only. */
+  unlikedOnly?: boolean;
   minRating: number;
   group: GroupFilter | null;
   missingArtwork?: boolean;
@@ -40,6 +42,8 @@ export type Filter = {
   artists?: string[];
   years?: [number | null, number | null][];
   playlistIds?: number[];
+  /** Exact numbers of stars; 0 is unrated. */
+  ratings?: number[];
 };
 export type Request = {
   requestId: number;

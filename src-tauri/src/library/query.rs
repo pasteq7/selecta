@@ -17,6 +17,9 @@ pub struct Filter {
     pub year_to: Option<u32>,
     #[serde(default)]
     pub favorites_only: bool,
+    /// The tracks without a like. Only smart playlists ask for them.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub unliked_only: bool,
     #[serde(default)]
     pub min_rating: u8,
     pub group: Option<GroupFilter>,
@@ -36,6 +39,9 @@ pub struct Filter {
     pub years: Vec<(Option<u32>, Option<u32>)>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub playlist_ids: Vec<i64>,
+    /// Exact numbers of stars; 0 is unrated.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub ratings: Vec<u8>,
 }
 /// Most choices in one of the lists of a filter.
 const MAX_CHOICES: usize = 200;
@@ -210,6 +216,8 @@ fn plain(f: &Filter) -> bool {
         && f.year_from.is_none()
         && f.year_to.is_none()
         && !f.favorites_only
+        && !f.unliked_only
+        && f.ratings.is_empty()
         && f.min_rating == 0
         && f.group.is_none()
         && !f.missing_artwork
@@ -283,6 +291,8 @@ pub fn predicate(db: &Connection, f: &Filter) -> Result<Predicate> {
     if f.search.chars().count() > 256
         || f.search.chars().any(char::is_control)
         || f.min_rating > 5
+        || f.ratings.len() > 6
+        || f.ratings.iter().any(|stars| *stars > 5)
         || f.year_from.is_some_and(|y| y > 9999)
         || f.year_to.is_some_and(|y| y > 9999)
         || f.year_from.zip(f.year_to).is_some_and(|(a, b)| a > b)
@@ -381,6 +391,10 @@ pub fn predicate(db: &Connection, f: &Filter) -> Result<Predicate> {
         ));
         values.extend(f.playlist_ids.iter().map(|id| Value::from(*id)));
     }
+    if !f.ratings.is_empty() {
+        clauses.push(format!("t.rating IN({})", marks(f.ratings.len())));
+        values.extend(f.ratings.iter().map(|stars| Value::from(i64::from(*stars))));
+    }
     if !f.years.is_empty() {
         let spans = vec!["t.year BETWEEN ? AND ?"; f.years.len()];
         clauses.push(format!("({})", spans.join(" OR ")));
@@ -401,6 +415,9 @@ pub fn predicate(db: &Connection, f: &Filter) -> Result<Predicate> {
     }
     if f.favorites_only {
         add("t.favorite=?", 1.into());
+    }
+    if f.unliked_only {
+        add("t.favorite=?", 0.into());
     }
     if f.min_rating > 0 {
         add("t.rating>=?", i64::from(f.min_rating).into());
