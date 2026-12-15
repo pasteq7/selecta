@@ -30,6 +30,7 @@ import {
   type DiscoveryTab,
 } from '../types';
 import type { Draft, Key, Recipe } from './recipe';
+import type { Look } from '../playlistCover.svelte';
 
 export type MenuItem = { label: string; run?: () => void; submenu?: MenuItem[]; danger?: boolean; separated?: boolean };
 
@@ -58,7 +59,11 @@ class LibraryStore {
   albumKey = $state('');
   // What the playlist maker last played without saving it. The queue shows its title and a Save button while the
   // playing track belongs to it.
-  queueMix = $state.raw<{ title: string; ids: number[]; recipe: Recipe; saved: boolean } | null>(null);
+  queueMix = $state.raw<{ title: string; ids: number[]; recipe: Recipe; look: Look | null; saved: boolean } | null>(
+    null
+  );
+  /** The playlist whose cover is being changed. */
+  coverPlaylist = $state.raw<Playlist | null>(null);
   /** The playlist maker: what is already chosen, a filter that opens with it, or the saved playlist it edits. */
   maker = $state.raw<{ start?: Partial<Draft>; menu?: Key; playlist?: Playlist } | null>(null);
   playlistDialog = $state<{

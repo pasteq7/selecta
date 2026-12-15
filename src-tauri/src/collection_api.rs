@@ -200,6 +200,18 @@ pub enum Action {
     PlaylistDelete {
         id: i64,
     },
+    /// Picks an image to use as a playlist cover. Returns its artwork key, null when cancelled.
+    CoverImage {},
+    /// The album covers of a playlist, or of the tracks in `ids`, to choose a main cover from.
+    CoverChoices {
+        playlist: Option<i64>,
+        #[serde(default)]
+        ids: Vec<i64>,
+    },
+    PlaylistLook {
+        id: i64,
+        look: library::playlists::Look,
+    },
     /// Adds tracks by id and/or by a library selection. With no `playlist`, a
     /// new playlist called `name` is created first.
     PlaylistAdd {
@@ -561,6 +573,16 @@ pub async fn collection_action(
                 library::playlists::delete(&lib, id)?;
                 Ok(Value::Null)
             }),
+            Action::CoverImage {} => match pick_image(&window, "Choose a playlist cover")? {
+                Some(bytes) => Ok(json!(library::playlists::cover_image(&lib, &bytes)?)),
+                None => Ok(Value::Null),
+            },
+            Action::CoverChoices { playlist, ids } => {
+                library::playlists::cover_choices(&lib, playlist, &ids)
+            }
+            Action::PlaylistLook { id, look } => crate::sqlite::retry_busy(|| {
+                library::playlists::set_look(&lib, id, &look).map(|_| Value::Null)
+            }),
             Action::PlaylistRemove { playlist, id } => crate::sqlite::retry_busy(|| {
                 library::playlists::remove(&lib, playlist, id)?;
                 Ok(Value::Null)
@@ -591,22 +613,9 @@ pub async fn collection_action(
                 Ok(json!({"playlist":target,"created":created,"added":added,"present":present}))
             }
             Action::ArtworkFile { key } => {
-                let Some(path) = rfd::FileDialog::new()
-                    .set_parent(&window)
-                    .set_title("Choose cover artwork")
-                    .add_filter("Images", &["jpg", "jpeg", "png", "webp", "gif", "bmp"])
-                    .pick_file()
-                else {
+                let Some(bytes) = pick_image(&window, "Choose cover artwork")? else {
                     return Ok(Value::Null);
                 };
-                crate::profile::reject_reparse(&path)?;
-                let file = std::fs::File::open(&path).map_err(|e| e.to_string())?;
-                let mut bytes = Vec::new();
-                std::io::Read::read_to_end(
-                    &mut std::io::Read::take(file, 10 * 1024 * 1024 + 1),
-                    &mut bytes,
-                )
-                .map_err(|e| e.to_string())?;
                 apply_image(&lib, &session, &key, &bytes).map(|note| json!({ "note": note }))
             }
             Action::ArtworkWatch { key } => {
@@ -770,6 +779,27 @@ pub fn artwork_drop(runtime: &Runtime, paths: &[std::path::PathBuf]) -> bool {
         *slot = Some(value);
     }
     true
+}
+/// Asks for an image file and reads it; None when cancelled. Reads one byte past the 10 MB
+/// limit, so the artwork cache refuses a larger file.
+fn pick_image(window: &tauri::WebviewWindow, title: &str) -> library::Result<Option<Vec<u8>>> {
+    let Some(path) = rfd::FileDialog::new()
+        .set_parent(window)
+        .set_title(title)
+        .add_filter("Images", &["jpg", "jpeg", "png", "webp", "gif", "bmp"])
+        .pick_file()
+    else {
+        return Ok(None);
+    };
+    crate::profile::reject_reparse(&path)?;
+    let file = std::fs::File::open(&path).map_err(|e| e.to_string())?;
+    let mut bytes = Vec::new();
+    std::io::Read::read_to_end(
+        &mut std::io::Read::take(file, 10 * 1024 * 1024 + 1),
+        &mut bytes,
+    )
+    .map_err(|e| e.to_string())?;
+    Ok(Some(bytes))
 }
 fn apply_image(
     lib: &library::Library,

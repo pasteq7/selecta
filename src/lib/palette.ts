@@ -71,9 +71,12 @@ function extract(img: HTMLImageElement): RGB[] {
   return [first, second].map((b) => vivid([b.r / b.w, b.g / b.w, b.b / b.w]));
 }
 
-function load(key: string, onImage: (img: HTMLImageElement) => void): () => void {
+function load(key: string, onImage: (img: HTMLImageElement) => void, failed?: () => void): () => void {
   let cancelled = false;
-  const stop = thumbnail(key, artworkSizes[0], 1, (url) => {
+  const missing = () => {
+    if (!cancelled) failed?.();
+  };
+  const show = (url: string) => {
     const img = new Image();
     img.crossOrigin = 'anonymous';
     img.onload = () => {
@@ -81,11 +84,13 @@ function load(key: string, onImage: (img: HTMLImageElement) => void): () => void
       try {
         onImage(img);
       } catch {
-        /* decorative only */
+        missing(); // decorative only
       }
     };
+    img.onerror = missing;
     img.src = url;
-  });
+  };
+  const stop = thumbnail(key, artworkSizes[0], 1, show, missing);
   return () => {
     cancelled = true;
     stop();
@@ -95,18 +100,22 @@ function load(key: string, onImage: (img: HTMLImageElement) => void): () => void
 /** The artwork's palette if it is already known, else empty. */
 export const knownPalette = (key: string | null): RGB[] => (key && memo.get(key)) || [];
 
-/** Calls back with the artwork's palette (cached per key). Returns a cancel function. */
-export function artworkPalette(key: string, done: (palette: RGB[]) => void): () => void {
+/** Calls back with the artwork's palette (cached per key), or `failed` without one. Returns a cancel function. */
+export function artworkPalette(key: string, done: (palette: RGB[]) => void, failed?: () => void): () => void {
   const hit = memo.get(key);
   if (hit) {
     done(hit);
     return () => {};
   }
-  return load(key, (img) => {
-    const palette = extract(img);
-    memo.set(key, palette);
-    done(palette);
-  });
+  return load(
+    key,
+    (img) => {
+      const palette = extract(img);
+      memo.set(key, palette);
+      done(palette);
+    },
+    failed
+  );
 }
 
 const lumaMemo = new Map<string, number>();

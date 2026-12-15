@@ -13,6 +13,7 @@ import {
 } from './navigation';
 import { load } from './browse';
 import type { Recipe } from './recipe';
+import type { Look } from '../playlistCover.svelte';
 import { placedScroll } from '../collectionSpace';
 
 export async function refreshPlaylists() {
@@ -162,7 +163,7 @@ export function allPlaylists() {
 }
 
 /** Plays `ids`, the tracks a recipe found, as the queue and saves nothing. Throws when they cannot play. */
-export async function playRecipe(title: string, ids: number[], recipe: Recipe) {
+export async function playRecipe(title: string, ids: number[], recipe: Recipe, look: Look | null) {
   const request: Request = {
     requestId: 0,
     filter: emptyFilter(),
@@ -178,7 +179,7 @@ export async function playRecipe(title: string, ids: number[], recipe: Recipe) {
   lib.playerModes = { shuffled: result.shuffled, repeat: result.repeat };
   lib.playerToken++;
   // The queue shows what it holds: titled, in order, with Save.
-  lib.queueMix = { title, ids, recipe, saved: false };
+  lib.queueMix = { title, ids, recipe, look, saved: false };
   if (lib.viewMode !== 'theater') lib.queueOpen = true;
 }
 
@@ -210,7 +211,8 @@ export async function saveQueue() {
   const played = lib.queueMix;
   if (!played || played.saved) return;
   try {
-    await saveRecipe(played.title, played.recipe, true);
+    const id = await saveRecipe(played.title, played.recipe, true);
+    if (played.look) await saveLook(id, played.look);
     if (lib.queueMix === played) lib.queueMix = { ...played, saved: true };
   } catch (e) {
     lib.error = message(e);
@@ -329,6 +331,16 @@ export async function movePlaylistTrack(id: number, before: number | null) {
   try {
     await invoke('collection_action', { action: { kind: 'playlistMove', playlist: lib.playlistId, id, before } });
     await load(false, 'playlist order');
+  } catch (e) {
+    lib.error = message(e);
+  }
+}
+
+/** Gives a playlist's cover a look of its own; the usual look takes it away again. */
+export async function saveLook(id: number, look: Look) {
+  try {
+    await invoke('collection_action', { action: { kind: 'playlistLook', id, look } });
+    await refreshPlaylists();
   } catch (e) {
     lib.error = message(e);
   }

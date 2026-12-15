@@ -153,6 +153,8 @@ pub fn initialize(db: &Connection) -> Result<()> {
         CREATE INDEX IF NOT EXISTS idx_library_formats ON library_tracks(removed,format,size,duration);
         CREATE TABLE IF NOT EXISTS selected_artwork(track_id INTEGER PRIMARY KEY REFERENCES library_tracks(id),art_key TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS playlists(id INTEGER PRIMARY KEY AUTOINCREMENT,name TEXT NOT NULL COLLATE NOCASE UNIQUE,created INTEGER NOT NULL);
+        -- How a playlist's cover looks when it is not the usual way: the user's own image (an artwork key, '' for none), a style and the main album cover.
+        CREATE TABLE IF NOT EXISTS playlist_looks(playlist_id INTEGER PRIMARY KEY REFERENCES playlists(id) ON DELETE CASCADE,image TEXT NOT NULL DEFAULT '',style TEXT NOT NULL DEFAULT '',lead TEXT NOT NULL DEFAULT '');
         CREATE TABLE IF NOT EXISTS listens(id INTEGER PRIMARY KEY,track_id INTEGER NOT NULL,started_at INTEGER NOT NULL,heard_ms INTEGER NOT NULL,duration_ms INTEGER NOT NULL,counted INTEGER NOT NULL CHECK(counted IN(0,1)),skipped INTEGER NOT NULL CHECK(skipped IN(0,1)),title TEXT NOT NULL,artist TEXT NOT NULL,album TEXT NOT NULL,genre TEXT NOT NULL);
         CREATE INDEX IF NOT EXISTS idx_listens_time ON listens(started_at);
         CREATE INDEX IF NOT EXISTS idx_listens_track ON listens(track_id,started_at);

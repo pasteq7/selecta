@@ -1,3 +1,6 @@
+import type { Recipe } from './library/recipe';
+import type { Look } from './playlistCover.svelte';
+
 export type Root = { id: number; label: string; path: string; status: string; tracks: number; error: string | null };
 export type View = 'albums' | 'artists' | 'tracks' | 'folders';
 export type Sort =
@@ -344,6 +347,10 @@ export type Playlist = {
   smart?: boolean;
   /** Up to four distinct cover keys in playlist order. */
   covers?: string[];
+  /** How its cover differs from the usual. */
+  look?: Look | null;
+  /** What a smart playlist or mood mix fills itself from. */
+  recipe?: Recipe | null;
   /** Total length of the tracks still in the library. */
   seconds?: number;
 };

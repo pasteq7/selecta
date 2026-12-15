@@ -1,13 +1,17 @@
 <script lang="ts">
   import type { Snippet } from 'svelte';
   import Icon from './Icon.svelte';
-  import Thumbnail from './Thumbnail.svelte';
+  import PlaylistCover from './PlaylistCover.svelte';
   import type { MenuItem } from './lib/library/store.svelte';
   import { longDuration } from './lib/types';
+  import type { Look } from './lib/playlistCover.svelte';
+  import type { Motif } from './lib/sleeve';
   let {
     name,
     total,
     covers = [],
+    look = null,
+    motif,
     seconds,
     empty,
     blocked,
@@ -20,6 +24,7 @@
     onshuffle,
     onexport,
     onrename,
+    oncover,
     ondelete,
     onmenu,
     onback,
@@ -28,6 +33,8 @@
     name: string;
     total: number;
     covers?: string[];
+    look?: Look | null;
+    motif: Motif;
     seconds?: number;
     empty: boolean;
     blocked: boolean;
@@ -40,6 +47,7 @@
     onshuffle: () => void;
     onexport: () => void;
     onrename: () => void;
+    oncover: () => void;
     ondelete: () => void;
     onmenu: (actions: MenuItem[], origin: HTMLElement) => void;
     onback: () => void;
@@ -56,6 +64,7 @@
     }
     if (!empty) actions.push({ label: 'Export…', run: onexport, separated: living });
     actions.push({ label: 'Rename…', run: onrename, separated: living && empty });
+    actions.push({ label: 'Change cover…', run: oncover });
     actions.push({ label: 'Delete…', run: ondelete, danger: true, separated: true });
     onmenu(actions, origin);
   }
@@ -72,12 +81,9 @@
 <header class="playlist-head">
   <button class="back" onclick={onback}>‹ All playlists</button>
   <div class="hero">
-    <div class="cover" class:mosaic={covers.length >= 4} aria-hidden="true">
-      {#if covers.length >= 4}{#each covers.slice(0, 4) as key (key)}<Thumbnail
-            artKey={key}
-            label={name}
-          />{/each}{:else}<Thumbnail artKey={covers[0] ?? null} label={name} />{/if}
-    </div>
+    <button class="sleeve" aria-label={`Change the cover of ${name}`} title="Change cover" onclick={oncover}>
+      <PlaylistCover {name} {covers} {motif} {look} smart={mix || smart} />
+    </button>
     <div class="name">
       <span class="kind" class:living={mix || smart} title={kindTitle}>{kind}</span>
       <h2 title={name}>{name}</h2>
@@ -123,26 +129,11 @@
     margin-top: 8px;
     min-width: 0;
   }
-  .cover {
-    display: grid;
+  .sleeve {
     flex: none;
     width: 132px;
-    aspect-ratio: 1;
-    overflow: hidden;
-    border: 1px solid var(--line);
-    border-radius: var(--artwork-radius, 8px);
-    background: var(--panel);
-    box-shadow: 0 8px 24px #0004;
-  }
-  .cover.mosaic {
-    grid-template-columns: 1fr 1fr;
-    grid-template-rows: 1fr 1fr;
-  }
-  .cover :global(.cover) {
-    width: 100%;
-    height: 100%;
-    border: 0;
-    border-radius: 0;
+    padding: 0;
+    background: transparent;
   }
   .name {
     flex: 1;
@@ -234,7 +225,7 @@
       flex-wrap: wrap;
       align-items: center;
     }
-    .cover {
+    .sleeve {
       width: 88px;
     }
     h2 {

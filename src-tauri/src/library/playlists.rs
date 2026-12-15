@@ -55,13 +55,14 @@ pub fn list(lib: &Library) -> Result<Value> {
     let db = lib.connect()?;
     let mut statement = db
         .prepare(
-            "SELECT p.id,p.name,count(t.id),EXISTS(SELECT 1 FROM mix_playlists m WHERE m.playlist_id=p.id),EXISTS(SELECT 1 FROM smart_playlists s WHERE s.playlist_id=p.id),coalesce(sum(t.duration),0) FROM playlists p
+            "SELECT p.id,p.name,count(t.id),EXISTS(SELECT 1 FROM mix_playlists m WHERE m.playlist_id=p.id),EXISTS(SELECT 1 FROM smart_playlists s WHERE s.playlist_id=p.id),coalesce(sum(t.duration),0),
+             (SELECT json_object('image',nullif(image,''),'style',nullif(style,''),'lead',nullif(lead,'')) FROM playlist_looks c WHERE c.playlist_id=p.id),(SELECT json FROM mix_playlists m WHERE m.playlist_id=p.id),(SELECT json FROM smart_playlists s WHERE s.playlist_id=p.id) FROM playlists p
              LEFT JOIN playlist_tracks pt ON pt.playlist_id=p.id
              LEFT JOIN library_tracks t ON t.id=pt.track_id AND t.removed=0
              GROUP BY p.id ORDER BY p.name COLLATE NOCASE,p.id",
         )
         .map_err(err)?;
-    // Up to four distinct covers, in playlist order, for the Playlists grid mosaic.
+    // Up to four distinct covers, in playlist order: the stack of a playlist, the colours of a smart one.
     let mut covers = db
         .prepare(
             "SELECT t.art_key FROM playlist_tracks pt JOIN library_tracks t ON t.id=pt.track_id
@@ -71,7 +72,16 @@ pub fn list(lib: &Library) -> Result<Value> {
         .map_err(err)?;
     let mut rows = statement
         .query_map([], |r| {
-            Ok(json!({"id":r.get::<_,i64>(0)?,"name":r.get::<_,String>(1)?,"count":r.get::<_,i64>(2)?,"mix":r.get::<_,bool>(3)?,"smart":r.get::<_,bool>(4)?,"seconds":r.get::<_,f64>(5)?}))
+            let look = r
+                .get::<_, Option<String>>(6)?
+                .and_then(|t| serde_json::from_str::<Value>(&t).ok());
+            // What it fills itself from, in the form the playlist maker edits: it decides the cover's shape.
+            let saved = |kind: &str, field: &str, text: Option<String>| {
+                text.and_then(|t| serde_json::from_str::<Value>(&t).ok())
+                    .map(|v| json!({"kind":kind,field:v}))
+            };
+            let recipe = saved("mix", "request", r.get(7)?).or(saved("smart", "rules", r.get(8)?));
+            Ok(json!({"id":r.get::<_,i64>(0)?,"name":r.get::<_,String>(1)?,"count":r.get::<_,i64>(2)?,"mix":r.get::<_,bool>(3)?,"smart":r.get::<_,bool>(4)?,"seconds":r.get::<_,f64>(5)?,"look":look,"recipe":recipe}))
         })
         .map_err(err)?
         .collect::<std::result::Result<Vec<_>, _>>()
@@ -109,6 +119,79 @@ pub fn rename(lib: &Library, id: i64, name: &str) -> Result<()> {
     )
     .map_err(err)?;
     Ok(())
+}
+/// How a playlist's cover looks, where it differs from the usual (the default style in Settings,
+/// led by the first album). The user's own image wins over a style.
+#[derive(serde::Deserialize, serde::Serialize, Default, Debug, PartialEq)]
+#[serde(rename_all = "camelCase", deny_unknown_fields, default)]
+pub struct Look {
+    /// Artwork key of the user's own image.
+    pub image: Option<String>,
+    /// One of `STYLES`; None follows Settings.
+    pub style: Option<String>,
+    /// Artwork key of the album cover that comes first. It stays when its track leaves.
+    pub lead: Option<String>,
+}
+const STYLES: [&str; 5] = ["stack", "sleeve", "grid", "strip", "single"];
+
+/// Copies an image to the artwork cache, so the original file can move or go. Returns its key.
+pub fn cover_image(lib: &Library, bytes: &[u8]) -> Result<String> {
+    const UNUSABLE: &str =
+        "That file is not a usable image (JPEG, PNG, WebP or similar, up to 10 MB)";
+    Ok(artwork::cache(&lib.art_dir, bytes)
+        .map_err(|_| UNUSABLE)?
+        .ok_or(UNUSABLE)?)
+}
+pub fn set_look(lib: &Library, id: i64, look: &Look) -> Result<()> {
+    if look.style.as_deref().is_some_and(|s| !STYLES.contains(&s)) {
+        return Err("Unknown cover style".into());
+    }
+    for key in [&look.image, &look.lead].into_iter().flatten() {
+        if !artwork::valid_key(key) || artwork::read(&lib.art_dir, key)?.is_none() {
+            return Err("That cover is no longer available".into());
+        }
+    }
+    let db = lib.connect()?;
+    exists(&db, id)?;
+    if *look == Look::default() {
+        db.execute("DELETE FROM playlist_looks WHERE playlist_id=?", [id])
+    } else {
+        db.execute(
+            "INSERT INTO playlist_looks(playlist_id,image,style,lead) VALUES(?1,coalesce(?2,''),coalesce(?3,''),coalesce(?4,''))
+             ON CONFLICT(playlist_id) DO UPDATE SET image=excluded.image,style=excluded.style,lead=excluded.lead",
+            params![id, look.image, look.style, look.lead],
+        )
+    }
+    .map_err(err)?;
+    Ok(())
+}
+/// The distinct album covers to choose a main cover from, in track order: of a playlist, or of
+/// the `ids` of one that is not saved yet.
+pub fn cover_choices(lib: &Library, playlist: Option<i64>, ids: &[i64]) -> Result<Value> {
+    const MOST: usize = 300;
+    let tracks = match playlist {
+        Some(_) => "SELECT track_id AS id,position AS at FROM playlist_tracks WHERE playlist_id=?1",
+        None => "SELECT value AS id,key AS at FROM json_each(?1)",
+    };
+    let from: rusqlite::types::Value = match playlist {
+        Some(id) => id.into(),
+        None => serde_json::to_string(ids).map_err(err)?.into(),
+    };
+    let db = lib.connect()?;
+    let mut statement = db
+        .prepare(&format!(
+            "SELECT t.art_key,t.album,t.album_artist,min(p.at) FROM ({tracks}) p JOIN library_tracks t ON t.id=p.id
+             WHERE t.removed=0 AND t.art_key IS NOT NULL GROUP BY t.art_key ORDER BY min(p.at) LIMIT {MOST}"
+        ))
+        .map_err(err)?;
+    let rows = statement
+        .query_map([from], |r| {
+            Ok(json!({"key":r.get::<_,String>(0)?,"album":r.get::<_,String>(1)?,"artist":r.get::<_,String>(2)?}))
+        })
+        .map_err(err)?
+        .collect::<std::result::Result<Vec<_>, _>>()
+        .map_err(err)?;
+    Ok(Value::Array(rows))
 }
 pub fn delete(lib: &Library, id: i64) -> Result<()> {
     let mut db = lib.connect()?;
@@ -350,6 +433,13 @@ mod tests {
         // Distinct covers in playlist order (track 2 comes first); removed track 3 is skipped.
         let listed = list(&lib).unwrap();
         assert_eq!(listed[0]["covers"], json!(["a2", "a1"]));
+        let choices = |playlist, ids: &[i64]| -> Vec<Value> {
+            let found = cover_choices(&lib, playlist, ids).unwrap();
+            let all = found.as_array().unwrap();
+            all.iter().map(|c| c["key"].clone()).collect()
+        };
+        assert_eq!(choices(Some(first), &[]), ["a2", "a1"]);
+        assert_eq!(choices(None, &[1, 3, 2, 1]), ["a1", "a2"]);
         // Total length counts only tracks still in the library (removed track 3 is skipped).
         assert_eq!(listed[0]["seconds"], json!(121.0));
         let ordered: Vec<i64> = db
@@ -375,6 +465,71 @@ mod tests {
         rename(&lib, first, "Drive").unwrap();
         delete(&lib, first).unwrap();
         assert_eq!(list(&lib).unwrap().as_array().unwrap().len(), 0);
+    }
+    #[test]
+    fn a_look_stays_until_reset_and_goes_with_its_playlist() {
+        let dir =
+            std::env::temp_dir().join(format!("selecta-playlist-cover-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let lib = Library::new(&dir).unwrap();
+        let picture = |shade: u8, format| {
+            let mut out = std::io::Cursor::new(Vec::new());
+            image::RgbImage::from_pixel(64, 48, image::Rgb([shade, 40, 90]))
+                .write_to(&mut out, format)
+                .unwrap();
+            cover_image(&lib, &out.into_inner()).unwrap()
+        };
+        // Every format the picker offers.
+        use image::ImageFormat::{Bmp, Gif, Jpeg, Png, WebP};
+        let keys = [(10, Png), (40, Jpeg), (80, WebP), (120, Gif), (160, Bmp)]
+            .map(|(shade, format)| picture(shade, format));
+        assert!(cover_image(&lib, b"not an image").is_err());
+        assert!(cover_image(&lib, b"").is_err());
+
+        let id = create(&lib, "Drive").unwrap();
+        let look = || list(&lib).unwrap()[0]["look"].clone();
+        assert_eq!(look(), Value::Null);
+        assert_eq!(list(&lib).unwrap()[0]["recipe"], Value::Null);
+        let own = Look {
+            image: Some(keys[0].clone()),
+            ..Look::default()
+        };
+        set_look(&lib, id, &own).unwrap();
+        assert_eq!(look(), serde_json::to_value(&own).unwrap());
+        let styled = Look {
+            style: Some("grid".into()),
+            lead: Some(keys[1].clone()),
+            image: None,
+        };
+        set_look(&lib, id, &styled).unwrap();
+        assert_eq!(look(), serde_json::to_value(&styled).unwrap());
+        // A refused look leaves the saved one alone.
+        for (style, image) in [
+            (Some("spiral".to_owned()), None),
+            (None, Some("../x".to_owned())),
+            (None, Some("0".repeat(64))),
+        ] {
+            let bad = Look {
+                style,
+                image,
+                lead: None,
+            };
+            assert!(set_look(&lib, id, &bad).is_err());
+        }
+        assert_eq!(look(), serde_json::to_value(&styled).unwrap());
+        set_look(&lib, id, &Look::default()).unwrap();
+        assert_eq!(look(), Value::Null);
+        assert!(set_look(&lib, id + 1, &own).is_err());
+
+        set_look(&lib, id, &own).unwrap();
+        delete(&lib, id).unwrap();
+        let left: i64 = lib
+            .connect()
+            .unwrap()
+            .query_row("SELECT count(*) FROM playlist_looks", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(left, 0);
+        let _ = std::fs::remove_dir_all(&dir);
     }
     #[test]
     fn imported_file_names_are_cleaned() {

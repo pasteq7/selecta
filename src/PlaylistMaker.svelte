@@ -3,10 +3,14 @@
   import { invoke } from '@tauri-apps/api/core';
   import Icon from './Icon.svelte';
   import PlaylistMakerFilter from './PlaylistMakerFilter.svelte';
+  import CoverPicker from './CoverPicker.svelte';
+  import PlaylistCover from './PlaylistCover.svelte';
   import Thumbnail from './Thumbnail.svelte';
+  import { coverChoices, sameLook, usualLook, type Look } from './lib/playlistCover.svelte';
+  import { motif } from './lib/sleeve';
   import { duration, longDuration, message, type Playlist } from './lib/types';
   import { lib } from './lib/library/store.svelte';
-  import { openPlaylist, playRecipe, savedRecipe, saveRecipe, updateRecipe } from './lib/library/playlists';
+  import { openPlaylist, playRecipe, savedRecipe, saveLook, saveRecipe, updateRecipe } from './lib/library/playlists';
   import {
     autoName,
     chips,
@@ -60,6 +64,9 @@
   let error = $state('');
   let problem = $state('');
   let trackName = $state('');
+  /** How its cover looks, and whether that is being chosen. */
+  let look = $state.raw<Look>(untrack(() => playlist?.look ?? usualLook()));
+  let dressing = $state(false);
   const playing = untrack(() => lib.currentId);
 
   const names = $derived({
@@ -121,7 +128,9 @@
     return `${tracks} · ${longDuration(result.seconds)}`;
   });
   const covers = $derived(
-    [...new Set((result?.tracks ?? []).flatMap((t) => (t.artKey ? [t.artKey] : [])))].slice(0, 4)
+    result
+      ? [...new Set(result.tracks.flatMap((t) => (t.artKey ? [t.artKey] : [])))].slice(0, 4)
+      : (playlist?.covers ?? null)
   );
   const ready = $derived(loaded && !looking && !busy && count > 0);
   const savable = $derived(loaded && !busy && !error);
@@ -194,6 +203,8 @@
 
   let dialog = $state<HTMLElement>();
   function keys(e: KeyboardEvent) {
+    // The cover window is in front and has its own keys.
+    if (dressing) return;
     if (e.key === 'Escape') {
       e.preventDefault();
       e.stopPropagation();
@@ -216,7 +227,7 @@
     if (!ready || !result) return;
     busy = true;
     try {
-      await playRecipe(typed.trim() || name, result.ids, recipe);
+      await playRecipe(typed.trim() || name, result.ids, recipe, sameLook(look, usualLook()) ? null : look);
       onclose();
     } catch (e) {
       problem = message(e);
@@ -229,8 +240,10 @@
     busy = true;
     const own = typed.trim();
     try {
-      if (playlist) await updateRecipe(playlist.id, own || name, recipe, !own);
-      else openPlaylist(await saveRecipe(own || name, recipe, !own));
+      const id = playlist?.id ?? (await saveRecipe(own || name, recipe, !own));
+      if (playlist) await updateRecipe(id, own || name, recipe, !own);
+      if (!sameLook(look, playlist?.look ?? usualLook())) await saveLook(id, look);
+      if (!playlist) openPlaylist(id);
       onclose();
     } catch (e) {
       problem = message(e);
@@ -262,6 +275,19 @@
 </script>
 
 <svelte:window onkeydowncapture={keys} onresize={position} />
+{#if dressing}<CoverPicker
+    name={typed.trim() || name}
+    {covers}
+    motif={motif(draft)}
+    smart
+    {look}
+    choices={() => coverChoices({ ids: result?.ids ?? [] })}
+    onsave={(next) => {
+      look = next;
+      dressing = false;
+    }}
+    onclose={() => (dressing = false)}
+  />{/if}
 
 <div
   class="scrim"
@@ -287,10 +313,10 @@
     }}
   >
     <header>
-      <div class="covers" class:mosaic={covers.length === 4} aria-hidden="true">
-        {#if covers.length === 4}{#each covers as key (key)}<Thumbnail artKey={key} small />{/each}
-        {:else if covers.length}<Thumbnail artKey={covers[0]} />{/if}
-      </div>
+      <button class="sleeve" aria-label="Change cover" title="Change cover" onclick={() => (dressing = true)}>
+        <PlaylistCover name={typed.trim() || name} {covers} motif={motif(draft)} smart {look} />
+        <span class="edit" aria-hidden="true"><Icon name="edit" size={14} /></span>
+      </button>
       <div class="lead">
         <input
           class="name"
@@ -424,19 +450,30 @@
     align-items: center;
     gap: 20px;
   }
-  .covers {
+  .sleeve {
+    position: relative;
     flex: none;
-    display: grid;
     width: 84px;
-    height: 84px;
-    overflow: hidden;
-    border-radius: 10px;
-    background: var(--field);
+    padding: 0;
+    background: transparent;
   }
-  .covers.mosaic {
-    grid-template-columns: 1fr 1fr;
+  .edit {
+    position: absolute;
+    right: 5px;
+    bottom: 5px;
+    display: grid;
+    place-items: center;
+    width: 24px;
+    height: 24px;
+    border-radius: 50%;
+    background: #000a;
+    color: #fff;
+    opacity: 0.75;
   }
-  .covers :global(.cover),
+  .sleeve:hover .edit,
+  .sleeve:focus-visible .edit {
+    opacity: 1;
+  }
   .art :global(.cover) {
     width: 100%;
     height: 100%;

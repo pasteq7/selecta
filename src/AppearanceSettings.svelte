@@ -12,6 +12,7 @@
     FONT_CHOICES,
     TEXT_SIZES,
   } from './lib/appearance.svelte';
+  import { COVER_STYLES, coverDefaults, setCoverDefault, type CoverStyle } from './lib/playlistCover.svelte';
   import ThemeBrowser from './ThemeBrowser.svelte';
   import ThemePreview from './ThemePreview.svelte';
 
@@ -141,6 +142,27 @@
         <option value="theme">Theme colours</option>
       </select>
     </label>
+  </div>
+
+  <div class="group">
+    <h3>Playlist covers</h3>
+    {#each [['plain', 'Playlists', 'stack'], ['smart', 'Smart playlists', 'sleeve']] as const as [kind, label, usual]}
+      <label class="row">
+        <span class="text">
+          <b>{label}</b><small>{COVER_STYLES.find(([value]) => value === coverDefaults[kind])?.[2]}.</small>
+        </span>
+        <select
+          aria-label={`Cover style of ${label.toLowerCase()}`}
+          value={coverDefaults[kind]}
+          onchange={(e) => setCoverDefault(kind, e.currentTarget.value as CoverStyle)}
+        >
+          {#each COVER_STYLES as [value, name]}<option {value}>
+              {name}{value === usual ? ' · Default' : ''}
+            </option>{/each}
+        </select>
+      </label>
+    {/each}
+    <p class="aside">To give one playlist a cover of its own, right-click it and choose Change cover.</p>
   </div>
 
   <div class="group">
@@ -361,6 +383,11 @@
   .current-preview:hover {
     border: 0;
     box-shadow: 0 0 0 1px var(--muted);
+  }
+  .aside {
+    margin: 4px 0 0;
+    font-size: 12px;
+    color: var(--muted);
   }
   .sample {
     margin: 2px 0 8px;

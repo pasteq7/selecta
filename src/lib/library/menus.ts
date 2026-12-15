@@ -350,6 +350,7 @@ export function sideActions(origin: HTMLElement): MenuItem[] {
         ? [{ label: 'Edit filters…', run: () => (lib.maker = { playlist: target }) }]
         : []),
       { label: 'Rename…', separated: true, run: () => (lib.playlistDialog = { mode: 'rename', playlist: target }) },
+      { label: 'Change cover…', run: () => (lib.coverPlaylist = target ?? null) },
       { label: 'Delete…', danger: true, run: () => (lib.playlistDialog = { mode: 'delete', playlist: target }) },
     ];
   }

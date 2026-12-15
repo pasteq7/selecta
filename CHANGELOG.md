@@ -18,15 +18,21 @@ Leave out empty groups. One user-visible change per line, written for users; the
 - Smart playlists can pick top tracks or deep cuts and sort by popularity. New ideas: Hits I missed and Deep cuts I love.
 - Play what your filters find without saving a playlist. Save it later from the queue if you like it.
 - A mood can be combined with any other filter, such as calm and never played. Mood mixes can be edited.
+- Change cover, in a playlist's right-click or More menu: pick a style, one of its album covers, or your own picture.
+- Smart playlists can get their cover while you make them: click the cover in the window.
+- Choose how all playlist covers look in Settings > Appearance: stack, colour sleeve, grid, colour strip or one cover.
 - Smart playlists can pick several genres, artists, decades and source playlists at once, and have a length in time.
 
 ### Changed
 
 - Mood mixes and smart playlists are now made in one window, with every filter one click away over a live track list.
+- Playlists show their first album cover whole with two more behind it, instead of a grid of four.
+- Smart playlists have a cover of their own: their name and a shape for what they pick, in their albums' colours.
 - Opening an album unfolds its panel with the cover already in place, instead of flying the cover over from the grid.
 
 ### Fixed
 
+- WebP, GIF and BMP pictures now work as album artwork, instead of being refused after the picker offered them.
 - Choosing a composer or conductor now narrows the Albums and Artists views too, instead of listing the whole library.
 - Switching to an album in another row no longer shows the previous album's panel behind the new one.
 - A long album's panel opens straight to its full height instead of jumping taller at the end.

@@ -1,6 +1,8 @@
 <script lang="ts">
   import Icon from './Icon.svelte';
-  import Thumbnail from './Thumbnail.svelte';
+  import PlaylistCover from './PlaylistCover.svelte';
+  import { drawnStyle, isSmart } from './lib/playlistCover.svelte';
+  import { playlistMotif } from './lib/sleeve';
   import type { Playlist } from './lib/types';
   // Playlists tab: every playlist as a cover tile, grouped by kind. Right-click a tile for
   // its menu (the same one the sidebar list used: data-side="playlist").
@@ -96,21 +98,25 @@
   {#each sections as section (section.label)}
     {#if sections.length > 1}<h2>{section.label}</h2>{/if}
     <div class="grid" style:--tile={`${size}px`}>
-      {#each section.items as p (p.id)}<div class="tile" class:open={p.id === openId}>
-          <div class="frame">
+      {#each section.items as p (p.id)}
+        <div class="tile" class:open={p.id === openId}>
+          <div class="frame" class:stacked={drawnStyle(p.look, isSmart(p), p.covers ?? []) === 'stack'}>
             <button
               class="art"
-              class:mosaic={(p.covers?.length ?? 0) >= 4}
               data-side="playlist"
               data-id={p.id}
               data-label={p.name}
               aria-label={`Open ${p.name}`}
               onclick={() => onopen(p.id)}
             >
-              {#if (p.covers?.length ?? 0) >= 4}{#each p.covers!.slice(0, 4) as key (key)}<Thumbnail
-                    artKey={key}
-                    label={p.name}
-                  />{/each}{:else}<Thumbnail artKey={p.covers?.[0] ?? null} label={p.name} />{/if}
+              <PlaylistCover
+                name={p.name}
+                covers={p.covers}
+                motif={playlistMotif(p)}
+                smart={isSmart(p)}
+                look={p.look}
+                titled
+              />
             </button><button
               class="play"
               aria-label={`Play ${p.name}`}
@@ -195,32 +201,18 @@
     margin-bottom: 6px;
   }
   .art {
-    display: grid;
-    aspect-ratio: 1;
+    display: block;
     width: 100%;
     padding: 0;
-    overflow: hidden;
-    border: 1px solid var(--line);
-    border-radius: var(--artwork-radius, 8px);
-    background: var(--panel);
-    transition:
-      transform 0.15s,
-      box-shadow 0.15s;
-  }
-  .art.mosaic {
-    grid-template-columns: 1fr 1fr;
-    grid-template-rows: 1fr 1fr;
-  }
-  .art :global(.cover) {
-    width: 100%;
-    height: 100%;
     border: 0;
-    border-radius: 0;
+    border-radius: var(--artwork-radius, 8px);
+    background: transparent;
+    transition: transform 0.15s;
   }
   .art:hover,
   .art:focus-visible {
+    background: transparent;
     transform: translateY(-2px);
-    box-shadow: 0 6px 18px #0004;
   }
   .open .art {
     outline: 2px solid var(--accent);
@@ -245,6 +237,10 @@
     transition:
       opacity 0.15s,
       transform 0.15s;
+  }
+  /* The front cover of a stack is inset from the frame. */
+  .stacked .play {
+    right: calc(8% + 8px);
   }
   .tile:hover .play:enabled,
   .play:focus-visible {

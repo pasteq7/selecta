@@ -29,6 +29,9 @@
   import { showToast } from './lib/toast.svelte';
   import { announceUpdates } from './lib/updates';
   import PlaylistHeader from './PlaylistHeader.svelte';
+  import CoverPicker from './CoverPicker.svelte';
+  import { coverChoices, isSmart } from './lib/playlistCover.svelte';
+  import { playlistMotif } from './lib/sleeve';
   import PlaylistsScreen from './PlaylistsScreen.svelte';
   import GroupList from './GroupList.svelte';
   import LibraryEmpty from './LibraryEmpty.svelte';
@@ -91,6 +94,7 @@
   import {
     addToPlaylist,
     exportPlaylist,
+    saveLook,
     freezeMix,
     freezeSmart,
     refreshSmart,
@@ -293,6 +297,19 @@
     playlist={lib.maker.playlist}
     onclose={() => (lib.maker = null)}
   />{/if}
+{#if lib.coverPlaylist}{@const p = lib.coverPlaylist}<CoverPicker
+    name={p.name}
+    covers={p.covers ?? []}
+    motif={playlistMotif(p)}
+    smart={isSmart(p)}
+    look={p.look ?? null}
+    choices={() => coverChoices({ playlist: p.id })}
+    onsave={(look) => {
+      lib.coverPlaylist = null;
+      void saveLook(p.id, look);
+    }}
+    onclose={() => (lib.coverPlaylist = null)}
+  />{/if}
 {#if lib.playlistDialog}<PlaylistDialog
     mode={lib.playlistDialog.mode}
     name={lib.playlistDialog.playlist?.name ?? ''}
@@ -445,6 +462,8 @@
             name={lib.openPlaylistRecord?.name ?? 'Playlist'}
             total={lib.page?.total ?? lib.openPlaylistRecord?.count ?? 0}
             covers={lib.openPlaylistRecord?.covers}
+            look={lib.openPlaylistRecord?.look}
+            motif={playlistMotif(lib.openPlaylistRecord)}
             seconds={lib.search ? undefined : lib.openPlaylistRecord?.seconds}
             empty={!lib.page?.total}
             blocked={lib.locked}
@@ -460,6 +479,7 @@
               })}
             onexport={() => void exportPlaylist(lib.playlistId as number, lib.openPlaylistRecord?.name ?? 'Playlist')}
             onrename={() => (lib.playlistDialog = { mode: 'rename', playlist: lib.openPlaylistRecord })}
+            oncover={() => (lib.coverPlaylist = lib.openPlaylistRecord ?? null)}
             onback={allPlaylists}
             ondelete={() => (lib.playlistDialog = { mode: 'delete', playlist: lib.openPlaylistRecord })}
             onmenu={(actions, origin) => {
