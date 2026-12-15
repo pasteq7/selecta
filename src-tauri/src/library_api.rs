@@ -215,6 +215,7 @@ impl Runtime {
         library::features::start(&lib, stop.clone());
         library::loudness::start(&lib, stop.clone(), binary);
         library::scrobble::start(&lib, stop.clone());
+        library::popularity::start(&lib, stop.clone());
         let push = Arc::new(crate::push::Push::default());
         let status = PlayerStatus::start(session.clone(), lib.clone(), stop.clone(), push.clone());
         Ok(Self {

@@ -121,7 +121,7 @@ pub enum Action {
     PopularTracks {
         enabled: bool,
     },
-    /// An album's standout tracks: the saved answer, or with `fetch` a new one from Deezer.
+    /// How popular an album's tracks are: the saved answer, or with `fetch` a new one from Deezer.
     Popularity {
         key: String,
         fetch: bool,
@@ -325,6 +325,10 @@ pub enum Action {
     LoudnessPaused {
         paused: bool,
     },
+    /// The background pass that scores every album (only while popular tracks are on).
+    PopularityPaused {
+        paused: bool,
+    },
 }
 #[tauri::command]
 pub async fn collection_action(
@@ -520,6 +524,10 @@ pub async fn collection_action(
             }),
             Action::LoudnessPaused { paused } => crate::sqlite::retry_busy(|| {
                 library::loudness::set_paused(&lib, paused)?;
+                library::features::status(&lib)
+            }),
+            Action::PopularityPaused { paused } => crate::sqlite::retry_busy(|| {
+                library::popularity::set_library_wide(&lib, !paused)?;
                 library::features::status(&lib)
             }),
             Action::ClearHistory {} => crate::sqlite::retry_busy(|| {

@@ -3,7 +3,7 @@
   import { invoke } from '@tauri-apps/api/core';
   import WriteTagsSwitch from './WriteTagsSwitch.svelte';
   import { clearLyricsCache, onlineLyrics as onlineSetting } from './lib/lyrics.svelte';
-  import { popularTracks } from './lib/popularity.svelte';
+  import { popularTracks, setPopularityStyle, type PopularityStyle } from './lib/popularity.svelte';
   import { message, type Root } from './lib/types';
   import { lib } from './lib/library/store.svelte';
   type Info = {
@@ -30,6 +30,14 @@
       tagged: number;
       failed: number;
       pending: number;
+      paused: boolean;
+      active: boolean;
+    };
+    popularity: {
+      enabled: boolean;
+      total: number;
+      pending: number;
+      missing: number;
       paused: boolean;
       active: boolean;
     };
@@ -163,7 +171,9 @@
     clearLyricsCache();
   }
   async function showPopular(enabled: boolean) {
-    if (await toggle('popularTracks', 'popularTracks', enabled)) popularTracks.changes++;
+    if (!(await toggle('popularTracks', 'popularTracks', enabled))) return;
+    popularTracks.changes++;
+    void refreshAnalysis();
   }
   async function refreshAnalysis() {
     try {
@@ -172,7 +182,7 @@
       analysis = null;
     }
   }
-  async function pauseAnalysis(kind: 'analysisPaused' | 'loudnessPaused', paused: boolean) {
+  async function pauseAnalysis(kind: 'analysisPaused' | 'loudnessPaused' | 'popularityPaused', paused: boolean) {
     try {
       analysis = await action<Analysis>(kind, { paused });
     } catch (e) {
@@ -185,6 +195,8 @@
     note: string;
     done: number;
     total: number;
+    /** What is counted, when it isn't tracks. */
+    unit?: string;
     paused: boolean;
     toggle: (paused: boolean) => void;
     state: 'done' | 'working' | 'queued' | 'paused' | 'waiting';
@@ -224,7 +236,8 @@
           : a.pending && !a.paused
             ? 'queued'
             : 'waiting';
-    return [
+    const p = a.popularity;
+    const list: Stage[] = [
       {
         label: 'Mood',
         about: 'For mood mixes. Reads a short clip of each track.',
@@ -254,6 +267,20 @@
         state: loud,
       },
     ];
+    if (p.enabled)
+      list.push({
+        label: 'Popularity',
+        about:
+          'Scores every album now instead of when you open it. Sends the artist and title of each album in your library to Deezer, a few seconds apart.',
+        note: p.missing ? `${n(p.missing)} without scores` : '',
+        done: p.total - p.pending,
+        total: p.total,
+        unit: 'albums',
+        paused: p.paused,
+        toggle: (paused) => pauseAnalysis('popularityPaused', paused),
+        state: p.paused ? 'paused' : !p.pending ? 'done' : p.active ? 'working' : 'waiting',
+      });
+    return list;
   });
   const stateText: Record<Stage['state'], string> = {
     done: 'Done',
@@ -342,8 +369,9 @@
       <div>
         <strong>Show popular tracks</strong>
         <p>
-          Marks up to three standout tracks in an open album with a flame, from Deezer's popularity scores. Opening an
-          album sends its artist and title to Deezer (deezer.com); the scores are kept in Selecta for a month.
+          Shows which tracks of an open album are popular, from Deezer's scores. Opening an album sends its artist and
+          title to Deezer (deezer.com); the scores are kept in Selecta for a month. To score the whole library at once,
+          turn on Popularity under Background analysis below.
         </p>
       </div>
       <input
@@ -355,6 +383,19 @@
         onchange={(e) => showPopular(e.currentTarget.checked)}
       />
     </label>
+    {#if info?.popularTracks}<div class="row">
+        <div>
+          <strong>Popularity display</strong>
+          <p>A flame on up to three standout tracks, or a bar on every track.</p>
+        </div>
+        <select
+          aria-label="Popularity display"
+          value={popularTracks.style}
+          onchange={(e) => setPopularityStyle(e.currentTarget.value as PopularityStyle)}
+        >
+          <option value="top">Flame on top tracks</option><option value="bars">Bar on every track</option>
+        </select>
+      </div>{/if}
     <label class="row check">
       <div>
         <strong>Save downloaded artwork to album folders</strong>
@@ -421,7 +462,7 @@
   </div>
   <div class="group">
     <h3>Background analysis</h3>
-    <p>Runs at low priority and only reads your files.</p>
+    <p>Runs at low priority and never changes your files.</p>
     {#if analysis && stages.length}<ul class="stages">
         {#each stages as s}<li data-state={s.state}>
             <label class="stage-head check">
@@ -447,7 +488,7 @@
               <span style:width="{pct(s)}%"></span>
             </div>
             <small>
-              {n(s.done)} / {n(s.total)}{#if s.note}
+              {n(s.done)} / {n(s.total)}{s.unit ? ` ${s.unit}` : ''}{#if s.note}
                 · {s.note}{/if}
             </small>
           </li>{/each}

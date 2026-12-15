@@ -7,7 +7,7 @@ use artwork_search::{bounded, checked_url, client, get_json, is_mbid};
 use serde_json::{json, Value};
 use std::time::Instant;
 
-const MAX_TRACKS: usize = 400;
+pub(super) const MAX_TRACKS: usize = 400;
 const CANDIDATES: usize = 8;
 
 #[derive(Debug, Clone, PartialEq)]

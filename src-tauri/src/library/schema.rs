@@ -23,6 +23,7 @@ pub fn initialize(db: &Connection) -> Result<()> {
     INSERT OR IGNORE INTO library_meta VALUES('write_tags_to_files',1);
     INSERT OR IGNORE INTO library_meta VALUES('online_lyrics',0);
     INSERT OR IGNORE INTO library_meta VALUES('popular_tracks',0);
+    INSERT OR IGNORE INTO library_meta VALUES('popular_library',0);
     CREATE TABLE IF NOT EXISTS album_popularity(album_key TEXT PRIMARY KEY,review TEXT NOT NULL,fetched INTEGER NOT NULL,scores TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS online_lyrics(track_id INTEGER PRIMARY KEY,query TEXT NOT NULL,fetched INTEGER NOT NULL,synced INTEGER NOT NULL,body TEXT);
     CREATE TABLE IF NOT EXISTS library_groups(view TEXT NOT NULL,root_scope INTEGER NOT NULL,group_key TEXT NOT NULL,label TEXT NOT NULL,detail TEXT NOT NULL,amount INTEGER NOT NULL,year INTEGER,art_key TEXT,sort_key TEXT NOT NULL,artist_sort TEXT NOT NULL,path_sort TEXT NOT NULL,album_count INTEGER NOT NULL DEFAULT 0,PRIMARY KEY(view,root_scope,group_key));

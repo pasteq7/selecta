@@ -1,38 +1,60 @@
-//! Standout tracks of an open album, from Deezer's track scores. Opt-in (`popular_tracks`): the
-//! artist and album name go to the fixed Deezer endpoints, and the scores are kept per album.
-//! Scores only rank an album's tracks against each other; nothing here changes the library.
+//! How popular an album's tracks are, from Deezer's track scores. Opt-in (`popular_tracks`): the
+//! artist and album name go to the fixed Deezer endpoints when an album opens, and the scores are
+//! kept per album. A second switch (`popular_library`) lets a background pass ask about every
+//! album. Scores only rank an album's tracks against each other; nothing here changes the library.
 use super::*;
 use metadata_match::{
     album_summary, candidate_fit, deezer_search, deezer_tracks, locals, pair, similarity,
-    track_review, Local, RemoteTrack,
+    track_review, Local, RemoteTrack, MAX_TRACKS,
 };
 use rusqlite::OptionalExtension;
+use serde_json::{json, Value};
 
 /// Scores drift slowly, and an album Deezer lacks may appear later: ask again after a month.
 const FRESH_SECS: i64 = 30 * 24 * 3600;
 /// With fewer scored tracks than this, "the popular ones" says little.
 const MIN_TRACKS: usize = 5;
 const MAX_MARKS: usize = 3;
+/// Between two albums of the background pass: two or three requests each, far under Deezer's limit.
+const PACE_SECS: u64 = 2;
+/// First wait after a failed request (offline, over the limit); doubles up to `MAX_BACKOFF_SECS`.
+const BACKOFF_SECS: u64 = 10;
+const MAX_BACKOFF_SECS: u64 = 15 * 60;
+/// A finished pass looks again this soon after the library changed, and this late otherwise.
+const RECHECK_SECS: u64 = 60;
+const IDLE_SECS: u64 = 30 * 60;
+
+static ACTIVE: AtomicBool = AtomicBool::new(false);
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
-pub struct Mark {
+pub struct Score {
     pub id: i64,
     pub place: usize,
     pub of: usize,
+    /// Length of the track's bar, above 0 and up to 1 for the album's most popular track.
+    pub level: f64,
+    /// One of the album's standout tracks.
+    pub top: bool,
 }
 #[derive(Debug, Default, PartialEq, Serialize)]
 pub struct Popularity {
-    pub marks: Vec<Mark>,
+    /// Most popular first; tracks without a score are left out.
+    pub tracks: Vec<Score>,
     /// Nothing saved, or it is out of date: worth asking Deezer.
     pub ask: bool,
 }
 
 pub fn enabled(db: &Connection) -> Result<bool> {
-    db.query_row(
-        "SELECT value FROM library_meta WHERE key='popular_tracks'",
-        [],
-        |r| r.get(0),
-    )
+    switch(db, "popular_tracks")
+}
+/// Whether the background pass may ask about the whole library; only counts while `enabled`.
+fn library_wide(db: &Connection) -> Result<bool> {
+    switch(db, "popular_library")
+}
+fn switch(db: &Connection, key: &str) -> Result<bool> {
+    db.query_row("SELECT value FROM library_meta WHERE key=?", [key], |r| {
+        r.get(0)
+    })
     .optional()
     .map_err(err)
     .map(|v| v.unwrap_or(false))
@@ -41,26 +63,38 @@ fn unix() -> i64 {
     now().parse().unwrap_or(0)
 }
 
-/// Up to three tracks clearly above the album's middle score, and never more than a third of it.
-fn marks(scores: &[(i64, u32)]) -> Vec<Mark> {
-    let mut sorted: Vec<(i64, u32)> = scores.iter().copied().filter(|s| s.1 > 0).collect();
+/// Every scored track in order. Up to three clearly above the album's middle score stand out, and
+/// never more than a third of them. Bars start well below the weakest track unless it really is far
+/// behind, so an album whose tracks are all about as popular does not look uneven.
+fn ranked(scores: &[(i64, u32)]) -> Vec<Score> {
+    let mut sorted: Vec<(i64, f64)> = scores
+        .iter()
+        .filter(|s| s.1 > 0)
+        .map(|s| (s.0, f64::from(s.1)))
+        .collect();
     let of = sorted.len();
-    if of < MIN_TRACKS {
+    if of < 2 {
         return vec![];
     }
-    sorted.sort_by_key(|s| std::cmp::Reverse(s.1));
-    let middle = f64::from(sorted[of / 2].1 + sorted[(of - 1) / 2].1) / 2.0;
-    let top = f64::from(sorted[0].1);
+    sorted.sort_by(|a, b| b.1.total_cmp(&a.1));
+    let (top, last) = (sorted[0].1, sorted[of - 1].1);
+    let middle = (sorted[of / 2].1 + sorted[(of - 1) / 2].1) / 2.0;
     let least = (middle * 1.1).max(middle + (top - middle) / 3.0);
+    let marks = if of < MIN_TRACKS {
+        0
+    } else {
+        MAX_MARKS.min(of / 3)
+    };
+    let base = last.min(top * 0.6);
     sorted
         .iter()
-        .take(MAX_MARKS.min(of / 3))
-        .take_while(|s| f64::from(s.1) >= least)
         .enumerate()
-        .map(|(i, s)| Mark {
+        .map(|(i, s)| Score {
             id: s.0,
             place: i + 1,
             of,
+            level: 0.08 + 0.92 * (s.1 - base) / (top - base),
+            top: i < marks && s.1 >= least,
         })
         .collect()
 }
@@ -108,7 +142,7 @@ fn scores(locals: &[Local], remote: &[RemoteTrack]) -> Option<Vec<(i64, u32)>> {
 }
 
 /// The saved answer for an album. `ask` is set when there is none, when the album's tracks changed
-/// since, or when it is a month old (the old marks still show meanwhile).
+/// since, or when it is a month old (the old scores still show meanwhile).
 pub fn saved(lib: &Library, key: &str) -> Result<Popularity> {
     let db = lib.connect()?;
     if !enabled(&db)? {
@@ -125,19 +159,19 @@ pub fn saved(lib: &Library, key: &str) -> Result<Popularity> {
         .map_err(err)?;
     let Some((review, fetched, body)) = row else {
         return Ok(Popularity {
-            marks: vec![],
+            tracks: vec![],
             ask: true,
         });
     };
     if review != track_review(&db, key)? {
         return Ok(Popularity {
-            marks: vec![],
+            tracks: vec![],
             ask: true,
         });
     }
     let scores: Vec<(i64, u32)> = serde_json::from_str(&body).unwrap_or_default();
     Ok(Popularity {
-        marks: marks(&scores),
+        tracks: ranked(&scores),
         ask: unix() - fetched > FRESH_SECS,
     })
 }
@@ -165,12 +199,17 @@ pub async fn fetch(lib: Arc<Library>, key: &str) -> Result<Popularity> {
         if !enabled(&db)? {
             return Ok(Popularity::default());
         }
-        let (artist, album, _) = album_summary(&db, key)?;
-        (artist, album, track_review(&db, key)?, locals(&db, key)?)
+        let (artist, album, count) = album_summary(&db, key)?;
+        // Nothing to look for, or too long to pair: saved as "no scores" without asking.
+        let locals = if count > MAX_TRACKS || fold(&artist) == "unknown artist" {
+            vec![]
+        } else {
+            locals(&db, key)?
+        };
+        (artist, album, track_review(&db, key)?, locals)
     };
     let mut found = vec![];
-    // Too few tracks to mark any: don't send the album's name for nothing.
-    if locals.len() >= MIN_TRACKS {
+    if !locals.is_empty() {
         let client = artwork_search::client()?;
         let query = format!("{artist} {}", plain(&album));
         let mut candidates = deezer_search(&client, &query).await?;
@@ -198,6 +237,130 @@ pub async fn fetch(lib: Arc<Library>, key: &str) -> Result<Popularity> {
     .await
 }
 
+pub fn set_library_wide(lib: &Library, on: bool) -> Result<()> {
+    lib.connect()?
+        .execute(
+            "UPDATE library_meta SET value=? WHERE key='popular_library'",
+            [on],
+        )
+        .map(|_| ())
+        .map_err(err)
+}
+
+/// Albums done and left, for Settings. An edited album counts as done until the pass finds it.
+pub fn status(db: &Connection) -> Result<Value> {
+    let (total, pending, missing): (i64, i64, i64) = db
+        .query_row(
+            "SELECT count(*),coalesce(sum(p.fetched IS NULL OR p.fetched<?1),0),coalesce(sum(p.fetched>=?1 AND p.scores='[]'),0) FROM (SELECT DISTINCT album_key FROM library_tracks WHERE removed=0) a LEFT JOIN album_popularity p ON p.album_key=a.album_key",
+            [unix() - FRESH_SECS],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+        )
+        .map_err(err)?;
+    Ok(json!({
+        "enabled": enabled(db)?,
+        "total": total,
+        "pending": pending,
+        "missing": missing,
+        "paused": !library_wide(db)?,
+        "active": ACTIVE.load(Ordering::Relaxed),
+    }))
+}
+
+/// Albums without an answer, with one over a month old, or edited since.
+fn due(db: &Connection) -> Result<Vec<String>> {
+    let rows: Vec<(String, Option<String>, Option<i64>)> = db
+        .prepare("SELECT a.album_key,p.review,p.fetched FROM (SELECT DISTINCT album_key FROM library_tracks WHERE removed=0) a LEFT JOIN album_popularity p ON p.album_key=a.album_key ORDER BY a.album_key")
+        .map_err(err)?
+        .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
+        .map_err(err)?
+        .collect::<std::result::Result<_, _>>()
+        .map_err(err)?;
+    let oldest = unix() - FRESH_SECS;
+    let mut out = vec![];
+    for (key, review, fetched) in rows {
+        if fetched.is_none_or(|at| at < oldest) || review != Some(track_review(db, &key)?) {
+            out.push(key);
+        }
+    }
+    Ok(out)
+}
+
+/// Background pass over the whole library, one album at a time. It does nothing until both
+/// switches are on, waits out scans and library jobs, and backs off while Deezer can't be reached;
+/// an album that failed is asked again in the next pass.
+pub fn start(lib: &Arc<Library>, stop: Arc<AtomicBool>) {
+    let weak = Arc::downgrade(lib);
+    std::thread::spawn(move || {
+        let wait = |secs: u64| {
+            for _ in 0..secs * 4 {
+                if stop.load(Ordering::Relaxed) {
+                    return;
+                }
+                std::thread::sleep(Duration::from_millis(250));
+            }
+        };
+        // Let startup settle first.
+        wait(20);
+        let mut left: Vec<String> = vec![];
+        let mut backoff = BACKOFF_SECS;
+        // When the last pass was listed, and the library revision it saw.
+        let mut listed: Option<(std::time::Instant, i64)> = None;
+        while !stop.load(Ordering::Relaxed) {
+            let Some(lib) = weak.upgrade() else { break };
+            let on = lib
+                .connect()
+                .and_then(|db| Ok(enabled(&db)? && library_wide(&db)?))
+                .unwrap_or(false);
+            if !on {
+                // Switched on again, it starts with a fresh list.
+                (left, listed, backoff) = (vec![], None, BACKOFF_SECS);
+            }
+            if !on || lib.busy.load(Ordering::Relaxed) || lib.scanning.load(Ordering::SeqCst) > 0 {
+                ACTIVE.store(false, Ordering::Relaxed);
+                drop(lib);
+                wait(3);
+                continue;
+            }
+            if let Some(key) = left.pop() {
+                ACTIVE.store(true, Ordering::Relaxed);
+                // Opened by the user, or gone, since the list was made.
+                let needed = saved(&lib, &key).is_ok_and(|p| p.ask);
+                let pause = if !needed {
+                    0
+                } else if tauri::async_runtime::block_on(fetch(lib, &key)).is_ok() {
+                    backoff = BACKOFF_SECS;
+                    PACE_SECS
+                } else {
+                    ACTIVE.store(false, Ordering::Relaxed);
+                    let pause = backoff;
+                    backoff = (backoff * 2).min(MAX_BACKOFF_SECS);
+                    pause
+                };
+                wait(pause);
+                continue;
+            }
+            ACTIVE.store(false, Ordering::Relaxed);
+            let revision = lib.revision().unwrap_or(0);
+            let look = listed.is_none_or(|(at, seen)| {
+                let secs = at.elapsed().as_secs();
+                secs >= IDLE_SECS || (seen != revision && secs >= RECHECK_SECS)
+            });
+            if look {
+                if let Ok(mut keys) = lib.connect().and_then(|db| due(&db)) {
+                    keys.reverse();
+                    left = keys;
+                }
+                listed = Some((std::time::Instant::now(), revision));
+            }
+            drop(lib);
+            if left.is_empty() {
+                wait(3);
+            }
+        }
+        ACTIVE.store(false, Ordering::Relaxed);
+    });
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -208,7 +371,11 @@ mod tests {
             .enumerate()
             .map(|(i, s)| (i as i64 + 1, *s))
             .collect();
-        marks(&rows).iter().map(|m| (m.id, m.place)).collect()
+        ranked(&rows)
+            .iter()
+            .filter(|m| m.top)
+            .map(|m| (m.id, m.place))
+            .collect()
     }
 
     #[test]
@@ -227,6 +394,27 @@ mod tests {
         assert!(places(&[500, 510, 505, 498, 502, 507]).is_empty());
         assert!(places(&[900, 100, 100, 100]).is_empty());
         assert!(places(&[900, 100, 100, 100, 0, 0]).is_empty());
+    }
+
+    #[test]
+    fn bars_show_real_differences_only() {
+        let levels = |scores: &[(i64, u32)]| {
+            ranked(scores)
+                .iter()
+                .map(|s| (s.id, (s.level * 100.0).round() as i64))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            levels(&[(1, 500), (2, 1000), (3, 750)]),
+            vec![(2, 100), (3, 54), (1, 8)]
+        );
+        // About as popular as each other: every bar is nearly full.
+        assert!(levels(&[(1, 500), (2, 510), (3, 498)])
+            .iter()
+            .all(|l| l.1 > 90));
+        // A lone score has nothing to be compared with, and an unscored track has no bar.
+        assert!(levels(&[(1, 500), (2, 0)]).is_empty());
+        assert_eq!(levels(&[(1, 500), (2, 0), (3, 500)]).len(), 2);
     }
 
     #[test]
@@ -294,6 +482,15 @@ mod tests {
         assert_eq!(saved(&lib, &key).unwrap(), Popularity::default());
         collection::popular_tracks(&lib, true).unwrap();
         assert!(saved(&lib, &key).unwrap().ask);
+        // The library pass has its own switch, off until asked for.
+        let progress = status(&db).unwrap();
+        assert_eq!(
+            (&progress["paused"], &progress["pending"]),
+            (&json!(true), &json!(1))
+        );
+        set_library_wide(&lib, true).unwrap();
+        assert_eq!(status(&db).unwrap()["paused"], false);
+        assert_eq!(due(&db).unwrap(), vec![key.clone()]);
 
         let locals = locals(&db, &key).unwrap();
         let release: Vec<RemoteTrack> = titles
@@ -313,23 +510,29 @@ mod tests {
         store(&lib, &key, &track_review(&db, &key).unwrap(), &found).unwrap();
         let answer = saved(&lib, &key).unwrap();
         assert!(!answer.ask);
-        assert_eq!(
-            answer.marks,
-            vec![Mark {
-                id: locals[2].id,
-                place: 1,
-                of: 5
-            }]
-        );
+        let tops: Vec<i64> = answer
+            .tracks
+            .iter()
+            .filter(|t| t.top)
+            .map(|t| t.id)
+            .collect();
+        assert_eq!(tops, vec![locals[2].id]);
+        assert_eq!((answer.tracks[0].place, answer.tracks.len()), (1, 5));
+        assert!(due(&db).unwrap().is_empty());
+        assert_eq!(status(&db).unwrap()["pending"], 0);
 
-        // A month later the old marks stay up while Deezer is asked again.
+        // A month later the old scores stay up while Deezer is asked again.
         db.execute(
             "UPDATE album_popularity SET fetched=fetched-?",
             [FRESH_SECS + 1],
         )
         .unwrap();
         let old = saved(&lib, &key).unwrap();
-        assert!(old.ask && old.marks.len() == 1);
+        assert!(old.ask && old.tracks.len() == 5);
+        assert_eq!(due(&db).unwrap().len(), 1);
+        db.execute("UPDATE album_popularity SET fetched=?", [unix()])
+            .unwrap();
+        assert!(due(&db).unwrap().is_empty());
         // A retitled track needs a new match.
         db.execute(
             "UPDATE library_tracks SET title='Renamed' WHERE id=?",
@@ -337,7 +540,8 @@ mod tests {
         )
         .unwrap();
         let edited = saved(&lib, &key).unwrap();
-        assert!(edited.ask && edited.marks.is_empty());
+        assert!(edited.ask && edited.tracks.is_empty());
+        assert_eq!(due(&db).unwrap().len(), 1);
         collection::popular_tracks(&lib, false).unwrap();
         assert_eq!(saved(&lib, &key).unwrap(), Popularity::default());
         drop(db);

@@ -371,6 +371,7 @@ pub fn status(lib: &Library) -> Result<Value> {
         "pending": stale,
         "paused": paused(&db),
         "loudness": super::loudness::status(&db)?,
+        "popularity": super::popularity::status(&db)?,
         "active": ACTIVE.load(Ordering::Relaxed),
         "listening": LISTENING.load(Ordering::Relaxed),
     }))
