@@ -12,6 +12,10 @@ Leave out empty groups. One user-visible change per line, written for users; the
 
 ## [Unreleased]
 
+### Fixed
+
+- Picking a custom theme colour is no longer sluggish: the app takes the new colour once you close the colour picker.
+
 ## [0.5.1] - 2026-12-15
 
 ### Added

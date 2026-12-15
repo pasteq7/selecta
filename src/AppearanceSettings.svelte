@@ -3,7 +3,6 @@
   import { seekView, setSeekMotion, setSeekStyle, type SeekMotion, type SeekStyle } from './lib/seekStyle.svelte';
   import {
     appearance,
-    applyAppearance,
     saveAppearance,
     importFont,
     removeFont,
@@ -27,6 +26,14 @@
     ['text', 'Text'],
     ['accent', 'Accent'],
   ] as const;
+
+  // Restyling the whole app is costly, so a colour lands once it is chosen, not on every step of a drag in the picker.
+  function setColour(key: (typeof COLOURS)[number][0], value: string) {
+    appearance.custom[key] = value;
+    if (key !== 'accent') delete appearance.custom.base;
+    void save();
+  }
+
   let browsing = $state(false);
   const current = $derived(themeInfo(appearance.theme, appearance.custom));
   const fontNote = $derived(FONT_CHOICES.find((f) => f[0] === appearance.font)?.[2] ?? 'Your imported font');
@@ -101,12 +108,8 @@
               <input
                 type="color"
                 aria-label={label + ' color'}
-                bind:value={appearance.custom[key]}
-                oninput={() => {
-                  if (key !== 'accent') delete appearance.custom.base;
-                  applyAppearance();
-                }}
-                onchange={save}
+                value={appearance.custom[key]}
+                onchange={(e) => setColour(key, e.currentTarget.value)}
               /><input
                 type="text"
                 aria-label={label + ' hex'}
@@ -115,11 +118,8 @@
                 value={appearance.custom[key]}
                 onchange={(e) => {
                   const v = e.currentTarget.value.trim();
-                  if (/^#[0-9a-fA-F]{6}$/.test(v)) {
-                    appearance.custom[key] = v.toLowerCase();
-                    if (key !== 'accent') delete appearance.custom.base;
-                    void save();
-                  } else e.currentTarget.value = appearance.custom[key];
+                  if (/^#[0-9a-fA-F]{6}$/.test(v)) setColour(key, v.toLowerCase());
+                  else e.currentTarget.value = appearance.custom[key];
                 }}
               />
             </span>
