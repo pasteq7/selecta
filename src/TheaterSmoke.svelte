@@ -142,14 +142,15 @@ void main(){
       shimmer = 0,
       bar = 0,
       speed = playing ? 1 : 0.35;
-    const c1 = [0.5, 0.35, 0.9],
-      c2 = [0.3, 0.2, 0.6],
-      sm = { bass: 0, mid: 0, high: 0, loud: 0, lift: 0, mood: 0.35, tension: 0, burst: 0 };
+    const sm = { bass: 0, mid: 0, high: 0, loud: 0, lift: 0, mood: 0.35, tension: 0, burst: 0 };
     // Keep hue, lift dark palettes so the smoke is visible; C2 stays the darker partner.
     const lift = (c: number[], peak: number) => {
       const m = Math.max(c[0], c[1], c[2], 1) / 255;
       return c.map((v) => Math.min(1, (v / 255) * (peak / m)));
     };
+    // Colours ease from one album to the next, but start on the current one.
+    const c1 = lift(tint, 0.95),
+      c2 = lift(tint2, 0.6);
     // Smoke is the heaviest shader and soft by nature: at most 640 px wide, upscaled.
     const fit = () => {
       const r = canvas.getBoundingClientRect(),
@@ -240,5 +241,12 @@ void main(){
     mix-blend-mode: screen;
     opacity: 0.9;
     pointer-events: none;
+    animation: arrive 1.2s ease-out;
+  }
+  /* Mounts over a backdrop already on screen, so it fades in instead of popping. */
+  @keyframes arrive {
+    from {
+      opacity: 0;
+    }
   }
 </style>

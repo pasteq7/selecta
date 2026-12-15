@@ -92,6 +92,9 @@ function load(key: string, onImage: (img: HTMLImageElement) => void): () => void
   };
 }
 
+/** The artwork's palette if it is already known, else empty. */
+export const knownPalette = (key: string | null): RGB[] => (key && memo.get(key)) || [];
+
 /** Calls back with the artwork's palette (cached per key). Returns a cancel function. */
 export function artworkPalette(key: string, done: (palette: RGB[]) => void): () => void {
   const hit = memo.get(key);

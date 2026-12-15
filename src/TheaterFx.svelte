@@ -164,13 +164,14 @@ float vnoise(vec2 p){vec2 i=floor(p),f=fract(p);vec2 u=f*f*(3.-2.*f);
       last = 0,
       time = Math.random() * 200,
       flight = playing ? 1 : 0.35;
-    const c1 = [0.5, 0.35, 0.9],
-      c2 = [0.3, 0.2, 0.6],
-      sm = { bass: 0, mid: 0, high: 0, loud: 0, lift: 0, kick: 0 };
+    const sm = { bass: 0, mid: 0, high: 0, loud: 0, lift: 0, kick: 0 };
     const lift = (c: number[], peak: number) => {
       const m = Math.max(c[0], c[1], c[2], 1) / 255;
       return c.map((v) => Math.min(1, (v / 255) * (peak / m)));
     };
+    // Colours ease from one album to the next, but start on the current one.
+    const c1 = lift(tint, 0.95),
+      c2 = lift(tint2, 0.6);
     // Widest render size per backdrop, upscaled to fill: only the stars need crisp pixels; the glow is nothing but soft blobs.
     const cap = { stars: 960, aurora: 640, water: 640, glow: 320 }[kind];
     const fit = () => {
@@ -244,5 +245,12 @@ float vnoise(vec2 p){vec2 i=floor(p),f=fract(p);vec2 u=f*f*(3.-2.*f);
     mix-blend-mode: screen;
     opacity: 0.9;
     pointer-events: none;
+    animation: arrive 1.2s ease-out;
+  }
+  /* Mounts over a backdrop already on screen, so it fades in instead of popping. */
+  @keyframes arrive {
+    from {
+      opacity: 0;
+    }
   }
 </style>

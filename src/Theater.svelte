@@ -1,9 +1,9 @@
 <script lang="ts">
   import { onMount, untrack } from 'svelte';
   import { fade, fly } from 'svelte/transition';
-  import { artworkPalette, type RGB } from './lib/palette';
+  import { artworkPalette, knownPalette, type RGB } from './lib/palette';
   import Thumbnail from './Thumbnail.svelte';
-  import { whenArtworkReady } from './lib/thumbnails';
+  import { readyArtwork, whenArtworkReady } from './lib/thumbnails';
   import { menuUnder } from './lib/menuUnder';
   import Icon from './Icon.svelte';
   import TheaterSpectrum from './TheaterSpectrum.svelte';
@@ -197,7 +197,12 @@
   const locked = $derived(busy || !!session?.preview);
   // The artwork the cover, bleed and backdrop show. On a track change it moves to the new album only once that art is
   // decoded, so their cross-fades go from one picture to the next instead of through an empty frame.
-  let heldArt = $state<string | null>(null);
+  // Theater opens with the playing cover and its colours already in place: starting empty would cross-fade the blank
+  // placeholder, blown up to the whole backdrop, into the cover.
+  const entryArt = untrack(() => session?.current?.artKey ?? null);
+  const entryImage = entryArt && readyArtwork(entryArt);
+  let heldArt = $state<string | null>(entryArt);
+  const seed = $derived(heldArt === entryArt ? entryImage : null);
   $effect(() => {
     const key = session?.current?.artKey ?? null;
     if (!key || !untrack(() => heldArt)) {
@@ -208,7 +213,7 @@
   });
   // Album colours tint the controls, spectrum, light bloom and like badge; Theater's own neutral accent is the fallback.
   // They follow the held cover, not the track, so the old cover never sits in the new album's colours.
-  let palette = $state<RGB[]>([]);
+  let palette = $state<RGB[]>(untrack(() => (session?.preview ? [] : knownPalette(entryArt))));
   $effect(() => {
     const key = session?.preview ? null : heldArt;
     if (!key) {
@@ -353,7 +358,7 @@
 >
   <div class="backdrop" style:--blur="{blur}px" aria-hidden="true">
     {#key heldArt}<div class="layer" in:fade={{ duration: 1200 }} out:fade={{ duration: 1200 }}>
-        {#if session?.current}<Thumbnail artKey={heldArt} label={session.current.album} />{/if}
+        {#if session?.current}<Thumbnail artKey={heldArt} label={session.current.album} {seed} />{/if}
       </div>{/key}{#key fx}{#if fx === 'none' || !settled}{:else if fx === 'smoke'}<TheaterSmoke
           {live}
           {palette}
@@ -431,7 +436,7 @@
               in:fade={{ duration: 900 }}
               out:fade={{ duration: 900 }}
             >
-              {#if session?.current && !session.preview}<Thumbnail artKey={heldArt} label="" />{/if}
+              {#if session?.current && !session.preview}<Thumbnail artKey={heldArt} label="" {seed} />{/if}
             </div>{/key}
         </div>
         <div
@@ -454,6 +459,7 @@
               {#if session?.preview}<span class="preview"><Icon name="play" size={64} /></span>{:else}<Thumbnail
                   artKey={heldArt}
                   label={session?.current?.album ?? ''}
+                  {seed}
                 />{/if}
             </div>{/key}
         </div>
@@ -817,18 +823,6 @@
   .art .layer {
     position: absolute;
     inset: 0;
-  }
-  /* On entry the player bar's loaded cover stands in (set by lib/theaterMorph.ts) until Theater's own larger image
-     is in, so the cover morph has a picture to grow. */
-  .art::after {
-    content: '';
-    position: absolute;
-    inset: 0;
-    background: var(--theater-seed, none) center / cover no-repeat;
-    pointer-events: none;
-  }
-  .art:has(:global(img))::after {
-    display: none;
   }
   .art :global(.cover),
   .preview {

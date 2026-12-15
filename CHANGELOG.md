@@ -25,6 +25,7 @@ Leave out empty groups. One user-visible change per line, written for users; the
 - Switching to an album in another row no longer shows the previous album's panel behind the new one.
 - A long album's panel opens straight to its full height instead of jumping taller at the end.
 - Scrolling just past an open album's title no longer shows its artist and year through the compact header.
+- Opening Theater shows the cover, backdrop and album colours from the first frame, with no placeholder record fading through.
 
 ## [0.4.1] - 2026-12-15
 

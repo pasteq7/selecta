@@ -131,6 +131,18 @@ export function largestCachedArtwork(key: string): string | null {
   return null;
 }
 
+/** URL of the best copy of `key` that can be painted at once: the largest decoded size, else one already on the page
+ *  (the cache may have dropped it since). Theater opens with it: the page does not render while a view transition sets
+ *  up, so an image that still has to load would miss the first frame. */
+export function readyArtwork(key: string): string | null {
+  const cached = largestCachedArtwork(key);
+  if (cached || !/^[a-f0-9]{64}$/.test(key)) return cached;
+  const shown = [...document.querySelectorAll<HTMLImageElement>(`img[src*="/${key}/"]`)]
+    .filter((img) => img.complete && img.naturalWidth)
+    .sort((a, b) => b.naturalWidth - a.naturalWidth);
+  return shown[0]?.src ?? null;
+}
+
 // Share observers per scrolling surface. A root at the collection scroller
 // lets rootMargin actually prefetch beyond its clip, rather than the window's.
 type Watcher = (near: boolean, visible: boolean) => void;

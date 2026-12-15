@@ -2,7 +2,8 @@
   import { untrack } from 'svelte';
   import { artworkSize, largestCachedArtwork, measureArtwork, observeArtwork, thumbnail } from './lib/thumbnails';
   // `seed`: an already-loaded image of the same artwork (often smaller), shown instead of the loading shimmer. Without
-  // one, any size of the same artwork that is already decoded stands in.
+  // one, any size of the same artwork that is already decoded stands in. The full size then replaces it in one frame
+  // (decoded in sync), so the empty frame behind never flashes between the two.
   // `hold`: for covers whose artwork changes in place (the playing track's): keep the previous cover until the next
   // one is decoded, then fade the next one in over it, never passing through the loading shimmer.
   let {
@@ -75,7 +76,7 @@
   {#if shown}<img
       src={shown.url}
       alt=""
-      decoding="async"
+      decoding={seed ? 'sync' : 'async'}
       class:arrive={!!under}
       onanimationend={() => (under = null)}
     />{:else if artKey && failedKey !== artKey}<span class="skeleton" class:waiting={!near} aria-hidden="true"
