@@ -618,7 +618,9 @@ mod tests {
             .flatten()
             .find(|e| e.file_name().to_string_lossy().starts_with("before-reset-"))
             .expect("a backup of the databases");
-        assert!(backup.path().join("preferences.sqlite3").is_file());
+        let zip = fs::File::open(backup.path().join("databases.zip")).unwrap();
+        let mut zip = zip::ZipArchive::new(zip).unwrap();
+        assert!(zip.by_name("preferences.sqlite3").is_ok());
         fs::remove_dir_all(root).unwrap();
     }
 

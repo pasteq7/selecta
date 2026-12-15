@@ -12,6 +12,10 @@ Leave out empty groups. One user-visible change per line, written for users; the
 
 ## [Unreleased]
 
+### Changed
+
+- Backups made before updates and resets are compressed, so they take about a third of the space.
+
 ### Fixed
 
 - Picking a custom theme colour is no longer sluggish: the app takes the new colour once you close the colour picker.

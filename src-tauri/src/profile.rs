@@ -53,7 +53,10 @@ const KEEP_BACKUPS: usize = 2;
 /// Written last into a finished backup folder; holds the version the copy was taken from.
 const COMPLETE: &str = "complete.txt";
 
-/// Before another app version first uses this profile, makes sure its databases are copied to
+/// The databases inside a backup folder. Older backups hold them loose instead.
+const ARCHIVE: &str = "databases.zip";
+
+/// Before another app version first uses this profile, makes sure its databases are zipped into
 /// `backups/before-<version>/` (newest two kept). Migrations only go forward, so this is the way
 /// back after an update. The copy is usually made ahead, by `backup_before` while the update
 /// downloads, so a restart doesn't wait on it; a missing or unfinished one is made here. A new
@@ -104,7 +107,7 @@ fn copy_databases(root: &Path, version: &str, from: &str) -> Result<(), String> 
     reject_reparse(&backups)?;
     let sources: Vec<_> = DATABASES
         .iter()
-        .map(|name| (name, root.join(name)))
+        .map(|name| (*name, root.join(name)))
         .filter(|(_, path)| path.is_file())
         .collect();
     if sources.is_empty() {
@@ -117,16 +120,50 @@ fn copy_databases(root: &Path, version: &str, from: &str) -> Result<(), String> 
         fs::remove_dir_all(&target).map_err(|e| e.to_string())?;
     }
     fs::create_dir_all(&target).map_err(|e| e.to_string())?;
-    for (name, source) in sources {
-        let copy = target.join(name);
-        let copy = copy.to_str().ok_or("Backup path is not valid Unicode")?;
-        // A consistent snapshot even while Selecta is writing (WAL readers don't block).
-        rusqlite::Connection::open(&source)
-            .and_then(|db| db.execute("VACUUM INTO ?1", [copy]))
-            .map_err(|e| format!("Could not back up {name} before the update: {e}"))?;
+    let written = zip_databases(&target, &sources)
+        .and_then(|()| fs::write(target.join(COMPLETE), from).map_err(|e| e.to_string()));
+    if let Err(error) = written {
+        // An unfinished copy is no way back, and would count as one of the kept backups.
+        let _ = fs::remove_dir_all(&target);
+        return Err(error);
     }
-    fs::write(target.join(COMPLETE), from).map_err(|e| e.to_string())?;
     prune_backups(&backups)
+}
+
+/// Snapshots each database into `target`, then moves it into the zip there.
+fn zip_databases(target: &Path, sources: &[(&str, PathBuf)]) -> Result<(), String> {
+    let file = File::create_new(target.join(ARCHIVE)).map_err(|e| e.to_string())?;
+    let mut archive = zip::ZipWriter::new(file);
+    for (name, source) in sources {
+        let failed = |e: String| format!("Could not back up {name}: {e}");
+        let copy = target.join(name);
+        let copy_path = copy.to_str().ok_or("Backup path is not valid Unicode")?;
+        // A consistent snapshot even while Selecta is writing (WAL readers don't block).
+        rusqlite::Connection::open(source)
+            .and_then(|db| db.execute("VACUUM INTO ?1", [copy_path]))
+            .map_err(|e| failed(e.to_string()))?;
+        let mut snapshot = File::open(&copy).map_err(|e| failed(e.to_string()))?;
+        let size = snapshot
+            .metadata()
+            .map_err(|e| failed(e.to_string()))?
+            .len();
+        // Level 2 saves a fifth over level 1 for little time; higher ones add only a few percent.
+        let options = zip::write::SimpleFileOptions::default()
+            .compression_method(zip::CompressionMethod::Deflated)
+            .compression_level(Some(2))
+            .large_file(size >= u64::from(u32::MAX));
+        archive
+            .start_file(*name, options)
+            .map_err(|e| failed(e.to_string()))?;
+        std::io::copy(&mut snapshot, &mut archive).map_err(|e| failed(e.to_string()))?;
+        drop(snapshot);
+        fs::remove_file(&copy).map_err(|e| failed(e.to_string()))?;
+    }
+    archive
+        .finish()
+        .map_err(|e| e.to_string())?
+        .sync_all()
+        .map_err(|e| e.to_string())
 }
 
 fn prune_backups(backups: &Path) -> Result<(), String> {
@@ -225,6 +262,18 @@ mod tests {
                     .as_nanos()
             ))
     }
+    /// Unzips a backup's library and reads the one value the tests store in it.
+    fn backed_up_value(backup: &Path) -> String {
+        let mut archive = zip::ZipArchive::new(File::open(backup.join(ARCHIVE)).unwrap()).unwrap();
+        let restored = backup.with_extension("restored.sqlite3");
+        let mut out = File::create(&restored).unwrap();
+        std::io::copy(&mut archive.by_name("library.sqlite3").unwrap(), &mut out).unwrap();
+        drop(out);
+        rusqlite::Connection::open(restored)
+            .unwrap()
+            .query_row("SELECT v FROM t", [], |r| r.get(0))
+            .unwrap()
+    }
     #[test]
     fn explicit_profile_is_marked_and_exclusive() {
         assert!(Profile::open(PathBuf::from("relative")).is_err());
@@ -289,17 +338,28 @@ mod tests {
             fs::read_to_string(root.join(VERSION_FILE)).unwrap(),
             "0.4.0"
         );
-        let copy = root.join("backups/before-0.4.0/library.sqlite3");
-        let value: String = rusqlite::Connection::open(copy)
+        let newest = root.join("backups/before-0.4.0");
+        assert_eq!(backed_up_value(&newest), "kept");
+        let mut files: Vec<_> = fs::read_dir(&newest)
             .unwrap()
-            .query_row("SELECT v FROM t", [], |r| r.get(0))
-            .unwrap();
-        assert_eq!(value, "kept");
+            .flatten()
+            .map(|e| e.file_name().to_string_lossy().into_owned())
+            .collect();
+        files.sort();
+        assert_eq!(files, [COMPLETE, ARCHIVE], "no loose copy is left");
         assert!(root.join("backups/before-0.3.0").is_dir());
         assert!(!root.join("backups/before-0.2.0").exists());
-        assert!(!root
-            .join("backups/before-0.4.0/preferences.sqlite3")
-            .exists());
+    }
+    #[test]
+    fn failed_backup_leaves_nothing_and_keeps_the_others() {
+        let root = fresh("upgrade-failed");
+        fs::create_dir_all(root.join("backups/before-0.1.0")).unwrap();
+        fs::create_dir_all(root.join("backups/before-0.2.0")).unwrap();
+        fs::write(root.join("library.sqlite3"), "not a database, just text").unwrap();
+        assert!(backup_before(&root, "0.3.0", "0.2.0").is_err());
+        assert!(!root.join("backups/before-0.3.0").exists());
+        assert!(root.join("backups/before-0.1.0").is_dir());
+        assert!(root.join("backups/before-0.2.0").is_dir());
     }
     #[test]
     fn backup_made_ahead_is_kept_and_reports_the_previous_version() {
@@ -317,12 +377,11 @@ mod tests {
             backup_on_upgrade(&root, "0.2.0").unwrap().as_deref(),
             Some("0.1.0")
         );
-        let copy = root.join("backups/before-0.2.0/library.sqlite3");
-        let value: String = rusqlite::Connection::open(&copy)
-            .unwrap()
-            .query_row("SELECT v FROM t", [], |r| r.get(0))
-            .unwrap();
-        assert_eq!(value, "before", "the ahead copy is used, not redone");
+        assert_eq!(
+            backed_up_value(&root.join("backups/before-0.2.0")),
+            "before",
+            "the ahead copy is used, not redone"
+        );
         assert_eq!(backup_on_upgrade(&root, "0.2.0").unwrap(), None);
         // An ahead copy taken from another version, or unfinished, is redone at start.
         backup_before(&root, "0.3.0", "0.1.5").unwrap();

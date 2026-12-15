@@ -72,7 +72,7 @@
     },
     backups: {
       label: 'Backups',
-      about: 'Copies of your databases from before updates and resets.',
+      about: 'Zipped copies of your databases from before the last two updates or resets.',
       color: 'color-mix(in srgb, var(--muted) 55%, var(--panel))',
     },
     other: {

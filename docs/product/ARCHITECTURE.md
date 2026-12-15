@@ -20,7 +20,7 @@ The app is named Selecta, with application ID `dev.selecta.a1e48c8e`. It starts 
 
 The profile (`library.sqlite3`, `preferences.sqlite3`, caches) lives in `%LOCALAPPDATA%\dev.selecta.a1e48c8e\profile`, or in `profile` beside the executable for a portable copy. `SELECTA_PROFILE` overrides it for development and tests, and must be an absolute path that is empty or app-owned.
 
-Settings › Storage (`storage.rs`) measures the profile, keeps the rebuildable caches (preview clips, spectrum analysis, WebView2's cache) under one user-chosen limit, and resets settings or the whole profile. Work on files that are in use while Selecta runs (the web cache, the databases) is written to `storage-pending.json` and done by the next start, right after the profile lock is taken; a reset first copies the databases to `backups/before-reset-<time>/` and then restarts Selecta.
+Settings › Storage (`storage.rs`) measures the profile, keeps the rebuildable caches (preview clips, spectrum analysis, WebView2's cache) under one user-chosen limit, and resets settings or the whole profile. Work on files that are in use while Selecta runs (the web cache, the databases) is written to `storage-pending.json` and done by the next start, right after the profile lock is taken; a reset first zips the databases into `backups/before-reset-<time>/` and then restarts Selecta.
 
 ## Native boundary
 
@@ -62,7 +62,7 @@ Settings › Storage (`storage.rs`) measures the profile, keeps the rebuildable 
 
 ## Updates and releases
 
-Installed copies update from signed GitHub releases (Tauri updater minisign signatures; the app is not Authenticode-signed). Portable copies verify the same signature. Before a new version first opens a profile, its databases are backed up: while the update downloads, or on that first start when no finished backup exists. The steps are in [CONTRIBUTING](../../CONTRIBUTING.md#releasing).
+Installed copies update from signed GitHub releases (Tauri updater minisign signatures; the app is not Authenticode-signed). Portable copies verify the same signature. Before a new version first opens a profile, its databases are zipped into `backups/before-<version>/databases.zip` (newest two backups kept): while the update downloads, or on that first start when no finished backup exists. The steps are in [CONTRIBUTING](../../CONTRIBUTING.md#releasing).
 
 ## Verification
 
