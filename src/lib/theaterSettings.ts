@@ -45,8 +45,9 @@ export function loadFx(): { effect: EffectId; tunes: Record<string, Tune> } {
 export const BLUR_MAX = 8;
 export function loadBlur(): number {
   try {
-    const v = Number(JSON.parse(localStorage.getItem('selecta.theaterBlur2') ?? 'null'));
-    return Number.isFinite(v) ? Math.min(BLUR_MAX, Math.max(0, v)) : 1.2;
+    // Checked by type: nothing saved reads as null, and Number(null) would be 0, a valid blur.
+    const v: unknown = JSON.parse(localStorage.getItem('selecta.theaterBlur2') ?? 'null');
+    return typeof v === 'number' ? Math.min(BLUR_MAX, Math.max(0, v)) : 1.2;
   } catch {
     return 1.2;
   }

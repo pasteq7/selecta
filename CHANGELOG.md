@@ -29,6 +29,7 @@ Leave out empty groups. One user-visible change per line, written for users; the
 - Picking a custom theme colour is no longer sluggish: the app takes the new colour once you close the colour picker.
 - Liking the playing track from the player bar now also plays the like effect on its row and open album cover.
 - Unliking from the player bar no longer sometimes plays the like effect, and liking there no longer plays it twice.
+- On a new profile, Theater's backdrop starts slightly blurred, as intended, instead of sharp.
 
 ## [0.5.1] - 2026-12-15
 
