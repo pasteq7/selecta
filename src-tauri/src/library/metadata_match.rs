@@ -32,11 +32,25 @@ pub(super) struct RemoteTrack {
 }
 pub(super) struct Local {
     pub id: i64,
-    disc: u32,
-    track: u32,
+    pub disc: u32,
+    pub track: u32,
     pub title: String,
-    artist: String,
-    seconds: f64,
+    pub artist: String,
+    pub seconds: f64,
+}
+
+#[cfg(test)]
+impl Local {
+    pub fn test(id: i64, disc: u32, track: u32, title: &str, seconds: f64) -> Self {
+        Self {
+            id,
+            disc,
+            track,
+            title: title.into(),
+            artist: "Artist".into(),
+            seconds,
+        }
+    }
 }
 
 #[derive(Serialize)]
@@ -47,13 +61,31 @@ pub(super) struct Candidate {
     pub title: String,
     pub artist: String,
     year: Option<u32>,
-    tracks: Option<u32>,
+    pub tracks: Option<u32>,
     /// Format, country or type, so editions can be told apart.
     detail: String,
     fit: f64,
     art_key: Option<String>,
     #[serde(skip)]
     thumb: Option<String>,
+}
+
+#[cfg(test)]
+impl Candidate {
+    pub fn test(id: &str, title: &str, artist: &str, tracks: u32) -> Self {
+        Self {
+            id: id.into(),
+            source: "Deezer",
+            title: title.into(),
+            artist: artist.into(),
+            year: None,
+            tracks: Some(tracks),
+            detail: String::new(),
+            fit: 0.0,
+            art_key: None,
+            thumb: None,
+        }
+    }
 }
 
 fn year_of(date: &str) -> Option<u32> {
@@ -192,17 +224,21 @@ async fn musicbrainz_search(client: &reqwest::Client, query: &str) -> Result<Vec
     Ok(out)
 }
 
-pub(super) async fn deezer_search(client: &reqwest::Client, query: &str) -> Result<Vec<Candidate>> {
+pub(super) async fn deezer_search(
+    client: &reqwest::Client,
+    query: &str,
+    limit: usize,
+) -> Result<Vec<Candidate>> {
     let mut url = reqwest::Url::parse("https://api.deezer.com/search/album").map_err(err)?;
     url.query_pairs_mut()
-        .extend_pairs([("q", query), ("limit", "8")]);
+        .extend_pairs([("q", query), ("limit", &limit.to_string())]);
     let json = get_json(client, url).await?;
     let mut out = vec![];
     for row in json["data"]
         .as_array()
         .ok_or("Invalid data")?
         .iter()
-        .take(CANDIDATES)
+        .take(limit)
     {
         let Some(id) = row["id"].as_u64().filter(|i| *i > 0) else {
             continue;
@@ -227,7 +263,7 @@ pub(super) async fn deezer_search(client: &reqwest::Client, query: &str) -> Resu
 }
 
 /// How well a search result fits the album before its tracklist is fetched (0..1).
-pub(super) fn candidate_fit(c: &Candidate, album: &str, artist: &str, count: usize) -> f64 {
+fn candidate_fit(c: &Candidate, album: &str, artist: &str, count: usize) -> f64 {
     let tracks = match c.tracks {
         Some(n) if n as usize == count => 1.0,
         Some(n) if (n as usize).abs_diff(count) <= 2 => 0.5,
@@ -262,7 +298,7 @@ pub async fn search(lib: &Library, key: &str, query: &str) -> Result<Value> {
     let client = client()?;
     let (musicbrainz, deezer) = tokio::join!(
         musicbrainz_search(&client, &query),
-        deezer_search(&client, &query)
+        deezer_search(&client, &query, CANDIDATES)
     );
     let mut candidates = vec![];
     let mut failed = vec![];
@@ -524,13 +560,21 @@ fn track_fit(l: &Local, r: &RemoteTrack, same_place: bool) -> f64 {
 }
 
 /// Pairs each local track with at most one release track, best fits first.
-pub(super) fn pair(locals: &[Local], remote: &[RemoteTrack]) -> Vec<Option<usize>> {
+fn pair(locals: &[Local], remote: &[RemoteTrack]) -> Vec<Option<usize>> {
+    pair_where(locals, remote, |_, _| true)
+}
+/// [`pair`], among the pairs `allowed` accepts.
+pub(super) fn pair_where(
+    locals: &[Local],
+    remote: &[RemoteTrack],
+    allowed: impl Fn(&Local, &RemoteTrack) -> bool,
+) -> Vec<Option<usize>> {
     let mut scored = vec![];
     for (i, l) in locals.iter().enumerate() {
         for (j, r) in remote.iter().enumerate() {
             let fit = track_fit(l, r, i == j);
             // Place in the running order plus a close length is just enough on its own.
-            if fit >= 0.44 {
+            if fit >= 0.44 && allowed(l, r) {
                 scored.push((fit, i, j));
             }
         }

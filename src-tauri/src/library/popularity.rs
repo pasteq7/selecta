@@ -5,8 +5,8 @@
 //! saved scores (`library_scores`). Nothing here changes the library.
 use super::*;
 use metadata_match::{
-    album_summary, candidate_fit, deezer_search, deezer_tracks, locals, pair, similarity,
-    track_review, Local, RemoteTrack, MAX_TRACKS,
+    album_summary, deezer_search, deezer_tracks, locals, pair_where, similarity, track_review,
+    Candidate, Local, RemoteTrack, MAX_TRACKS,
 };
 use rusqlite::OptionalExtension;
 use serde_json::{json, Value};
@@ -17,7 +17,10 @@ const FRESH_SECS: i64 = 30 * 24 * 3600;
 /// With fewer scored tracks than this, "the popular ones" says little.
 const MIN_TRACKS: usize = 5;
 const MAX_MARKS: usize = 3;
-/// Between two albums of the background pass: two or three requests each, far under Deezer's limit.
+/// Releases asked of one search, and how many of them are then listed.
+const FOUND: usize = 25;
+const LISTED: usize = 3;
+/// Between two albums of the background pass: two or three requests each (eight at most), far under Deezer's limit.
 const PACE_SECS: u64 = 2;
 /// First wait after a failed request (offline, over the limit); doubles up to `MAX_BACKOFF_SECS`.
 const BACKOFF_SECS: u64 = 10;
@@ -118,21 +121,27 @@ fn ranked(scores: &[(i64, u32)]) -> Vec<Score> {
         .collect()
 }
 
-/// A title without bracketed notes or a "- Remastered" tail, which catalogs add and drop freely.
+/// A title without bracketed notes or a "- Remastered" or ": Deluxe Edition" tail, which catalogs
+/// add and drop freely.
 fn plain(title: &str) -> String {
     let mut depth = 0usize;
     let mut out = String::new();
     for c in title.chars() {
         match c {
-            '(' | '[' => depth += 1,
-            ')' | ']' => depth = depth.saturating_sub(1),
+            '(' | '[' | '（' | '［' => depth += 1,
+            ')' | ']' | '）' | '］' => depth = depth.saturating_sub(1),
             c if depth == 0 => out.push(c),
             _ => {}
         }
     }
-    if let Some((head, tail)) = out.rsplit_once(" - ") {
-        if fold(tail).contains("remaster") {
-            out = head.to_owned();
+    for mark in [" - ", ": "] {
+        if let Some((head, tail)) = out.rsplit_once(mark) {
+            let note = fold(tail)
+                .split(|c: char| !c.is_alphanumeric())
+                .any(|w| w.starts_with("remaster") || w == "edition" || w == "deluxe");
+            if note && !head.trim().is_empty() {
+                out = head.to_owned();
+            }
         }
     }
     let out = out.split_whitespace().collect::<Vec<_>>().join(" ");
@@ -145,19 +154,167 @@ fn plain(title: &str) -> String {
 fn same(a: &str, b: &str) -> bool {
     similarity(&plain(a), &plain(b)) >= 0.6
 }
+/// An album title without its edition and without "Original Soundtrack" and the like.
+fn name(album: &str) -> String {
+    let title = plain(album);
+    let mut words: Vec<&str> = title.split_whitespace().collect();
+    let is = |word: Option<&&str>, any: &[&str]| {
+        word.is_some_and(|w| any.contains(&fold(w).trim_matches(|c: char| !c.is_alphanumeric())))
+    };
+    if is(words.last(), &["soundtrack", "soundtracks", "ost"]) {
+        words.pop();
+    } else if is(words.last(), &["track"]) && is(words.iter().rev().nth(1), &["sound"]) {
+        words.truncate(words.len() - 2);
+    } else {
+        return title;
+    }
+    let kinds = ["original", "official", "game", "video", "motion", "picture"];
+    while is(words.last(), &kinds) {
+        words.pop();
+    }
+    let out = words.join(" ");
+    let out = out.trim_end_matches(|c: char| c.is_whitespace() || "-–:,".contains(c));
+    if out.is_empty() {
+        title
+    } else {
+        out.to_owned()
+    }
+}
+/// A name that says nothing about who made the album.
+fn nobody(artist: &str) -> bool {
+    matches!(
+        fold(artist).trim(),
+        "" | "unknown" | "unknown artist" | "various" | "various artists" | "va"
+    )
+}
+fn same_artist(a: &str, b: &str) -> bool {
+    !nobody(a) && !nobody(b) && similarity(a, b) >= 0.6
+}
 
-/// Each local track's score, or None when the release is not clearly this album: nobody reviews
-/// this match, so position and length alone never count, the titles have to agree too.
-fn scores(locals: &[Local], remote: &[RemoteTrack]) -> Option<Vec<(i64, u32)>> {
-    let matched: Vec<(i64, u32)> = locals
+/// At least 80 %.
+fn most(part: usize, of: usize) -> bool {
+    part > 0 && part * 5 >= of * 4
+}
+
+/// Adds the tracks whose titles differ (another translation, say) but which sit at the same point of
+/// the running order with the same length, to within two seconds. It is the longest common run, so
+/// tracks missing on either side do not shift the rest.
+fn fill(locals: &[Local], remote: &[RemoteTrack], pairs: &mut [Option<usize>]) {
+    let mut used = vec![false; remote.len()];
+    pairs.iter().flatten().for_each(|j| used[*j] = true);
+    let weight = |i: usize, j: usize| -> u32 {
+        if pairs[i].is_some() || used[j] {
+            return if pairs[i] == Some(j) { 1000 } else { 0 };
+        }
+        // Deezer drops the fraction of a second.
+        let off = remote[j]
+            .seconds
+            .map_or(f64::MAX, |s| (locals[i].seconds - s - 0.5).abs());
+        if off <= 2.0 {
+            110 - (off * 5.0) as u32
+        } else {
+            0
+        }
+    };
+    let wide = remote.len() + 1;
+    let mut best = vec![0u32; (locals.len() + 1) * wide];
+    for i in 0..locals.len() {
+        for j in 0..remote.len() {
+            let w = weight(i, j);
+            let both = if w > 0 { best[i * wide + j] + w } else { 0 };
+            best[(i + 1) * wide + j + 1] = both
+                .max(best[i * wide + j + 1])
+                .max(best[(i + 1) * wide + j]);
+        }
+    }
+    let (mut i, mut j) = (locals.len(), remote.len());
+    while i > 0 && j > 0 {
+        let here = best[i * wide + j];
+        if here == best[(i - 1) * wide + j] {
+            i -= 1;
+        } else if here == best[i * wide + j - 1] {
+            j -= 1;
+        } else {
+            (i, j) = (i - 1, j - 1);
+            pairs[i] = Some(j);
+        }
+    }
+}
+
+/// Each local track's score, or None when the release is not clearly this album. Nobody reviews this
+/// match, so most tracks have to agree, a third of those by title and the rest at least by their place
+/// and length. Artist names are often no help (a soundtrack is under its composer here and its
+/// publisher there): unless the release's artist is `known` to be the album's, the tracks' artists or
+/// lengths have to agree, which tells covers apart. Deezer often has only the main disc of a set, so
+/// whole discs that agree count when the album as a whole does not; a disc of a few tracks is too
+/// little to tell by.
+fn scores(locals: &[Local], remote: &[RemoteTrack], known: bool) -> Option<Vec<(i64, u32)>> {
+    let titled = pair_where(locals, remote, |l, r| same(&l.title, &r.title));
+    let mut pairs = titled.clone();
+    fill(locals, remote, &mut pairs);
+    let agree = |disc: Option<u32>| {
+        let (mut of, mut hits, mut titles, mut artists, mut lengths) = (0, 0, 0, 0, 0);
+        for (i, l) in locals.iter().enumerate() {
+            if disc.is_some_and(|d| d != l.disc.max(1)) {
+                continue;
+            }
+            of += 1;
+            let Some(r) = pairs[i].map(|j| &remote[j]) else {
+                continue;
+            };
+            hits += 1;
+            titles += usize::from(titled[i].is_some());
+            artists += usize::from(same_artist(&l.artist, &r.artist));
+            lengths += usize::from(r.seconds.is_some_and(|s| (l.seconds - s).abs() <= 3.0));
+        }
+        most(hits, of)
+            && titles * 3 >= hits
+            && (known || artists * 2 >= hits || (of >= MIN_TRACKS && most(lengths, hits)))
+            && (disc.is_none() || of >= MIN_TRACKS)
+    };
+    let whole = agree(None);
+    let discs: HashSet<u32> = locals
         .iter()
-        .zip(pair(locals, remote))
-        .filter_map(|(l, p)| {
-            let r = &remote[p?];
-            same(&l.title, &r.title).then_some((l.id, r.popularity.unwrap_or(0)))
-        })
+        .map(|l| l.disc.max(1))
+        .filter(|d| whole || agree(Some(*d)))
         .collect();
-    (!matched.is_empty() && matched.len() * 5 >= locals.len() * 4).then_some(matched)
+    let out: Vec<(i64, u32)> = locals
+        .iter()
+        .zip(&pairs)
+        .filter(|(l, _)| discs.contains(&l.disc.max(1)))
+        .filter_map(|(l, p)| Some((l.id, remote[(*p)?].popularity.unwrap_or(0))))
+        .collect();
+    (!out.is_empty()).then_some(out)
+}
+
+/// The releases worth listing, best first: those long enough to hold the album come before shorter
+/// ones, which can only answer for some discs of a set.
+fn shortlist(
+    mut candidates: Vec<Candidate>,
+    album: &str,
+    artist: &str,
+    locals: &[Local],
+) -> Vec<Candidate> {
+    let album = name(album);
+    let several = locals
+        .iter()
+        .any(|l| l.disc.max(1) != locals[0].disc.max(1));
+    let holds = |c: &Candidate| c.tracks.is_none_or(|n| most(n as usize, locals.len()));
+    let part = |c: &Candidate| several && c.tracks.is_some_and(|n| n as usize >= MIN_TRACKS);
+    // Loose on purpose: the tracks decide.
+    let alike = |c: &Candidate| similarity(&name(&c.title), &album);
+    candidates.retain(|c| alike(c) >= 0.5 && (holds(c) || part(c)));
+    let rank = |c: &Candidate| {
+        let off = c.tracks.map_or(5, |n| (n as usize).abs_diff(locals.len()));
+        2.0 * f64::from(u8::from(holds(c)))
+            + 0.5 * alike(c)
+            + 0.3 * similarity(&c.artist, artist)
+            + 0.2 * (1.0 - off.min(10) as f64 / 10.0)
+    };
+    // Stable: among equal fits Deezer's own order, the best-known release first, is kept.
+    candidates.sort_by(|a, b| rank(b).total_cmp(&rank(a)));
+    candidates.truncate(LISTED);
+    candidates
 }
 
 /// The saved answer for an album. `ask` is set when there is none, when the album's tracks changed
@@ -258,8 +415,8 @@ pub async fn fetch(lib: Arc<Library>, key: &str) -> Result<Popularity> {
             return Ok(Popularity::default());
         }
         let (artist, album, count) = album_summary(&db, key)?;
-        // Nothing to look for, or too long to pair: saved as "no scores" without asking.
-        let locals = if count > MAX_TRACKS || fold(&artist) == "unknown artist" {
+        // Too long to pair: saved as "no scores" without asking.
+        let locals = if count > MAX_TRACKS {
             vec![]
         } else {
             locals(&db, key)?
@@ -269,21 +426,29 @@ pub async fn fetch(lib: Arc<Library>, key: &str) -> Result<Popularity> {
     let mut found = vec![];
     if !locals.is_empty() {
         let client = artwork_search::client()?;
-        let query = format!("{artist} {}", plain(&album));
-        let mut candidates = deezer_search(&client, &query).await?;
-        candidates.retain(|c| same(&c.title, &album) && similarity(&c.artist, &artist) >= 0.6);
-        // Stable: among equal fits Deezer's own order, the best-known release first, is kept.
-        candidates.sort_by(|a, b| {
-            let fit = |c| candidate_fit(c, &album, &artist, locals.len());
-            fit(b).total_cmp(&fit(a))
-        });
-        for c in candidates.iter().take(2) {
-            let Some(id) = c.id.strip_prefix("deezer:") else {
-                continue;
-            };
-            if let Some(s) = scores(&locals, &deezer_tracks(&client, id, &artist).await?) {
-                found = s;
-                break;
+        // Some releases are under another artist there, so the title alone is the second try.
+        let mut queries = vec![format!("{artist} {}", plain(&album)), name(&album)];
+        if fold(&artist) == "unknown artist" {
+            queries.remove(0);
+        }
+        let mut seen = HashSet::new();
+        'search: for query in queries {
+            let mut candidates = deezer_search(&client, &query, FOUND).await?;
+            candidates.retain(|c| !seen.contains(&c.id));
+            for c in shortlist(candidates, &album, &artist, &locals) {
+                let Some(id) = c.id.strip_prefix("deezer:") else {
+                    continue;
+                };
+                let tracks = deezer_tracks(&client, id, &c.artist).await?;
+                let known = same_artist(&c.artist, &artist);
+                let answer = scores(&locals, &tracks, known).unwrap_or_default();
+                if answer.len() > found.len() {
+                    found = answer;
+                }
+                if most(found.len(), locals.len()) {
+                    break 'search;
+                }
+                seen.insert(c.id);
             }
         }
     }
@@ -479,13 +644,33 @@ mod tests {
     fn catalog_notes_do_not_hide_a_title() {
         assert_eq!(plain("Album (Deluxe Edition) [2011 Remaster]"), "Album");
         assert_eq!(plain("Song - Remastered 2009"), "Song");
+        assert_eq!(plain("Album: Deluxe Edition"), "Album");
+        assert_eq!(
+            plain("Film: The Score - The Ultimate Edition"),
+            "Film: The Score"
+        );
+        assert_eq!(plain("Suites（Disc 1）"), "Suites");
         assert_eq!(plain("One - Two"), "One - Two");
+        assert_eq!(plain("One: Two"), "One: Two");
         assert_eq!(plain("(untitled)"), "(untitled)");
         assert!(same("Come Together", "Come Together (Remastered 2009)"));
         assert!(!same(
             "Pulp Fiction",
             "Music from My Best Friend's Birthday"
         ));
+    }
+
+    #[test]
+    fn soundtrack_notes_do_not_hide_an_album() {
+        assert_eq!(
+            name("FINAL FANTASY IX Original Soundtrack"),
+            "FINAL FANTASY IX"
+        );
+        assert_eq!(name("ELDEN RING ORIGINAL SOUND TRACK"), "ELDEN RING");
+        assert_eq!(name("Hades: Original Soundtrack"), "Hades");
+        assert_eq!(name("Halo 3 (Original Soundtrack)"), "Halo 3");
+        assert_eq!(name("Original Soundtrack"), "Original Soundtrack");
+        assert_eq!(name("The Video Game"), "The Video Game");
     }
 
     fn remote(track: u32, title: &str, popularity: u32) -> RemoteTrack {
@@ -497,6 +682,110 @@ mod tests {
             seconds: Some(1.0),
             popularity: Some(popularity),
         }
+    }
+
+    /// A set of discs with that many tracks each, no two of the same length.
+    fn set(sizes: &[u32]) -> Vec<Local> {
+        let words = [
+            "Amber", "Breeze", "Copper", "Drizzle", "Ember", "Fjord", "Glacier",
+        ];
+        let mut out = vec![];
+        for (d, n) in sizes.iter().enumerate() {
+            for t in 0..*n as usize {
+                let title = format!("{} {}", words[t], words[6 - d]);
+                let seconds = (100 + t * 11 + d * 40) as f64;
+                let id = out.len() as i64 + 1;
+                out.push(Local::test(id, d as u32 + 1, t as u32 + 1, &title, seconds));
+            }
+        }
+        out
+    }
+    fn on_deezer(tracks: &[Local]) -> Vec<RemoteTrack> {
+        tracks
+            .iter()
+            .map(|l| RemoteTrack {
+                disc: l.disc,
+                seconds: Some(l.seconds),
+                ..remote(l.track, &l.title, 100)
+            })
+            .collect()
+    }
+    fn found(locals: &[Local], release: &[RemoteTrack], known: bool) -> Option<Vec<i64>> {
+        scores(locals, release, known).map(|s| s.iter().map(|s| s.0).collect())
+    }
+
+    #[test]
+    fn a_set_scores_the_discs_deezer_has() {
+        let (album, even) = (set(&[7, 4]), set(&[6, 6]));
+        let all = on_deezer(&album);
+        assert_eq!(found(&album, &all, true), Some((1..=11).collect()));
+        // Only the main disc, or only the second one, which the release calls its first.
+        assert_eq!(found(&album, &all[..7], true), Some((1..=7).collect()));
+        let mut second = on_deezer(&even[6..]);
+        second.iter_mut().for_each(|t| t.disc = 1);
+        assert_eq!(found(&even, &second, true), Some((7..=12).collect()));
+        // A stray title of the other disc does not come along.
+        assert_eq!(found(&album, &all[..8], true), Some((1..=7).collect()));
+        // Half a disc, or a disc of a few tracks, is not enough to tell.
+        assert_eq!(found(&album, &all[..4], true), None);
+        assert_eq!(found(&album, &all[7..], true), None);
+    }
+
+    #[test]
+    fn other_titles_match_by_place_and_length() {
+        let album = set(&[7, 7]);
+        // One disc on Deezer, another translation of every second title, and a track left out.
+        let mut release = on_deezer(&album);
+        for (i, t) in release.iter_mut().enumerate() {
+            (t.disc, t.track) = (1, i as u32 + 1);
+            if i % 2 == 0 {
+                t.title = format!("Xyz {i}");
+            }
+        }
+        release.remove(4);
+        let want: Vec<i64> = (1..=14).filter(|id| *id != 5).collect();
+        assert_eq!(found(&album, &release, false), Some(want));
+        // Titles that all differ are another album, whatever the lengths.
+        release.iter_mut().for_each(|t| t.title = "Xyz".into());
+        assert_eq!(found(&album, &release, true), None);
+    }
+
+    #[test]
+    fn another_artist_needs_the_same_recordings() {
+        let album = set(&[7, 7]);
+        let mut cover = on_deezer(&album);
+        for t in &mut cover {
+            t.artist = "Pianist".into();
+            t.seconds = t.seconds.map(|s| s + 30.0);
+        }
+        assert_eq!(found(&album, &cover, false), None);
+        // The same lengths, or the same artist on the tracks, will do.
+        let mut label = on_deezer(&album);
+        label.iter_mut().for_each(|t| t.artist = "Publisher".into());
+        assert_eq!(found(&album, &label, false).map(|f| f.len()), Some(14));
+        cover.iter_mut().for_each(|t| t.artist = "Artist".into());
+        assert_eq!(found(&album, &cover, false).map(|f| f.len()), Some(14));
+        assert!(!same_artist("Various Artists", "Various Artists"));
+    }
+
+    #[test]
+    fn releases_that_hold_the_whole_set_come_first() {
+        let rows = set(&[7, 7]);
+        let release = |id: &str, title: &str, tracks| Candidate::test(id, title, "Label", tracks);
+        let listed = |locals: &[Local]| {
+            let found = vec![
+                release("single", "Album", 1),
+                release("standard", "Album", 7),
+                release("other", "Elsewhere", 14),
+                release("deluxe", "Album (Deluxe Edition)", 20),
+            ];
+            shortlist(found, "Album", "Artist", locals)
+                .into_iter()
+                .map(|c| c.id)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(listed(&rows), ["deluxe", "standard"]);
+        assert_eq!(listed(&rows[..7]), ["standard", "deluxe"]);
     }
 
     #[test]
@@ -563,8 +852,8 @@ mod tests {
             .enumerate()
             .map(|(i, t)| remote(i as u32 + 1, t, 100))
             .collect();
-        assert!(scores(&locals, &other).is_none());
-        let found = scores(&locals, &release).unwrap();
+        assert!(scores(&locals, &other, true).is_none());
+        let found = scores(&locals, &release, true).unwrap();
         store(&lib, &key, &track_review(&db, &key).unwrap(), &found).unwrap();
         let answer = saved(&lib, &key).unwrap();
         assert!(!answer.ask);

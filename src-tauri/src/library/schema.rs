@@ -7,7 +7,7 @@ const PLAYLIST_TRACKS: &str = "CREATE TABLE IF NOT EXISTS playlist_tracks(playli
 /// Schema version of library.sqlite3 (`PRAGMA user_version`). `initialize` stays idempotent for
 /// additive changes; anything it cannot express (rebuilds, data fixes) is a numbered step in
 /// `migrate`. Bump this and add a step; never edit an old step.
-const SCHEMA_VERSION: i64 = 3;
+const SCHEMA_VERSION: i64 = 5;
 pub fn initialize(db: &Connection) -> Result<()> {
     db.execute_batch("PRAGMA journal_mode=WAL;
     CREATE TABLE IF NOT EXISTS source_metadata(track_id INTEGER PRIMARY KEY REFERENCES library_tracks(id),json TEXT NOT NULL);
@@ -165,7 +165,9 @@ pub fn initialize(db: &Connection) -> Result<()> {
 
 /// Apply versioned steps after every table has been initialised. 1 = the schema as first
 /// versioned; 2 = playlist_tracks gains foreign keys (rows pointing at nothing are dropped);
-/// 3 = annotation favorite flags become JSON booleans.
+/// 3 = annotation favorite flags become JSON booleans; 4 and 5 = albums saved as missing on
+/// Deezer are asked about again, since sets of several discs, some editions and releases under another
+/// artist were not recognised.
 pub fn migrate(db: &mut Connection) -> Result<()> {
     let version: i64 = db
         .query_row("PRAGMA user_version", [], |r| r.get(0))
@@ -197,6 +199,10 @@ pub fn migrate(db: &mut Connection) -> Result<()> {
     if version < 3 {
         // Older builds stored the favorite flag in annotations as 0/1; it is a JSON boolean now.
         tx.execute_batch("UPDATE annotations SET json=json_set(json,'$.favorite',json(CASE WHEN json_extract(json,'$.favorite')=1 THEN 'true' ELSE 'false' END)) WHERE json_type(json,'$.favorite')='integer' AND json_extract(json,'$.favorite') IN(0,1);")
+            .map_err(err)?;
+    }
+    if version < 5 {
+        tx.execute_batch("DELETE FROM album_popularity WHERE scores='[]';")
             .map_err(err)?;
     }
     tx.execute_batch(&format!("PRAGMA user_version={SCHEMA_VERSION};"))
@@ -354,6 +360,7 @@ mod tests {
             CREATE TABLE playlist_tracks(playlist_id INTEGER NOT NULL,track_id INTEGER NOT NULL,position INTEGER NOT NULL,PRIMARY KEY(playlist_id,track_id));
             INSERT INTO playlist_tracks VALUES(1,1,1),(1,99,2),(7,1,3);
             INSERT INTO annotations VALUES(1,'{\"favorite\":1}');
+            INSERT INTO album_popularity VALUES('k','',0,'[]'),('l','',0,'[[1,5]]');
             PRAGMA user_version=1;").unwrap();
         migrate(&mut db).unwrap();
         assert_eq!(
@@ -371,6 +378,7 @@ mod tests {
             ),
             2
         );
+        assert_eq!(n(&db, "SELECT count(*) FROM album_popularity"), 1);
         assert_eq!(n(&db, "PRAGMA user_version"), SCHEMA_VERSION);
         db.execute("DELETE FROM playlists WHERE id=1", []).unwrap();
         assert_eq!(n(&db, "SELECT count(*) FROM playlist_tracks"), 0);
