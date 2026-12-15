@@ -164,7 +164,7 @@ impl Session {
         ids: Vec<i64>,
         start: Option<i64>,
     ) -> Result<Snapshot> {
-        if ids.len() > 5000 {
+        if ids.len() > library::smart::MAX_LIMIT as usize {
             return Err("Mix is too long".into());
         }
         self.settings.shuffled = false;

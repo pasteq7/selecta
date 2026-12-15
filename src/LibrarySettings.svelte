@@ -240,7 +240,7 @@
     const list: Stage[] = [
       {
         label: 'Mood',
-        about: 'For mood mixes. Reads a short clip of each track.',
+        about: 'For moods in smart playlists. Reads a short clip of each track.',
         note: a.failed ? `${n(a.failed)} can't be read` : '',
         done: a.analyzed + a.failed,
         total: a.total,

@@ -10,7 +10,11 @@ use serde_json::{json, Value};
 use std::collections::HashMap;
 
 const MAX_DAYS: u32 = 36_500;
-const MAX_LIMIT: u32 = 10_000;
+/// Most tracks in one smart playlist, also when no limit is set.
+pub const MAX_LIMIT: u32 = 10_000;
+const MAX_MINUTES: u32 = 10_000;
+/// Tracks the editor lists under the live count.
+const PREVIEW_TRACKS: usize = 50;
 /// Without a library change, refill at most this often when the list is read.
 const STALE_SECONDS: i64 = 300;
 
@@ -42,7 +46,7 @@ pub enum Order {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Rules {
     /// The ordinary Library filter (search, genre, artist, years, liked, rating, quality,
-    /// folder root). Album/artist/folder groups and playlists are not allowed.
+    /// folder root, source playlist). Album/artist/folder groups are not allowed.
     #[serde(default)]
     pub filter: Filter,
     #[serde(default)]
@@ -65,11 +69,16 @@ pub struct Rules {
     pub order: Order,
     /// At most this many tracks (after ordering).
     pub limit: Option<u32>,
+    /// Stops at the track that reaches this length (after ordering).
+    pub minutes: Option<u32>,
 }
 
 fn check(r: &Rules) -> Result<()> {
-    if r.filter.group.is_some() || r.filter.playlist_id.is_some() {
-        return Err("Smart playlist rules cannot point at an album, folder or playlist".into());
+    if r.filter.group.is_some() {
+        return Err("Smart playlist rules cannot point at an album or folder".into());
+    }
+    if r.minutes.is_some_and(|m| m == 0 || m > MAX_MINUTES) {
+        return Err("Choose a length between 1 and 10,000 minutes".into());
     }
     if [r.played_days, r.unplayed_days, r.added_days]
         .iter()
@@ -87,6 +96,56 @@ fn check(r: &Rules) -> Result<()> {
         return Err("“Played in the last” must be longer than “not played in the last”".into());
     }
     Ok(())
+}
+
+/// The playlists a filter draws from.
+fn sources(f: &Filter) -> Vec<i64> {
+    f.playlist_id
+        .iter()
+        .chain(&f.playlist_ids)
+        .copied()
+        .collect()
+}
+
+/// What a playlist on its own draws from, or None when it is gone.
+fn drawn_from(db: &Connection, id: i64) -> Result<Option<Vec<i64>>> {
+    let filter: Option<Option<String>> = db
+        .query_row(
+            "SELECT (SELECT json_extract(json,'$.filter') FROM (SELECT json FROM smart_playlists WHERE playlist_id=p.id UNION ALL SELECT json FROM mix_playlists WHERE playlist_id=p.id)) FROM playlists p WHERE p.id=?",
+            [id],
+            |r| r.get(0),
+        )
+        .optional()
+        .map_err(err)?;
+    Ok(filter.map(|f| {
+        f.and_then(|f| serde_json::from_str(&f).ok())
+            .map(|f| sources(&f))
+            .unwrap_or_default()
+    }))
+}
+
+/// Refuses source playlists that are all gone, or one that itself draws from `playlist`: two living
+/// playlists feeding each other would only ever lose tracks.
+pub(super) fn check_source(db: &Connection, playlist: Option<i64>, r: &Filter) -> Result<()> {
+    let mut next = sources(r);
+    let mut seen = std::collections::HashSet::new();
+    let mut found = next.is_empty();
+    while let Some(id) = next.pop() {
+        if Some(id) == playlist {
+            return Err("A playlist cannot pick its tracks from itself".into());
+        }
+        if seen.insert(id) {
+            if let Some(more) = drawn_from(db, id)? {
+                found = true;
+                next.extend(more);
+            }
+        }
+    }
+    if found {
+        Ok(())
+    } else {
+        Err("The playlist these tracks come from no longer exists".into())
+    }
 }
 
 fn order_sql(order: Order) -> &'static str {
@@ -107,11 +166,22 @@ fn order_sql(order: Order) -> &'static str {
 
 /// Matching track ids in playlist order.
 fn select(db: &Connection, r: &Rules, seed: i64) -> Result<Vec<i64>> {
-    Ok(rows(db, r, seed)?.into_iter().map(|(id, _)| id).collect())
+    Ok(rows(db, r, seed, MAX_LIMIT)?
+        .into_iter()
+        .map(|(id, _)| id)
+        .collect())
 }
-/// Matching (track id, seconds) in playlist order.
-fn rows(db: &Connection, r: &Rules, seed: i64) -> Result<Vec<(i64, f64)>> {
+/// Every matching track id in playlist order, however many: what a mood mix may choose from.
+pub(super) fn matching(db: &Connection, r: &Rules, seed: i64) -> Result<Vec<i64>> {
+    Ok(rows(db, r, seed, u32::MAX)?
+        .into_iter()
+        .map(|(id, _)| id)
+        .collect())
+}
+/// Matching (track id, seconds) in playlist order, at most `most` without a limit of their own.
+fn rows(db: &Connection, r: &Rules, seed: i64, most: u32) -> Result<Vec<(i64, f64)>> {
     check(r)?;
+    check_source(db, None, &r.filter)?;
     let p = query::predicate(db, &r.filter)?;
     let mut sql = format!(
         "SELECT t.id,t.duration FROM library_tracks t LEFT JOIN track_stats s ON s.track_id=t.id WHERE {}",
@@ -158,7 +228,7 @@ fn rows(db: &Connection, r: &Rules, seed: i64) -> Result<Vec<(i64, f64)>> {
     if r.order == Order::Random {
         values.push(Sql::Integer(seed));
     }
-    let limit = r.limit.unwrap_or(MAX_LIMIT);
+    let limit = r.limit.unwrap_or(most);
     if !by_score {
         sql.push_str(" LIMIT ?");
         values.push(Sql::Integer(limit.into()));
@@ -176,6 +246,17 @@ fn rows(db: &Connection, r: &Rules, seed: i64) -> Result<Vec<(i64, f64)>> {
         let scores: HashMap<i64, u32> = scores.into_iter().collect();
         rows.sort_by_key(|(id, _)| std::cmp::Reverse(scores.get(id).copied().unwrap_or(0)));
         rows.truncate(limit as usize);
+    }
+    if let Some(minutes) = r.minutes {
+        let goal = f64::from(minutes) * 60.;
+        let mut seconds = 0.;
+        let keep = rows.iter().take_while(|(_, d)| {
+            let more = seconds < goal;
+            seconds += d.max(0.);
+            more
+        });
+        let keep = keep.count();
+        rows.truncate(keep);
     }
     Ok(rows)
 }
@@ -273,14 +354,29 @@ fn immediate(db: &mut Connection) -> Result<rusqlite::Transaction<'_>> {
         .map_err(err)
 }
 
-/// Matching tracks for unsaved rules (the editor's live count).
-pub fn preview(lib: &Library, rules: &Rules) -> Result<Value> {
-    let rows = rows(&*lib.connect()?, rules, 0)?;
+/// Matching tracks for unsaved rules: the editor's live count and list, and what it plays.
+/// `seed` is the shuffle of a Random order.
+pub fn preview(lib: &Library, rules: &Rules, seed: i64) -> Result<Value> {
+    let db = lib.connect()?;
+    let rows = rows(&db, rules, seed, MAX_LIMIT)?;
     let seconds: f64 = rows.iter().map(|(_, d)| d.max(0.)).sum();
+    let ids: Vec<i64> = rows.iter().map(|(id, _)| *id).collect();
+    let first = serde_json::to_string(&ids[..ids.len().min(PREVIEW_TRACKS)]).map_err(err)?;
+    let tracks: Vec<Value> = db
+        .prepare("SELECT t.id,t.title,t.artist,t.art_key,t.duration FROM json_each(?) j JOIN library_tracks t ON t.id=j.value ORDER BY j.key")
+        .map_err(err)?
+        .query_map([first], |r| {
+            Ok(json!({"id":r.get::<_,i64>(0)?,"title":r.get::<_,String>(1)?,"artist":r.get::<_,String>(2)?,"artKey":r.get::<_,Option<String>>(3)?,"duration":r.get::<_,Option<f64>>(4)?}))
+        })
+        .map_err(err)?
+        .collect::<std::result::Result<_, _>>()
+        .map_err(err)?;
     Ok(json!({
-        "count": rows.len(),
+        "count": ids.len(),
         "seconds": seconds.round(),
-        "capped": rules.limit.is_none() && rows.len() as u32 >= MAX_LIMIT,
+        "capped": rules.limit.is_none() && rules.minutes.is_none() && ids.len() as u32 >= MAX_LIMIT,
+        "ids": ids,
+        "tracks": tracks,
     }))
 }
 
@@ -322,9 +418,14 @@ pub fn save(lib: &Library, name: &str, rules: &Rules) -> Result<Value> {
     Ok(json!({"playlist": id}))
 }
 
-/// Replaces a smart playlist's rules and refills it.
+/// Replaces a smart playlist's rules and refills it. A mood mix whose mood was taken out becomes
+/// a smart playlist.
 pub fn update(lib: &Library, playlist: i64, rules: &Rules) -> Result<()> {
-    select(&*lib.connect()?, rules, 0)?;
+    {
+        let db = lib.connect()?;
+        check_source(&db, Some(playlist), &rules.filter)?;
+        select(&db, rules, 0)?;
+    }
     let json_rules = serde_json::to_string(rules).map_err(err)?;
     let mut db = lib.connect()?;
     let tx = immediate(&mut db)?;
@@ -336,7 +437,17 @@ pub fn update(lib: &Library, playlist: i64, rules: &Rules) -> Result<()> {
         .map_err(err)?
         == 0
     {
-        return Err("This playlist is not a smart playlist".into());
+        let mix = tx
+            .execute("DELETE FROM mix_playlists WHERE playlist_id=?1", [playlist])
+            .map_err(err)?;
+        if mix == 0 {
+            return Err("This playlist is not a smart playlist".into());
+        }
+        tx.execute(
+            "INSERT INTO smart_playlists VALUES(?1,?2,0,0,?3)",
+            params![playlist, json_rules, new_seed(playlist)],
+        )
+        .map_err(err)?;
     }
     fill(&tx, playlist, false)?;
     finish(&tx, &[playlist], true)?;
@@ -353,12 +464,13 @@ pub fn refresh(lib: &Library, playlist: i64, reseed: bool) -> Result<Value> {
     Ok(json!({"changed": changed}))
 }
 
-/// Refills smart playlists built before the last library change or over 5 minutes ago.
+/// Refills smart playlists built before the last library change or over 5 minutes ago, those
+/// that draw from another playlist last.
 pub fn refresh_stale(lib: &Library) -> Result<()> {
     let mut db = lib.connect()?;
     let now: i64 = now().parse().unwrap_or(0);
     let stale: Vec<i64> = db
-        .prepare("SELECT playlist_id FROM smart_playlists WHERE revision<>(SELECT value FROM library_meta WHERE key='revision') OR built<?")
+        .prepare("SELECT playlist_id FROM smart_playlists WHERE revision<>(SELECT value FROM library_meta WHERE key='revision') OR built<? ORDER BY coalesce(json_extract(json,'$.filter.playlistId'),json_extract(json,'$.filter.playlistIds')) IS NOT NULL")
         .map_err(err)?
         .query_map([now - STALE_SECONDS], |r| r.get(0))
         .map_err(err)?
@@ -544,7 +656,8 @@ mod tests {
                 &Rules {
                     played_days: 7,
                     ..Default::default()
-                }
+                },
+                0
             )
             .unwrap()["count"],
             1
@@ -555,6 +668,99 @@ mod tests {
         };
         assert!(update(&lib, id, &bad).is_err());
         assert_eq!(tracks(&lib, id), vec![3, 2], "bad rules keep the tracks");
+
+        // A length stops at the track that reaches it, and the preview lists what it counts.
+        db.execute("UPDATE library_tracks SET duration=200", [])
+            .unwrap();
+        let short = Rules {
+            minutes: Some(5),
+            order: Order::Title,
+            ..Default::default()
+        };
+        let shown = preview(&lib, &short, 0).unwrap();
+        assert_eq!(shown["ids"], json!([1, 2]));
+        assert_eq!(shown["tracks"][1]["title"], "t2");
+
+        // Another playlist can be the source, but never one that draws from this playlist.
+        let from = |source| Rules {
+            filter: Filter {
+                playlist_id: Some(source),
+                ..Default::default()
+            },
+            order: Order::Title,
+            ..Default::default()
+        };
+        let inner = save(&lib, "Inner", &from(id)).unwrap()["playlist"]
+            .as_i64()
+            .unwrap();
+        assert_eq!(tracks(&lib, inner), vec![2, 3]);
+        assert!(update(&lib, id, &from(inner)).is_err());
+        assert!(update(&lib, id, &from(id)).is_err());
+        assert!(save(&lib, "Gone", &from(999)).is_err());
+
+        // Several choices in one filter: any of them.
+        let any = |filter| {
+            let shown = preview(
+                &lib,
+                &Rules {
+                    filter,
+                    order: Order::Title,
+                    ..Default::default()
+                },
+                0,
+            );
+            shown.map(|v| v["ids"].clone())
+        };
+        db.execute_batch("UPDATE library_tracks SET artist_sort='a'||id,genre_sort='g'||id,year=1970+10*id WHERE id<4;")
+            .unwrap();
+        let two = |f: fn(&mut Filter)| {
+            let mut filter = Filter::default();
+            f(&mut filter);
+            any(filter).unwrap()
+        };
+        let first_third = json!([1, 3]);
+        assert_eq!(
+            two(|f| f.artists = vec!["A1".into(), "a3".into()]),
+            first_third
+        );
+        assert_eq!(
+            two(|f| f.genres = vec!["g1".into(), "G3".into()]),
+            first_third
+        );
+        assert_eq!(
+            two(|f| f.years = vec![(None, Some(1980)), (Some(2000), Some(2009))]),
+            first_third
+        );
+        assert_eq!(
+            two(|f| {
+                f.artists = vec!["a1".into(), "a3".into()];
+                f.years = vec![(Some(1990), None)];
+            }),
+            json!([3]),
+            "every filter still has to match"
+        );
+        for years in [vec![(None, None)], vec![(Some(2000), Some(1990))]] {
+            assert!(any(Filter {
+                years,
+                ..Default::default()
+            })
+            .is_err());
+        }
+        // Several source playlists: one that is gone adds nothing, a loop is refused through any.
+        let sources = |ids: Vec<i64>| Rules {
+            filter: Filter {
+                playlist_ids: ids,
+                ..Default::default()
+            },
+            order: Order::Title,
+            ..Default::default()
+        };
+        assert_eq!(select(&db, &sources(vec![999, inner]), 0).unwrap(), [2, 3]);
+        assert!(select(&db, &sources(vec![998, 999]), 0).is_err());
+        assert!(update(&lib, id, &sources(vec![999, inner])).is_err());
+        update(&lib, inner, &sources(vec![999, id])).unwrap();
+        assert!(update(&lib, id, &from(inner)).is_err());
+        playlists::delete(&lib, inner).unwrap();
 
         freeze(&lib, id).unwrap();
         playlists::add(&lib, id, &[1]).unwrap();

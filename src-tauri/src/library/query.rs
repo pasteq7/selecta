@@ -26,7 +26,19 @@ pub struct Filter {
     /// `lossless`, `lossy`, `hires` (lossless above 16-bit or 48 kHz), `accurate` / `ripissues`
     /// (folder rip log verdicts), or one file extension.
     pub quality: Option<String>,
+    /// Any of these, beside the single choices above. Only smart playlists pick several.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub genres: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub artists: Vec<String>,
+    /// Ranges of years, open at an end that is null.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub years: Vec<(Option<u32>, Option<u32>)>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub playlist_ids: Vec<i64>,
 }
+/// Most choices in one of the lists of a filter.
+const MAX_CHOICES: usize = 200;
 /// Lossless containers by extension; M4A/MP4 count only when the header reports a bit depth (ALAC).
 pub(crate) const LOSSLESS_SQL: &str = "(t.format IN('flac','wav','ape','aif','aiff','wv','dsf','dff') OR (t.format IN('m4a','mp4') AND t.bit_depth>0))";
 #[derive(Clone, Debug, Deserialize, Serialize)]
@@ -188,6 +200,12 @@ pub struct Predicate {
 fn plain(f: &Filter) -> bool {
     f.search.trim().is_empty()
         && f.genre.is_none()
+        && f.composer.is_none()
+        && f.conductor.is_none()
+        && f.genres.is_empty()
+        && f.artists.is_empty()
+        && f.years.is_empty()
+        && f.playlist_ids.is_empty()
         && f.artist.is_none()
         && f.year_from.is_none()
         && f.year_to.is_none()
@@ -257,6 +275,10 @@ fn read_track(r: &rusqlite::Row<'_>) -> rusqlite::Result<Track> {
     })
 }
 
+fn marks(n: usize) -> String {
+    vec!["?"; n].join(",")
+}
+
 pub fn predicate(db: &Connection, f: &Filter) -> Result<Predicate> {
     if f.search.chars().count() > 256
         || f.search.chars().any(char::is_control)
@@ -264,6 +286,11 @@ pub fn predicate(db: &Connection, f: &Filter) -> Result<Predicate> {
         || f.year_from.is_some_and(|y| y > 9999)
         || f.year_to.is_some_and(|y| y > 9999)
         || f.year_from.zip(f.year_to).is_some_and(|(a, b)| a > b)
+        || f.years.iter().any(|(from, to)| {
+            from.or(*to).is_none()
+                || [from, to].into_iter().flatten().any(|y| *y > 9999)
+                || from.zip(*to).is_some_and(|(a, b)| a > b)
+        })
     {
         return Err("Invalid library filter".into());
     }
@@ -326,6 +353,46 @@ pub fn predicate(db: &Connection, f: &Filter) -> Result<Predicate> {
             add(sql, fold(value).into());
         }
     }
+    if [
+        f.genres.len(),
+        f.artists.len(),
+        f.years.len(),
+        f.playlist_ids.len(),
+    ]
+    .iter()
+    .any(|n| *n > MAX_CHOICES)
+    {
+        return Err("Too many choices in one filter".into());
+    }
+    for (column, choices) in [("t.genre_sort", &f.genres), ("t.artist_sort", &f.artists)] {
+        if choices.is_empty() {
+            continue;
+        }
+        if choices.iter().any(|c| c.chars().count() > 512) {
+            return Err("Filter text is too long".into());
+        }
+        clauses.push(format!("{column} IN({})", marks(choices.len())));
+        values.extend(choices.iter().map(|c| Value::from(fold(c))));
+    }
+    if !f.playlist_ids.is_empty() {
+        clauses.push(format!(
+            "t.id IN(SELECT track_id FROM playlist_tracks WHERE playlist_id IN({}))",
+            marks(f.playlist_ids.len())
+        ));
+        values.extend(f.playlist_ids.iter().map(|id| Value::from(*id)));
+    }
+    if !f.years.is_empty() {
+        let spans = vec!["t.year BETWEEN ? AND ?"; f.years.len()];
+        clauses.push(format!("({})", spans.join(" OR ")));
+        for (from, to) in &f.years {
+            values.push(i64::from(from.unwrap_or(0)).into());
+            values.push(i64::from(to.unwrap_or(9999)).into());
+        }
+    }
+    let mut add = |sql: &str, v: Value| {
+        clauses.push(sql.to_owned());
+        values.push(v);
+    };
     if let Some(y) = f.year_from {
         add("t.year>=?", i64::from(y).into());
     }

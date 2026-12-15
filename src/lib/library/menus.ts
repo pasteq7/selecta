@@ -19,10 +19,12 @@ import {
 } from './navigation';
 import { followItems, isArtistName } from '../follow.svelte';
 import { exportPlaylist, moveItems, playlistMenu, removeFromPlaylist } from './playlists';
+import { likeTrack, type Draft } from './recipe';
 import { expand, libRequest, request, reveal, scope } from './browse';
 import { enqueue, enqueueFilter, like, play, rate, playFilter, revealFolder, revealGroupFolder } from './playback';
 
-const openMix = (label: string, filter: Partial<Filter>) => (lib.mixDialog = { context: { label, filter } });
+/** The playlist maker with this already chosen, open at the moods. */
+const openMix = (start: Partial<Draft>) => (lib.maker = { start, menu: 'mood' });
 
 /**
  * The one artist menu: the same items in the same order wherever an artist is right-clicked or clicked
@@ -36,7 +38,7 @@ export function artistActions(name: string, group?: Group): MenuItem[] {
     { label: 'Play artist', run: () => void playFilter(patch, name) },
     { label: 'Add to queue', run: () => void enqueueFilter(patch) },
     { label: 'Add to playlist', submenu: playlistMenu({ request: libRequest(patch) }) },
-    { label: 'Make a mix…', run: () => openMix(`Artist: ${name}`, patch) },
+    { label: 'Make a mix…', run: () => openMix({ artists: [name] }) },
   ];
   if (group)
     items.push({
@@ -210,7 +212,7 @@ export function openContext(event: MouseEvent) {
       { label: 'Play genre', run: () => void playGenre(name) },
       { label: 'Add to playlist', submenu: playlistMenu({ request: libRequest({ genre: name }) }) },
       { label: 'Use as Discovery Reference', run: () => useReference({ kind: 'genre', name, label: title }) },
-      ...(name ? [{ label: 'Make a mix…', run: () => openMix(`Genre: ${name}`, { genre: name }) }] : []),
+      ...(name ? [{ label: 'Make a mix…', run: () => openMix({ genres: [name] }) }] : []),
     ];
   } else if (recentGroup) {
     const g = recentGroup;
@@ -303,7 +305,7 @@ export function openContext(event: MouseEvent) {
         : []),
       ...artistEntry(artist),
       { label: 'Use as Discovery Reference', run: () => useReference({ kind: 'track', id, label: title }) },
-      { label: 'Make a mix like this…', run: () => (lib.mixDialog = { context: null, seed: id }) },
+      { label: 'Make a mix like this…', run: () => (lib.maker = { start: { mood: likeTrack(id) } }) },
       {
         label: 'Show lyrics',
         run: () => {
@@ -342,9 +344,11 @@ export function sideActions(origin: HTMLElement): MenuItem[] {
       { label: 'Play', run: () => void playFilter({ playlistId: id }, label) },
       { label: 'Shuffle', run: () => void playFilter({ playlistId: id }, label, { shuffle: true }) },
       { label: 'Add to queue', run: () => void enqueueFilter({ playlistId: id }) },
-      { label: 'Make a mix…', run: () => openMix(`Playlist: ${label}`, { playlistId: id }) },
+      { label: 'Make a mix…', run: () => openMix({ playlistIds: [id] }) },
       { label: 'Export as M3U8…', run: () => void exportPlaylist(id, label) },
-      ...(target?.smart ? [{ label: 'Edit rules…', run: () => (lib.smartDialog = { playlist: target }) }] : []),
+      ...(target?.smart || target?.mix
+        ? [{ label: 'Edit filters…', run: () => (lib.maker = { playlist: target }) }]
+        : []),
       { label: 'Rename…', separated: true, run: () => (lib.playlistDialog = { mode: 'rename', playlist: target }) },
       { label: 'Delete…', danger: true, run: () => (lib.playlistDialog = { mode: 'delete', playlist: target }) },
     ];
@@ -352,12 +356,11 @@ export function sideActions(origin: HTMLElement): MenuItem[] {
   if (side === 'artist') return artistActions(label);
   if (side === 'composer' || side === 'conductor') {
     const patch: Partial<Filter> = { [side]: label };
-    const name = side === 'composer' ? 'Composer' : 'Conductor';
     return [
       { label: `Play ${side}`, run: () => void playFilter(patch, label) },
       { label: 'Add to queue', run: () => void enqueueFilter(patch) },
       { label: 'Add to playlist', submenu: playlistMenu({ request: libRequest(patch) }) },
-      { label: 'Make a mix…', run: () => openMix(`${name}: ${label}`, patch) },
+      { label: 'Make a mix…', run: () => openMix({ more: patch }) },
       { label: `Show ${side}`, separated: true, run: () => void selectPerson(side, label) },
     ];
   }

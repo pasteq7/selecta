@@ -1,6 +1,6 @@
 import { tick } from 'svelte';
 import { invoke } from '@tauri-apps/api/core';
-import { message, type Playlist } from '../types';
+import { emptyFilter, message, type Playlist, type Request, type Session } from '../types';
 import { lib, type MenuItem, type Source } from './store.svelte';
 import {
   leavePlaylist,
@@ -12,6 +12,7 @@ import {
   type PlaylistPlace,
 } from './navigation';
 import { load } from './browse';
+import type { Recipe } from './recipe';
 import { placedScroll } from '../collectionSpace';
 
 export async function refreshPlaylists() {
@@ -160,20 +161,88 @@ export function allPlaylists() {
   void refreshPlaylists();
 }
 
-/** Saves a living mood mix under a free name based on `base`. Returns the name, or null on error. */
-export async function saveMix(base: string, request: Record<string, unknown>): Promise<string | null> {
-  const taken = new Set(lib.playlists.map((p) => p.name.toLowerCase()));
-  let name = base.slice(0, 72);
-  for (let n = 2; taken.has(name.toLowerCase()); n++) name = `${base.slice(0, 72)} ${n}`;
+/** Plays `ids`, the tracks a recipe found, as the queue and saves nothing. Throws when they cannot play. */
+export async function playRecipe(title: string, ids: number[], recipe: Recipe) {
+  const request: Request = {
+    requestId: 0,
+    filter: emptyFilter(),
+    view: 'tracks',
+    sort: 'album',
+    descending: false,
+    offset: 0,
+    limit: 50,
+    revision: null,
+  };
+  const result = await invoke<Session>('play_library', { request, shuffle: false, startId: null, ids });
+  lib.currentId = result.current?.id ?? null;
+  lib.playerModes = { shuffled: result.shuffled, repeat: result.repeat };
+  lib.playerToken++;
+  // The queue shows what it holds: titled, in order, with Save.
+  lib.queueMix = { title, ids, recipe, saved: false };
+  if (lib.viewMode !== 'theater') lib.queueOpen = true;
+}
+
+/** `base` as a playlist name: numbered while another playlist than `except` has it. */
+function freeName(base: string, except?: number) {
+  const taken = new Set(lib.playlists.filter((p) => p.id !== except).map((p) => p.name.toLowerCase()));
+  const cut = base.slice(0, 72).trim();
+  let name = cut;
+  for (let n = 2; taken.has(name.toLowerCase()); n++) name = `${cut} ${n}`;
+  return name;
+}
+
+/** Saves a playlist that fills itself from a recipe and returns its id; `free` numbers a name that is taken. */
+export async function saveRecipe(base: string, recipe: Recipe, free: boolean): Promise<number> {
+  const name = free ? freeName(base) : base;
+  const { playlist } = await invoke<{ playlist: number }>('collection_action', {
+    action:
+      recipe.kind === 'mix'
+        ? { kind: 'mixSave', name, request: recipe.request }
+        : { kind: 'smartSave', name, rules: recipe.rules },
+  });
+  await refreshPlaylists();
+  lib.notice = `Saved “${name}”. ${recipe.kind === 'mix' ? 'It picks fresh tracks every day.' : 'It keeps itself up to date.'}`;
+  return playlist;
+}
+
+/** Saves what the queue is playing, if it came from the playlist maker. */
+export async function saveQueue() {
+  const played = lib.queueMix;
+  if (!played || played.saved) return;
   try {
-    await invoke('collection_action', { action: { kind: 'mixSave', name, request } });
-    await refreshPlaylists();
-    lib.notice = `Saved “${name}”. It picks fresh tracks every day.`;
-    return name;
+    await saveRecipe(played.title, played.recipe, true);
+    if (lib.queueMix === played) lib.queueMix = { ...played, saved: true };
   } catch (e) {
     lib.error = message(e);
-    return null;
   }
+}
+
+/** What a saved playlist fills itself from. */
+export const savedRecipe = async (p: Playlist): Promise<Recipe> =>
+  p.mix
+    ? { kind: 'mix', request: await invoke('collection_action', { action: { kind: 'mixRules', id: p.id } }) }
+    : { kind: 'smart', rules: await invoke('collection_action', { action: { kind: 'smartRules', id: p.id } }) };
+
+/** Gives a saved playlist another recipe, and another name if it changed. Throws when one is refused. */
+export async function updateRecipe(id: number, base: string, recipe: Recipe, free: boolean) {
+  const name = free ? freeName(base, id) : base;
+  if (lib.playlists.some((p) => p.id !== id && p.name.toLowerCase() === name.toLowerCase()))
+    throw new Error('A playlist with that name already exists');
+  // The name last: filters that are refused leave the playlist as it was.
+  try {
+    await invoke('collection_action', {
+      action:
+        recipe.kind === 'mix'
+          ? { kind: 'mixUpdate', id, request: recipe.request }
+          : { kind: 'smartUpdate', id, rules: recipe.rules },
+    });
+    if (lib.playlists.find((p) => p.id === id)?.name !== name)
+      await invoke('collection_action', { action: { kind: 'playlistRename', id, name } });
+  } finally {
+    await refreshPlaylists();
+  }
+  if (lib.playlistId === id) await load(true, 'playlist');
+  lib.notice = `Updated “${name}”.`;
 }
 
 export async function refreshMix(id: number) {
@@ -181,7 +250,7 @@ export async function refreshMix(id: number) {
     await invoke('collection_action', { action: { kind: 'mixRefresh', id, maxAge: null } });
     await refreshPlaylists();
     if (lib.playlistId === id) await load(true, 'playlist');
-    lib.notice = 'Fresh tracks picked for this mix.';
+    lib.notice = 'Fresh tracks picked for this playlist.';
   } catch (e) {
     lib.error = message(e);
   }
@@ -194,35 +263,6 @@ export async function freezeMix(id: number) {
     lib.notice = 'Kept these tracks. This playlist no longer refreshes.';
   } catch (e) {
     lib.error = message(e);
-  }
-}
-
-/** Creates a smart playlist. True, or the error to show in the editor. */
-export async function saveSmart(name: string, rules: Record<string, unknown>): Promise<true | string> {
-  try {
-    const r = await invoke<{ playlist: number }>('collection_action', { action: { kind: 'smartSave', name, rules } });
-    await refreshPlaylists();
-    openPlaylist(r.playlist);
-    lib.notice = `Created smart playlist “${name}”. It keeps itself up to date.`;
-    return true;
-  } catch (e) {
-    return message(e);
-  }
-}
-
-/** Saves new rules (and a new name) for a smart playlist. True, or the error to show. */
-export async function updateSmart(id: number, name: string, rules: Record<string, unknown>): Promise<true | string> {
-  try {
-    if (lib.playlists.find((p) => p.id === id)?.name !== name)
-      await invoke('collection_action', { action: { kind: 'playlistRename', id, name } });
-    await invoke('collection_action', { action: { kind: 'smartUpdate', id, rules } });
-    await refreshPlaylists();
-    if (lib.playlistId === id) await load(true, 'playlist');
-    lib.notice = `Updated “${name}”.`;
-    return true;
-  } catch (e) {
-    await refreshPlaylists();
-    return message(e);
   }
 }
 

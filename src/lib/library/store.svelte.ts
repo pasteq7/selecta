@@ -28,8 +28,8 @@ import {
   type ViewMode,
   type Screen,
   type DiscoveryTab,
-  type Filter,
 } from '../types';
+import type { Draft, Key, Recipe } from './recipe';
 
 export type MenuItem = { label: string; run?: () => void; submenu?: MenuItem[]; danger?: boolean; separated?: boolean };
 
@@ -56,19 +56,11 @@ class LibraryStore {
   // Scroll position of the Playlists grid, kept while another tab replaces it and between launches.
   playlistsScroll = savedPlaylistsScroll;
   albumKey = $state('');
-  // Mood mix dialog: a preselected source (playlist, genre, artist) and/or a track to build around.
-  // The mood mix last played from the dialog. The queue shows its name and a Save button while
-  // the playing track belongs to it; `name` is the save name, `request` its rules.
-  queueMix = $state<{
-    title: string;
-    name: string;
-    ids: number[];
-    request: Record<string, unknown>;
-    saved: boolean;
-  } | null>(null);
-  mixDialog = $state<{ context: { label: string; filter: Partial<Filter> } | null; seed?: number } | null>(null);
-  /** Smart playlist editor; `playlist` set when editing an existing one. */
-  smartDialog = $state<{ playlist: Playlist | null } | null>(null);
+  // What the playlist maker last played without saving it. The queue shows its title and a Save button while the
+  // playing track belongs to it.
+  queueMix = $state.raw<{ title: string; ids: number[]; recipe: Recipe; saved: boolean } | null>(null);
+  /** The playlist maker: what is already chosen, a filter that opens with it, or the saved playlist it edits. */
+  maker = $state.raw<{ start?: Partial<Draft>; menu?: Key; playlist?: Playlist } | null>(null);
   playlistDialog = $state<{
     mode: 'create' | 'rename' | 'delete';
     playlist?: Playlist;

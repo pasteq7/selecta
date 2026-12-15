@@ -140,7 +140,7 @@
             {playlist.name}
             <small>
               {playlist.count.toLocaleString()}
-              {playlist.count === 1 ? 'track' : 'tracks'}{playlist.smart ? ' · smart' : playlist.mix ? ' · mix' : ''}
+              {playlist.count === 1 ? 'track' : 'tracks'}{playlist.smart || playlist.mix ? ' · smart' : ''}
             </small>
           </button>{/each}
       </section>{/if}

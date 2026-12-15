@@ -32,6 +32,11 @@ export type Filter = {
   playlistId?: number | null;
   /** 'lossless' | 'lossy' | 'hires' | a file extension such as 'flac'. */
   quality?: string | null;
+  /** Any of these; only smart playlists pick several (years as [from, to], open at a null end). */
+  genres?: string[];
+  artists?: string[];
+  years?: [number | null, number | null][];
+  playlistIds?: number[];
 };
 export type Request = {
   requestId: number;

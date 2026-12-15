@@ -15,14 +15,19 @@ Leave out empty groups. One user-visible change per line, written for users; the
 
 - Open albums can show which tracks are popular on Deezer: a flame on the top ones or a bar on all. Off by default, in Settings > Library.
 - Background analysis can score every album's popularity at once, so it shows as soon as you open one. Has its own switch.
-- Smart playlists can pick top tracks or deep cuts and sort by popularity. New starters: Hits I missed and Deep cuts I love.
+- Smart playlists can pick top tracks or deep cuts and sort by popularity. New ideas: Hits I missed and Deep cuts I love.
+- Play what your filters find without saving a playlist. Save it later from the queue if you like it.
+- A mood can be combined with any other filter, such as calm and never played. Mood mixes can be edited.
+- Smart playlists can pick several genres, artists, decades and source playlists at once, and have a length in time.
 
 ### Changed
 
+- Mood mixes and smart playlists are now made in one window, with every filter one click away over a live track list.
 - Opening an album unfolds its panel with the cover already in place, instead of flying the cover over from the grid.
 
 ### Fixed
 
+- Choosing a composer or conductor now narrows the Albums and Artists views too, instead of listing the whole library.
 - Switching to an album in another row no longer shows the previous album's panel behind the new one.
 - A long album's panel opens straight to its full height instead of jumping taller at the end.
 - Scrolling just past an open album's title no longer shows its artist and year through the compact header.

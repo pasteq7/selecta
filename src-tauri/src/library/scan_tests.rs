@@ -570,6 +570,20 @@ fn classical_tags_are_indexed_searchable_and_browsable() {
         1,
         "conductor filter is case-insensitive"
     );
+    let albums = query::browse(
+        &lib,
+        query::Request {
+            filter: query::Filter {
+                composer: Some("Nobody".into()),
+                ..Default::default()
+            },
+            view: query::View::Albums,
+            limit: 50,
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    assert_eq!(albums.total, 0, "the albums follow the composer too");
     let facet = |prefix: &str| {
         query::facets(
             &lib,

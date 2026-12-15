@@ -19,8 +19,7 @@
   import Sidebar from './Sidebar.svelte';
   import ViewPanel from './ViewPanel.svelte';
   import PlaylistDialog from './PlaylistDialog.svelte';
-  import MixDialog from './MixDialog.svelte';
-  import SmartDialog from './SmartDialog.svelte';
+  import PlaylistMaker from './PlaylistMaker.svelte';
   import Recent from './Recent.svelte';
   import Stats from './Stats.svelte';
   import Recap, { type RecapPeriod } from './Recap.svelte';
@@ -103,7 +102,7 @@
     resumePlaylist,
     refreshMix,
     refreshPlaylists,
-    saveMix,
+    saveQueue,
     submitPlaylist,
   } from './lib/library/playlists';
   import { openContext, shortcut } from './lib/library/menus';
@@ -248,18 +247,6 @@
     lib.queueOpen = false;
     setViewMode('theater', from);
   }
-  // Mood mix dialog from the sidebar button: it offers what the Library is showing as a source.
-  function openMix() {
-    const context: { label: string; filter: Partial<Filter> } | null =
-      lib.playlistId !== null
-        ? { label: `Playlist: ${lib.openPlaylistRecord?.name ?? 'Playlist'}`, filter: { playlistId: lib.playlistId } }
-        : lib.genre
-          ? { label: `Genre: ${lib.genre}`, filter: { genre: lib.genre } }
-          : lib.artist
-            ? { label: `Artist: ${lib.artist}`, filter: { artist: lib.artist } }
-            : null;
-    lib.mixDialog = { context };
-  }
   let results = $state<HTMLElement>();
   // Spacers for the rows outside the loaded window. Whatever changes the space above (another window, row height or
   // open album) leaves the row at the top of the screen where it was.
@@ -300,12 +287,12 @@
       if (restore) origin?.focus();
     }}
   />{/if}
-{#if lib.mixDialog}<MixDialog
-    context={lib.mixDialog.context}
-    seed={lib.mixDialog.seed ?? null}
-    onclose={() => (lib.mixDialog = null)}
+{#if lib.maker}<PlaylistMaker
+    start={lib.maker.start}
+    menu={lib.maker.menu}
+    playlist={lib.maker.playlist}
+    onclose={() => (lib.maker = null)}
   />{/if}
-{#if lib.smartDialog}<SmartDialog playlist={lib.smartDialog.playlist} onclose={() => (lib.smartDialog = null)} />{/if}
 {#if lib.playlistDialog}<PlaylistDialog
     mode={lib.playlistDialog.mode}
     name={lib.playlistDialog.playlist?.name ?? ''}
@@ -463,7 +450,7 @@
             blocked={lib.locked}
             mix={!!lib.openPlaylistRecord?.mix}
             smart={!!lib.openPlaylistRecord?.smart}
-            onedit={() => (lib.smartDialog = { playlist: lib.openPlaylistRecord ?? null })}
+            onedit={() => (lib.maker = { playlist: lib.openPlaylistRecord })}
             onrefresh={() => void (lib.openPlaylistRecord?.smart ? refreshSmart : refreshMix)(lib.playlistId as number)}
             onfreeze={() => void (lib.openPlaylistRecord?.smart ? freezeSmart : freezeMix)(lib.playlistId as number)}
             onplay={() => void playFilter({ playlistId: lib.playlistId }, lib.openPlaylistRecord?.name ?? 'Playlist')}
@@ -628,8 +615,7 @@
           onplay={(id) =>
             void playFilter({ playlistId: id }, lib.playlists.find((p) => p.id === id)?.name ?? 'Playlist')}
           onnew={() => (lib.playlistDialog = { mode: 'create' })}
-          onnewsmart={() => (lib.smartDialog = { playlist: null })}
-          onnewmix={() => openMix()}
+          onmake={() => (lib.maker = {})}
           onimport={() => void importPlaylist()}
         />
       </div>
@@ -752,10 +738,7 @@
     />{/if}{/snippet}
 <PlayerBar
   mix={lib.queueMix}
-  onsavemix={async () => {
-    const m = lib.queueMix;
-    if (m && !m.saved && (await saveMix(m.name, m.request)) && lib.queueMix === m) lib.queueMix = { ...m, saved: true };
-  }}
+  onsavemix={() => void saveQueue()}
   onlike={like}
   onfavorite={() => void favorited()}
   bind:queueOpen={lib.queueOpen}

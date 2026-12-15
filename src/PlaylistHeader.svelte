@@ -49,7 +49,7 @@
   function more(origin: HTMLElement) {
     const actions: MenuItem[] = [];
     const living = mix || smart;
-    if (smart && onedit) actions.push({ label: 'Edit rules…', run: onedit });
+    if (living && onedit) actions.push({ label: 'Edit filters…', run: onedit });
     if (living) {
       if (!blocked && onrefresh) actions.push({ label: 'Refresh tracks now', run: onrefresh });
       if (onfreeze) actions.push({ label: 'Keep these tracks', run: onfreeze });
@@ -59,12 +59,12 @@
     actions.push({ label: 'Delete…', run: ondelete, danger: true, separated: true });
     onmenu(actions, origin);
   }
-  const kind = $derived(mix ? 'Mood mix' : smart ? 'Smart playlist' : 'Playlist');
+  const kind = $derived(mix || smart ? 'Smart playlist' : 'Playlist');
   const kindTitle = $derived(
     mix
-      ? 'A mood mix: it picks fresh tracks every day'
+      ? 'It picks fresh tracks for its mood every day'
       : smart
-        ? 'A smart playlist: it fills itself from its rules and stays up to date'
+        ? 'It fills itself from its filters and stays up to date'
         : undefined
   );
 </script>

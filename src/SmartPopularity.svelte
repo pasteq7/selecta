@@ -3,7 +3,7 @@
   import { invoke } from '@tauri-apps/api/core';
   import { message } from './lib/types';
   import { popularTracks } from './lib/popularity.svelte';
-  // Under a smart playlist's rules while one of them, or its order, needs Deezer's scores: says which albums have
+  // In the playlist maker's Popularity choices, and under Order while it needs Deezer's scores: says which albums have
   // them, and can start scoring the rest. `onscored` runs when more albums got theirs.
   let { onscored }: { onscored: () => void } = $props();
 
@@ -86,7 +86,7 @@
     padding: 6px 12px;
     font-size: 12px;
     color: var(--ink);
-    background: var(--field);
+    background: var(--panel);
     border-radius: 999px;
   }
 </style>

@@ -393,7 +393,7 @@
   let volumeSending = false;
   let session = $state<Session | null>(null);
   const artistLine = $derived(session?.current ? creditLine(session.current.artist, session.current.albumArtist) : '');
-  // The queue still is the mood mix while its current track belongs to the mix and the queue
+  // The queue still is what the playlist maker played while its current track belongs to that and the queue
   // is at least as long (another selection that happens to contain the track is shorter).
   const mixActive = $derived(
     !!mix &&

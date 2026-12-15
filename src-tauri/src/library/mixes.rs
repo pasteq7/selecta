@@ -2,8 +2,8 @@
 //! to the whole analysed library — energy (calm 0 … intense 1) and tone (dark 0 … bright 1) —
 //! so "calm" means calm for this library. A mix draws from any Library filter (genre, artist,
 //! liked, playlist, album), follows an energy shape over its length, keeps tempo changes
-//! smooth and spaces artists out. Nothing is stored: the result is a track list the UI plays
-//! or saves as a playlist.
+//! smooth and spaces artists out. The other smart playlist rules can narrow it further. Nothing
+//! is stored: the result is a track list the UI plays or saves as a playlist.
 use super::{features::VERSION, query::Filter, *};
 use rusqlite::{params_from_iter, OptionalExtension};
 use serde_json::{json, Value};
@@ -13,6 +13,8 @@ use std::collections::HashMap;
 const MIN_ANALYSED: usize = 20;
 /// Furthest a chosen track's energy/tone may sit from the target.
 const MAX_FIT: f32 = 0.3;
+/// Most tracks a mix of a chosen number of tracks may have.
+const MAX_TRACKS: u32 = 1000;
 
 #[derive(Deserialize, Serialize, Default, Clone, Copy, PartialEq, Debug)]
 #[serde(rename_all = "camelCase")]
@@ -33,6 +35,15 @@ pub struct Request {
     /// 0 dark … 1 bright; None ignores tone.
     pub tone: Option<f32>,
     pub minutes: u32,
+    /// This many tracks instead of `minutes`.
+    #[serde(default)]
+    pub tracks: Option<u32>,
+    /// Only tracks that also match these smart playlist rules (plays, dates, popularity).
+    #[serde(default)]
+    pub rules: Option<smart::Rules>,
+    /// Sorts the chosen tracks by the order in `rules` instead of letting them flow.
+    #[serde(default)]
+    pub ordered: bool,
     #[serde(default)]
     pub shape: Shape,
     /// Leave out tracks played in the last N days (0 = off).
@@ -151,10 +162,13 @@ pub fn build(lib: &Library, r: &Request) -> Result<Value> {
     if !(5..=600).contains(&r.minutes) {
         return Err("Choose a mix length between 5 minutes and 10 hours".into());
     }
+    if r.tracks.is_some_and(|n| n == 0 || n > MAX_TRACKS) {
+        return Err("A mix with a mood can have 1–1,000 tracks".into());
+    }
     let db = lib.connect()?;
     let scores = scores(&db)?;
     if scores.is_empty() {
-        return Err(format!("Mood mixes need at least {MIN_ANALYSED} analysed tracks. Mood analysis is still running in the background (Settings > Library).").into());
+        return Err(format!("Moods need at least {MIN_ANALYSED} analysed tracks. Mood analysis is still running in the background (Settings > Library).").into());
     }
     let lead = match r.seed_track {
         Some(id) => Some(*scores.get(&id).ok_or(
@@ -167,7 +181,19 @@ pub fn build(lib: &Library, r: &Request) -> Result<Value> {
         .map(|l| Some(l.1))
         .unwrap_or(r.tone)
         .map(|t| t.clamp(0., 1.));
+    smart::check_source(&db, None, &r.filter)?;
     let p = query::predicate(&db, &r.filter)?;
+    // Each track the rules allow, with its place in their order.
+    let allowed: Option<HashMap<i64, usize>> = match &r.rules {
+        Some(rules) => Some(
+            smart::matching(&db, rules, (r.seed & 0x7FFF_FFFF) as i64)?
+                .into_iter()
+                .enumerate()
+                .map(|(place, id)| (id, place))
+                .collect(),
+        ),
+        None => None,
+    };
     let now: i64 = now().parse().unwrap_or(0);
     let since = now - r.avoid_days as i64 * 86400;
     let mut total = 0usize;
@@ -178,8 +204,11 @@ pub fn build(lib: &Library, r: &Request) -> Result<Value> {
             .map_err(err)?;
         let mut rows = s.query(params_from_iter(&p.values)).map_err(err)?;
         while let Some(row) = rows.next().map_err(err)? {
-            total += 1;
             let id: i64 = row.get(0).map_err(err)?;
+            if allowed.as_ref().is_some_and(|a| !a.contains_key(&id)) {
+                continue;
+            }
+            total += 1;
             let Some(&(e, t, tempo)) = scores.get(&id) else {
                 continue;
             };
@@ -224,7 +253,10 @@ pub fn build(lib: &Library, r: &Request) -> Result<Value> {
     let (lo, hi) = (target(0.).min(target(1.)), target(0.).max(target(1.)));
     pool.retain(|c| fit(c, c.energy.clamp(lo, hi)) <= MAX_FIT);
     let goal = r.minutes as f64 * 60.;
-    let slots = (goal / 240.).ceil().max(1.) as usize;
+    let slots = match r.tracks {
+        Some(n) => n as usize,
+        None => (goal / 240.).ceil().max(1.) as usize,
+    };
     let per_artist = (slots / 6).max(2);
     let mut used = vec![false; pool.len()];
     let mut artists: HashMap<String, usize> = HashMap::new();
@@ -239,8 +271,13 @@ pub fn build(lib: &Library, r: &Request) -> Result<Value> {
         seconds += pool[i].duration;
         picked.push(i);
     }
-    while seconds < goal {
-        let e = target(seconds / goal);
+    // How much of the mix is filled, by tracks or by time.
+    let filled = |tracks: usize, seconds: f64| match r.tracks {
+        Some(n) => tracks as f64 / f64::from(n),
+        None => seconds / goal,
+    };
+    while filled(picked.len(), seconds) < 1. {
+        let e = target(filled(picked.len(), seconds));
         let last = picked.last().map(|i| &pool[*i]);
         let recent: Vec<&str> = picked
             .iter()
@@ -281,6 +318,9 @@ pub fn build(lib: &Library, r: &Request) -> Result<Value> {
         seconds += pool[i].duration;
         picked.push(i);
     }
+    if let (true, Some(places)) = (r.ordered, &allowed) {
+        picked.sort_by_key(|i| places.get(&pool[*i].id));
+    }
     let tracks: Vec<Value> = picked
         .iter()
         .map(|i| {
@@ -295,7 +335,7 @@ pub fn build(lib: &Library, r: &Request) -> Result<Value> {
         "total": total,
         "analysed": analysed,
         "excluded": excluded,
-        "short": seconds < goal,
+        "short": filled(picked.len(), seconds) < 1.,
     }))
 }
 
@@ -332,6 +372,77 @@ pub fn save(lib: &Library, name: &str, r: &Request) -> Result<Value> {
     Ok(json!({"playlist": id, "added": tracks.len()}))
 }
 
+/// What a living mix is built from.
+pub fn request(lib: &Library, playlist: i64) -> Result<Value> {
+    let rules: String = lib
+        .connect()?
+        .query_row(
+            "SELECT json FROM mix_playlists WHERE playlist_id=?1",
+            [playlist],
+            |r| r.get(0),
+        )
+        .optional()
+        .map_err(err)?
+        .ok_or("This playlist is not a mood mix")?;
+    serde_json::from_str(&rules).map_err(err)
+}
+
+/// Puts `tracks` in a playlist instead of the ones it has.
+fn replace(db: &Connection, playlist: i64, tracks: &[i64]) -> Result<()> {
+    db.execute(
+        "DELETE FROM playlist_tracks WHERE playlist_id=?1",
+        [playlist],
+    )
+    .map_err(err)?;
+    let mut insert = db
+        .prepare(
+            "INSERT OR IGNORE INTO playlist_tracks(playlist_id,track_id,position) VALUES(?1,?2,?3)",
+        )
+        .map_err(err)?;
+    for (i, id) in tracks.iter().enumerate() {
+        insert
+            .execute(params![playlist, id, i as i64 + 1])
+            .map_err(err)?;
+    }
+    playlists::bump(db)
+}
+
+/// Changes what a living mix is built from and rebuilds it. A smart playlist that was given a mood
+/// becomes a mix.
+pub fn update(lib: &Library, playlist: i64, r: &Request) -> Result<()> {
+    smart::check_source(&*lib.connect()?, Some(playlist), &r.filter)?;
+    let tracks = ids(&build(lib, r)?);
+    if tracks.is_empty() {
+        return Err("Nothing fits this mood yet".into());
+    }
+    let rules = serde_json::to_string(r).map_err(err)?;
+    crate::sqlite::retry_busy(|| {
+        let mut db = lib.connect()?;
+        let tx = db
+            .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
+            .map_err(err)?;
+        let mut living = 0;
+        for table in ["mix_playlists", "smart_playlists"] {
+            living += tx
+                .execute(
+                    &format!("DELETE FROM {table} WHERE playlist_id=?1"),
+                    [playlist],
+                )
+                .map_err(err)?;
+        }
+        if living == 0 {
+            return Err("This playlist no longer fills itself".into());
+        }
+        tx.execute(
+            "INSERT INTO mix_playlists VALUES(?1,?2,?3)",
+            params![playlist, rules, now().parse::<i64>().unwrap_or(0)],
+        )
+        .map_err(err)?;
+        replace(&tx, playlist, &tracks)?;
+        tx.commit().map_err(err)
+    })
+}
+
 /// Rebuilds a living mix with a new seed, replacing its tracks. With `max_age`, only when it
 /// was last built longer ago than that (seconds). An empty result keeps the old tracks.
 pub fn refresh(lib: &Library, playlist: i64, max_age: Option<i64>) -> Result<Value> {
@@ -360,22 +471,7 @@ pub fn refresh(lib: &Library, playlist: i64, max_age: Option<i64>) -> Result<Val
             .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
             .map_err(err)?;
         if !tracks.is_empty() {
-            tx.execute(
-                "DELETE FROM playlist_tracks WHERE playlist_id=?1",
-                [playlist],
-            )
-            .map_err(err)?;
-            {
-                let mut insert = tx
-                    .prepare("INSERT OR IGNORE INTO playlist_tracks(playlist_id,track_id,position) VALUES(?1,?2,?3)")
-                    .map_err(err)?;
-                for (i, id) in tracks.iter().enumerate() {
-                    insert
-                        .execute(params![playlist, id, i as i64 + 1])
-                        .map_err(err)?;
-                }
-            }
-            playlists::bump(&tx)?;
+            replace(&tx, playlist, &tracks)?;
         }
         tx.execute(
             "UPDATE mix_playlists SET built=?2 WHERE playlist_id=?1",
@@ -543,6 +639,32 @@ mod tests {
                     .iter()
                     .all(|id| (3..=10).contains(&id.as_i64().unwrap()))
         );
+        // The listening rules narrow a mood too, and can set the order.
+        let never = build(
+            &lib,
+            &Request {
+                energy: 0.1,
+                minutes: 30,
+                tracks: Some(5),
+                rules: Some(smart::Rules {
+                    max_plays: Some(0),
+                    order: smart::Order::Title,
+                    ..Default::default()
+                }),
+                ordered: true,
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        assert_eq!(never["total"], 59, "all but the played track");
+        let ids: Vec<i64> = never["ids"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|id| id.as_i64().unwrap())
+            .collect();
+        assert_eq!(ids.len(), 5);
+        assert!(!ids.contains(&1) && ids.is_sorted());
         assert!(build(
             &lib,
             &Request {
@@ -601,6 +723,34 @@ mod tests {
         // Fresh mixes are left alone; an explicit refresh rebuilds with a new seed.
         assert_eq!(refresh(&lib, id, Some(86400)).unwrap()["refreshed"], false);
         assert_eq!(refresh(&lib, id, None).unwrap()["refreshed"], true);
+        // Taking the mood out makes it a smart playlist, putting one back a mix again.
+        assert!(update(&lib, 999, &rules).is_err());
+        let plain = smart::Rules {
+            limit: Some(3),
+            ..Default::default()
+        };
+        smart::update(&lib, id, &plain).unwrap();
+        let kind = |lib: &Library| {
+            let listed = playlists::list(lib).unwrap();
+            (
+                listed[0]["mix"] == true,
+                listed[0]["smart"] == true,
+                listed[0]["count"].as_i64().unwrap(),
+            )
+        };
+        assert_eq!(kind(&lib), (false, true, 3));
+        assert!(request(&lib, id).is_err());
+        update(
+            &lib,
+            id,
+            &Request {
+                tracks: Some(4),
+                ..rules.clone()
+            },
+        )
+        .unwrap();
+        assert_eq!(kind(&lib), (true, false, 4));
+        assert_eq!(request(&lib, id).unwrap()["tracks"], 4);
         freeze(&lib, id).unwrap();
         assert!(refresh(&lib, id, None).is_err());
         assert_eq!(playlists::list(&lib).unwrap()[0]["mix"], false);

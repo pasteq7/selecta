@@ -25,7 +25,7 @@
     queue: QueuePage | null;
     /** First row of the page asked for; null for the page holding the playing track. */
     offset?: number | null;
-    /** Title when the queue still is a mood mix, else null. */
+    /** Title when the queue still is what the playlist maker played, else null. */
     mixTitle?: string | null;
     mixSaved?: boolean;
     /** A command is running or playback controls are blocked. */
@@ -121,7 +121,7 @@
     {#if mixTitle !== null}<button
         class="queue-save"
         disabled={mixSaved}
-        title={mixSaved ? 'Saved as a playlist' : 'Keep this mix as a playlist that refreshes daily'}
+        title={mixSaved ? 'Saved as a playlist' : 'Keep this as a playlist that fills itself'}
         onclick={() => onsavemix()}
       >
         {mixSaved ? 'Saved' : 'Save'}

@@ -14,8 +14,7 @@
     onopen,
     onplay,
     onnew,
-    onnewsmart,
-    onnewmix,
+    onmake,
     onimport,
   }: {
     playlists: Playlist[];
@@ -28,16 +27,15 @@
     onopen: (id: number) => void;
     onplay: (id: number) => void;
     onnew: () => void;
-    onnewsmart: () => void;
-    onnewmix: () => void;
+    /** Opens the playlist maker. */
+    onmake: () => void;
     onimport: () => void;
   } = $props();
 
   const sections = $derived(
     [
       { label: 'Playlists', items: playlists.filter((p) => !p.smart && !p.mix) },
-      { label: 'Smart playlists', items: playlists.filter((p) => p.smart) },
-      { label: 'Mood mixes', items: playlists.filter((p) => p.mix) },
+      { label: 'Smart playlists', items: playlists.filter((p) => p.smart || p.mix) },
     ].filter((s) => s.items.length)
   );
   // Coming back from another tab: put the grid back where it was left. Tiles keep their size before their
@@ -79,10 +77,11 @@
         onclick={onimport}
       >
         <Icon name="import" size={14} /> Import
-      </button><button title="A playlist built from calm or energetic tracks that refreshes daily" onclick={onnewmix}>
-        <Icon name="sparkle" size={14} /> Mood mix
-      </button><button title="Fills itself from rules such as liked, unplayed or recently added" onclick={onnewsmart}>
-        <Icon name="sliders" size={14} /> Smart playlist
+      </button><button
+        title="Choose a mood, a genre, what you like or never played, then play it or keep it"
+        onclick={onmake}
+      >
+        <Icon name="sparkle" size={14} /> Smart playlist
       </button><button class="primary" onclick={onnew}><Icon name="plus" size={14} /> New playlist</button>
     </div>
   </header>

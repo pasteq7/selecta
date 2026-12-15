@@ -283,6 +283,15 @@ pub enum Action {
         name: String,
         request: library::mixes::Request,
     },
+    /// What a living mix is built from (for editing it).
+    MixRules {
+        id: i64,
+    },
+    /// Changes a living mix, or gives a smart playlist a mood.
+    MixUpdate {
+        id: i64,
+        request: library::mixes::Request,
+    },
     /// Rebuilds a living mix; with `max_age` only when older than that many seconds.
     MixRefresh {
         id: i64,
@@ -292,9 +301,11 @@ pub enum Action {
     MixFreeze {
         id: i64,
     },
-    /// Live match count for unsaved smart playlist rules.
+    /// What unsaved smart playlist rules match; `seed` shuffles a Random order.
     SmartPreview {
         rules: library::smart::Rules,
+        #[serde(default)]
+        seed: i64,
     },
     /// Creates a smart playlist (see `library::smart`).
     SmartSave {
@@ -498,12 +509,17 @@ pub async fn collection_action(
             }
             Action::MixBuild { request } => library::mixes::build(&lib, &request),
             Action::MixSave { name, request } => library::mixes::save(&lib, &name, &request),
+            Action::MixRules { id } => library::mixes::request(&lib, id),
+            Action::MixUpdate { id, request } => {
+                library::mixes::update(&lib, id, &request)?;
+                Ok(Value::Null)
+            }
             Action::MixRefresh { id, max_age } => library::mixes::refresh(&lib, id, max_age),
             Action::MixFreeze { id } => crate::sqlite::retry_busy(|| {
                 library::mixes::freeze(&lib, id)?;
                 Ok(Value::Null)
             }),
-            Action::SmartPreview { rules } => library::smart::preview(&lib, &rules),
+            Action::SmartPreview { rules, seed } => library::smart::preview(&lib, &rules, seed),
             Action::SmartSave { name, rules } => library::smart::save(&lib, &name, &rules),
             Action::SmartRules { id } => library::smart::rules(&lib, id),
             Action::SmartUpdate { id, rules } => crate::sqlite::retry_busy(|| {
