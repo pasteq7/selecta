@@ -22,6 +22,8 @@ pub fn initialize(db: &Connection) -> Result<()> {
     INSERT OR IGNORE INTO library_meta VALUES('replace_folder_artwork',0);
     INSERT OR IGNORE INTO library_meta VALUES('write_tags_to_files',1);
     INSERT OR IGNORE INTO library_meta VALUES('online_lyrics',0);
+    INSERT OR IGNORE INTO library_meta VALUES('popular_tracks',0);
+    CREATE TABLE IF NOT EXISTS album_popularity(album_key TEXT PRIMARY KEY,review TEXT NOT NULL,fetched INTEGER NOT NULL,scores TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS online_lyrics(track_id INTEGER PRIMARY KEY,query TEXT NOT NULL,fetched INTEGER NOT NULL,synced INTEGER NOT NULL,body TEXT);
     CREATE TABLE IF NOT EXISTS library_groups(view TEXT NOT NULL,root_scope INTEGER NOT NULL,group_key TEXT NOT NULL,label TEXT NOT NULL,detail TEXT NOT NULL,amount INTEGER NOT NULL,year INTEGER,art_key TEXT,sort_key TEXT NOT NULL,artist_sort TEXT NOT NULL,path_sort TEXT NOT NULL,album_count INTEGER NOT NULL DEFAULT 0,PRIMARY KEY(view,root_scope,group_key));
     CREATE INDEX IF NOT EXISTS idx_groups_sort ON library_groups(view,root_scope,sort_key,group_key);
@@ -236,6 +238,11 @@ pub fn purge_removed(db: &mut Connection, now: i64, cutoff: i64) -> Result<usize
         )
         .map_err(err)?;
     tx.execute(
+        "DELETE FROM album_popularity WHERE album_key NOT IN(SELECT album_key FROM library_tracks)",
+        [],
+    )
+    .map_err(err)?;
+    tx.execute(
         "DELETE FROM folders WHERE removed=1 AND NOT EXISTS(SELECT 1 FROM library_tracks t WHERE t.folder_id=folders.id)",
         [],
     )
@@ -282,6 +289,8 @@ mod tests {
             [],
         )
         .unwrap();
+        db.execute_batch("INSERT INTO album_popularity VALUES('k','',0,'[]'),('gone','',0,'[]')")
+            .unwrap();
         assert_eq!(purge_removed(&mut db, 1_000, 500).unwrap(), 2);
         fn count(db: &Connection, sql: &str) -> i64 {
             db.query_row(sql, [], |r| r.get(0)).unwrap()
@@ -290,6 +299,7 @@ mod tests {
         assert_eq!(count(&db, "SELECT count(*) FROM annotations"), 1);
         assert_eq!(count(&db, "SELECT count(*) FROM playlist_tracks"), 1);
         assert_eq!(count(&db, "SELECT count(*) FROM folders"), 1);
+        assert_eq!(count(&db, "SELECT count(*) FROM album_popularity"), 1);
         // Legacy removed rows (no stamp) get a fresh grace period instead of being purged.
         db.execute("UPDATE library_tracks SET removed=1 WHERE id=1", [])
             .unwrap();

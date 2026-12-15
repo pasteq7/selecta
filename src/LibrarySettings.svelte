@@ -3,6 +3,7 @@
   import { invoke } from '@tauri-apps/api/core';
   import WriteTagsSwitch from './WriteTagsSwitch.svelte';
   import { clearLyricsCache, onlineLyrics as onlineSetting } from './lib/lyrics.svelte';
+  import { popularTracks } from './lib/popularity.svelte';
   import { message, type Root } from './lib/types';
   import { lib } from './lib/library/store.svelte';
   type Info = {
@@ -12,6 +13,7 @@
     saveArtwork: boolean;
     replaceArtwork: boolean;
     onlineLyrics: boolean;
+    popularTracks: boolean;
     mixedArtistAlbums: number;
   };
   type Analysis = {
@@ -139,7 +141,7 @@
   // control in the panel for the few milliseconds a save takes made the whole panel flicker.
   async function toggle(
     kind: string,
-    field: 'saveArtwork' | 'replaceArtwork' | 'onlineLyrics',
+    field: 'saveArtwork' | 'replaceArtwork' | 'onlineLyrics' | 'popularTracks',
     enabled: boolean
   ): Promise<boolean> {
     if (info) info = { ...info, [field]: enabled };
@@ -159,6 +161,9 @@
     if (!(await toggle('onlineLyrics', 'onlineLyrics', enabled)) || !info) return;
     onlineSetting.on = info.onlineLyrics;
     clearLyricsCache();
+  }
+  async function showPopular(enabled: boolean) {
+    if (await toggle('popularTracks', 'popularTracks', enabled)) popularTracks.changes++;
   }
   async function refreshAnalysis() {
     try {
@@ -333,6 +338,23 @@
         <option value="folder">By folder and title</option><option value="strict">Strict tags</option>
       </select>
     </div>
+    <label class="row check">
+      <div>
+        <strong>Show popular tracks</strong>
+        <p>
+          Marks up to three standout tracks in an open album with a flame, from Deezer's popularity scores. Opening an
+          album sends its artist and title to Deezer (deezer.com); the scores are kept in Selecta for a month.
+        </p>
+      </div>
+      <input
+        aria-label="Show popular tracks"
+        type="checkbox"
+        role="switch"
+        disabled={!info}
+        checked={info?.popularTracks ?? false}
+        onchange={(e) => showPopular(e.currentTarget.checked)}
+      />
+    </label>
     <label class="row check">
       <div>
         <strong>Save downloaded artwork to album folders</strong>

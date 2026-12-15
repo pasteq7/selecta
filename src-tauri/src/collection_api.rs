@@ -118,6 +118,14 @@ pub enum Action {
     OnlineLyrics {
         enabled: bool,
     },
+    PopularTracks {
+        enabled: bool,
+    },
+    /// An album's standout tracks: the saved answer, or with `fetch` a new one from Deezer.
+    Popularity {
+        key: String,
+        fetch: bool,
+    },
     Grouping {
         strict: bool,
     },
@@ -337,6 +345,10 @@ pub async fn collection_action(
         }
         Action::MatchRelease { key, id } => {
             return Ok(library::metadata_match::release(&lib, &key, &id).await?);
+        }
+        Action::Popularity { key, fetch: true } => {
+            let found = library::popularity::fetch(lib, &key).await?;
+            return Ok(serde_json::to_value(found).map_err(library::err)?);
         }
         Action::ArtworkSearch { key, query } => {
             return Ok(library::artwork_search::search(&lib, &key, &query).await?);
@@ -604,6 +616,11 @@ pub async fn collection_action(
             Action::OnlineLyrics { enabled } => {
                 crate::sqlite::retry_busy(|| library::collection::online_lyrics(&lib, enabled))
             }
+            Action::PopularTracks { enabled } => {
+                crate::sqlite::retry_busy(|| library::collection::popular_tracks(&lib, enabled))
+            }
+            Action::Popularity { key, .. } => library::popularity::saved(&lib, &key)
+                .and_then(|p| serde_json::to_value(p).map_err(library::err)),
             Action::Grouping { strict } => {
                 crate::sqlite::retry_busy(|| library::collection::grouping(&lib, strict))
             }

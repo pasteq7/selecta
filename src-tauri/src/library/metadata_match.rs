@@ -27,23 +27,25 @@ pub(super) struct RemoteTrack {
     pub title: String,
     pub artist: String,
     pub seconds: Option<f64>,
+    /// Deezer's own score, 0 to about a million; only `popularity` reads it.
+    pub popularity: Option<u32>,
 }
-struct Local {
-    id: i64,
+pub(super) struct Local {
+    pub id: i64,
     disc: u32,
     track: u32,
-    title: String,
+    pub title: String,
     artist: String,
     seconds: f64,
 }
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
-struct Candidate {
-    id: String,
+pub(super) struct Candidate {
+    pub id: String,
     source: &'static str,
-    title: String,
-    artist: String,
+    pub title: String,
+    pub artist: String,
     year: Option<u32>,
     tracks: Option<u32>,
     /// Format, country or type, so editions can be told apart.
@@ -190,7 +192,7 @@ async fn musicbrainz_search(client: &reqwest::Client, query: &str) -> Result<Vec
     Ok(out)
 }
 
-async fn deezer_search(client: &reqwest::Client, query: &str) -> Result<Vec<Candidate>> {
+pub(super) async fn deezer_search(client: &reqwest::Client, query: &str) -> Result<Vec<Candidate>> {
     let mut url = reqwest::Url::parse("https://api.deezer.com/search/album").map_err(err)?;
     url.query_pairs_mut()
         .extend_pairs([("q", query), ("limit", "8")]);
@@ -225,7 +227,7 @@ async fn deezer_search(client: &reqwest::Client, query: &str) -> Result<Vec<Cand
 }
 
 /// How well a search result fits the album before its tracklist is fetched (0..1).
-fn candidate_fit(c: &Candidate, album: &str, artist: &str, count: usize) -> f64 {
+pub(super) fn candidate_fit(c: &Candidate, album: &str, artist: &str, count: usize) -> f64 {
     let tracks = match c.tracks {
         Some(n) if n as usize == count => 1.0,
         Some(n) if (n as usize).abs_diff(count) <= 2 => 0.5,
@@ -235,7 +237,7 @@ fn candidate_fit(c: &Candidate, album: &str, artist: &str, count: usize) -> f64 
     0.5 * similarity(&c.title, album) + 0.3 * similarity(&c.artist, artist) + 0.2 * tracks
 }
 
-fn album_summary(db: &Connection, key: &str) -> Result<(String, String, usize)> {
+pub(super) fn album_summary(db: &Connection, key: &str) -> Result<(String, String, usize)> {
     if key.len() > 8192 {
         return Err("Invalid album identifier".into());
     }
@@ -344,6 +346,7 @@ pub(super) fn parse_musicbrainz(v: &Value) -> Result<Release> {
                 title,
                 artist,
                 seconds: ms.map(|ms| ms / 1000.0),
+                popularity: None,
             });
             if tracks.len() > MAX_TRACKS {
                 return Err("This release has too many tracks to match".into());
@@ -374,6 +377,17 @@ pub(super) fn parse_deezer(album: &Value, list: &Value) -> Result<Release> {
         .as_str()
         .map(text)
         .filter(|g| !g.is_empty());
+    Ok(Release {
+        album: title,
+        year: release_year,
+        release_year,
+        genre,
+        tracks: parse_deezer_tracks(list, &album_artist)?,
+        album_artist,
+    })
+}
+
+fn parse_deezer_tracks(list: &Value, album_artist: &str) -> Result<Vec<RemoteTrack>> {
     let mut tracks = vec![];
     for (n, t) in list["data"].as_array().into_iter().flatten().enumerate() {
         let title = text(t["title"].as_str().unwrap_or_default());
@@ -386,21 +400,35 @@ pub(super) fn parse_deezer(album: &Value, list: &Value) -> Result<Release> {
             title,
             artist: Some(text(t["artist"]["name"].as_str().unwrap_or_default()))
                 .filter(|a| !a.is_empty())
-                .unwrap_or_else(|| album_artist.clone()),
+                .unwrap_or_else(|| album_artist.to_owned()),
             seconds: t["duration"].as_f64(),
+            popularity: t["rank"].as_u64().and_then(|n| u32::try_from(n).ok()),
         });
         if tracks.len() > MAX_TRACKS {
             return Err("This release has too many tracks to match".into());
         }
     }
-    Ok(Release {
-        album: title,
-        album_artist,
-        year: release_year,
-        release_year,
-        genre,
-        tracks,
-    })
+    Ok(tracks)
+}
+
+fn deezer_tracks_url(id: u64) -> Result<reqwest::Url> {
+    let mut url =
+        reqwest::Url::parse(&format!("https://api.deezer.com/album/{id}/tracks")).map_err(err)?;
+    url.query_pairs_mut().append_pair("limit", "500");
+    Ok(url)
+}
+/// One Deezer album's tracks with their scores.
+pub(super) async fn deezer_tracks(
+    client: &reqwest::Client,
+    id: &str,
+    album_artist: &str,
+) -> Result<Vec<RemoteTrack>> {
+    let id = id.parse().map_err(|_| "Unknown release")?;
+    let list = get_json(client, deezer_tracks_url(id)?).await?;
+    if list.get("error").is_some() {
+        return Err("Deezer could not list this album".into());
+    }
+    parse_deezer_tracks(&list, album_artist)
 }
 
 async fn fetch(id: &str) -> Result<Release> {
@@ -421,16 +449,16 @@ async fn fetch(id: &str) -> Result<Release> {
     {
         let album =
             reqwest::Url::parse(&format!("https://api.deezer.com/album/{n}")).map_err(err)?;
-        let mut list = reqwest::Url::parse(&format!("https://api.deezer.com/album/{n}/tracks"))
-            .map_err(err)?;
-        list.query_pairs_mut().append_pair("limit", "500");
-        let (album, list) = tokio::join!(get_json(&client, album), get_json(&client, list));
+        let (album, list) = tokio::join!(
+            get_json(&client, album),
+            get_json(&client, deezer_tracks_url(n)?)
+        );
         return parse_deezer(&album?, &list?);
     }
     Err("Unknown release".into())
 }
 
-fn locals(db: &Connection, key: &str) -> Result<Vec<Local>> {
+pub(super) fn locals(db: &Connection, key: &str) -> Result<Vec<Local>> {
     let mut stmt = db
         .prepare("SELECT id,disc,track,title,artist,duration FROM library_tracks WHERE removed=0 AND album_key=? ORDER BY disc,track,id")
         .map_err(err)?;
@@ -458,7 +486,7 @@ fn locals(db: &Connection, key: &str) -> Result<Vec<Local>> {
 }
 
 /// A digest of the track-level fields a match may change, so a stale review is refused.
-fn track_review(db: &Connection, key: &str) -> Result<String> {
+pub(super) fn track_review(db: &Connection, key: &str) -> Result<String> {
     use sha2::{Digest, Sha256};
     let mut hash = Sha256::new();
     let mut stmt = db
@@ -496,7 +524,7 @@ fn track_fit(l: &Local, r: &RemoteTrack, same_place: bool) -> f64 {
 }
 
 /// Pairs each local track with at most one release track, best fits first.
-fn pair(locals: &[Local], remote: &[RemoteTrack]) -> Vec<Option<usize>> {
+pub(super) fn pair(locals: &[Local], remote: &[RemoteTrack]) -> Vec<Option<usize>> {
     let mut scored = vec![];
     for (i, l) in locals.iter().enumerate() {
         for (j, r) in remote.iter().enumerate() {
@@ -717,14 +745,16 @@ mod tests {
                 track: 1,
                 title: "Song".into(),
                 artist: "C".into(),
-                seconds: Some(61.0)
+                seconds: Some(61.0),
+                popularity: None,
             }]
         );
         let album = json!({"title": "Album", "release_date": "2001-01-01", "artist": {"name": "A"}, "genres": {"data": [{"name": "Rock"}]}});
-        let list = json!({"data": [{"title": "One", "duration": 200, "disk_number": 1, "track_position": 3, "artist": {"name": "A"}}]});
+        let list = json!({"data": [{"title": "One", "duration": 200, "disk_number": 1, "track_position": 3, "rank": 934309, "artist": {"name": "A"}}]});
         let r = parse_deezer(&album, &list).unwrap();
         assert_eq!((r.year, r.genre.as_deref()), (Some(2001), Some("Rock")));
         assert_eq!((r.tracks[0].track, r.tracks[0].seconds), (3, Some(200.0)));
+        assert_eq!(r.tracks[0].popularity, Some(934309));
         assert!(parse_deezer(&json!({"error": {}}), &list).is_err());
     }
 
@@ -744,6 +774,7 @@ mod tests {
             title: title.into(),
             artist: "x".into(),
             seconds: Some(seconds),
+            popularity: None,
         };
         // Numbers are wrong on disk, but titles and lengths still find the right partners;
         // a track with nothing in common stays unmatched.
@@ -807,6 +838,7 @@ mod tests {
             title: title.into(),
             artist: "Artist".into(),
             seconds: Some(seconds),
+            popularity: None,
         };
         let release = Release {
             album: "Album".into(),

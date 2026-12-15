@@ -11,6 +11,10 @@ Leave out empty groups. One user-visible change per line, written for users; the
 
 ## [Unreleased]
 
+### Added
+
+- Open albums can mark their most popular tracks, using Deezer scores. Off by default: Settings > Library > Show popular tracks.
+
 ## [0.4.1] - 2026-12-15
 
 ### Changed

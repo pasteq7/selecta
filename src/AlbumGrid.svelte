@@ -17,6 +17,7 @@
   import { largestCachedArtwork } from './lib/thumbnails';
   import { invoke } from '@tauri-apps/api/core';
   import { appearance } from './lib/appearance.svelte';
+  import { loadMarks, popularTracks, type Mark } from './lib/popularity.svelte';
   import { albumDr, duration, suspectLabels, type Group, type Page, type DiscBoundary } from './lib/types';
   let {
     movingWindow = false,
@@ -79,6 +80,14 @@
     else if (inline) shown = inline;
   });
   const stale = $derived(!!shown && !inline);
+  // Standout tracks by id. Read again when the library changes, since an edit can change the match.
+  let marks = $state.raw(new Map<number, Mark>());
+  const revision = $derived(inline?.revision);
+  $effect(() => {
+    void popularTracks.changes;
+    if (!expanded || revision === undefined) return;
+    return loadMarks(expanded, (found) => (marks = found));
+  });
   // Credit shown dimmed in square brackets beside a track title: every track's artists on a compilation, otherwise only
   // those who aren't the album artist.
   function credit(album: Group, artist: string, albumArtist: string) {
@@ -598,7 +607,9 @@
             <div aria-hidden="true" style:height={`${albumSpaceBefore(offset, shown.discLayout ?? [])}px`}></div>
             {#each shown.tracks as track, i (track.id)}{@const boundary = shown.discLayout?.find(
                 (d) => d.offset === offset + i
-              )}{@const by = credit(album, track.artist, track.albumArtist)}{#if boundary}<div
+              )}{@const by = credit(album, track.artist, track.albumArtist)}{@const mark = marks.get(
+                track.id
+              )}{#if boundary}<div
                   class="disc-heading"
                   class:first-disc={boundary.offset === 0}
                   role="heading"
@@ -615,6 +626,7 @@
                 data-track-id={track.id}
                 class:playing={track.id === currentId}
                 class:with-stars={lib.starRatings}
+                class:popular={!!mark}
                 aria-current={track.id === currentId ? 'true' : undefined}
               >
                 <span class="track-number">
@@ -627,7 +639,14 @@
                   onclick={() => onplay(album, track.id)}
                 >
                   <span class="track-title">{track.title}</span>{#if by}<span class="track-by">[{by}]</span>{/if}
-                </button>{#if lib.starRatings}<StarRating
+                </button>{#if mark}<span
+                    class="track-popular"
+                    role="img"
+                    aria-label={`Popular: no. ${mark.place} of ${mark.of} on Deezer`}
+                    title={`No. ${mark.place} of ${mark.of} on Deezer`}
+                  >
+                    <Icon name="flame" size={15} />
+                  </span>{/if}{#if lib.starRatings}<StarRating
                     class="track-stars"
                     value={track.rating}
                     size={12}
@@ -1101,7 +1120,7 @@
   }
   .album-track {
     display: grid;
-    grid-template-columns: 28px minmax(0, 1fr) 28px 42px;
+    grid-template-columns: 28px minmax(0, 1fr) var(--popular-column,) var(--stars-column,) 28px 42px;
     align-items: center;
     gap: 10px;
     height: 35px;
@@ -1165,7 +1184,18 @@
   }
   /* Star ratings on: a star column before the heart; empty stars show only on hover or focus, like the heart. */
   .album-track.with-stars {
-    grid-template-columns: 28px minmax(0, 1fr) auto 28px 42px;
+    --stars-column: auto;
+  }
+  /* A standout track on Deezer: a flame before the stars and heart, and a slightly heavier title. */
+  .album-track.popular {
+    --popular-column: 15px;
+  }
+  .popular .track-title {
+    font-weight: 600;
+  }
+  .album-track .track-popular {
+    display: grid;
+    color: var(--album-emphasis);
   }
   .album-track :global(.track-stars) {
     --accent: var(--album-emphasis);

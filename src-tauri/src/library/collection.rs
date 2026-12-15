@@ -64,9 +64,10 @@ pub fn info(lib: &Library) -> Result<Value> {
         .map_err(err)?;
     let write_tags = super::tagwrite::enabled(&db)?;
     let online_lyrics = super::lyrics::online_enabled(&db)?;
+    let popular_tracks = super::popularity::enabled(&db)?;
     let varied:i64=db.query_row("SELECT count(*) FROM (SELECT album_key FROM library_tracks WHERE removed=0 GROUP BY album_key HAVING count(DISTINCT lower(trim(album_artist)))>1)",[],|r|r.get(0)).map_err(err)?;
     Ok(
-        json!({"tracks":tracks,"liked":liked,"strictGrouping":strict,"saveArtwork":save_artwork,"replaceArtwork":replace_artwork,"writeTags":write_tags,"onlineLyrics":online_lyrics,"mixedArtistAlbums":varied}),
+        json!({"tracks":tracks,"liked":liked,"strictGrouping":strict,"saveArtwork":save_artwork,"replaceArtwork":replace_artwork,"writeTags":write_tags,"onlineLyrics":online_lyrics,"popularTracks":popular_tracks,"mixedArtistAlbums":varied}),
     )
 }
 /// Availability for one bounded page of genre controls, independent of browsing filters.
@@ -126,6 +127,15 @@ pub fn online_lyrics(lib: &Library, enabled: bool) -> Result<Value> {
     lib.connect()?
         .execute(
             "UPDATE library_meta SET value=? WHERE key='online_lyrics'",
+            [enabled],
+        )
+        .map_err(err)?;
+    info(lib)
+}
+pub fn popular_tracks(lib: &Library, enabled: bool) -> Result<Value> {
+    lib.connect()?
+        .execute(
+            "UPDATE library_meta SET value=? WHERE key='popular_tracks'",
             [enabled],
         )
         .map_err(err)?;

@@ -23,6 +23,7 @@ pub mod mixes;
 mod naming;
 pub mod personal;
 pub mod playlists;
+pub mod popularity;
 pub mod quality;
 pub mod query;
 pub mod reliability;
