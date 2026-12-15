@@ -12,6 +12,8 @@ Leave out empty groups. One user-visible change per line, written for users; the
 
 ## [Unreleased]
 
+## [0.5.1] - 2026-12-15
+
 ### Fixed
 
 - In a long library, the Now playing button and Jump to the playing track no longer miss albums just past the loaded rows.
@@ -51,5 +53,6 @@ Leave out empty groups. One user-visible change per line, written for users; the
 - Scrolling just past an open album's title no longer shows its artist and year through the compact header.
 - Opening Theater shows the cover, backdrop and album colours from the first frame, with no placeholder record fading through.
 
-[Unreleased]: https://github.com/pasteq7/selecta/compare/v0.5.0...HEAD
+[Unreleased]: https://github.com/pasteq7/selecta/compare/v0.5.1...HEAD
+[0.5.1]: https://github.com/pasteq7/selecta/compare/v0.5.0...v0.5.1
 [0.5.0]: https://github.com/pasteq7/selecta/compare/v0.4.1...v0.5.0
