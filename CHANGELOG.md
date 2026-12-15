@@ -11,12 +11,11 @@ Leave out empty groups. One user-visible change per line, written for users; the
 
 ## [Unreleased]
 
-### Added
-
-- Settings > Storage also shows how much space your music takes, in its own folders outside the profile.
+## [0.4.1] - 2026-12-15
 
 ### Changed
 
+- Settings > Storage also shows how much space your music takes, in its own folders outside the profile.
 - Settings > Storage opens at once with the last figures, and measures in a fraction of a second instead of several.
 - Program runs import straight from their working folder, without a copy in Selecta's profile: faster, and less disk used.
 - Next and Previous answer about three times faster: the library moves to the new track in under a second instead of nearly two.
@@ -54,5 +53,6 @@ Leave out empty groups. One user-visible change per line, written for users; the
 - A scan that stops unexpectedly no longer blocks every later rescan until Selecta restarts.
 - An open album's cover follows a long tracklist to its last row; its reflection fades out instead of stopping the cover early.
 
-[Unreleased]: https://github.com/pasteq7/selecta/compare/v0.4.0...HEAD
+[Unreleased]: https://github.com/pasteq7/selecta/compare/v0.4.1...HEAD
+[0.4.1]: https://github.com/pasteq7/selecta/compare/v0.4.0...v0.4.1
 [0.4.0]: https://github.com/pasteq7/selecta/compare/v0.3.2...v0.4.0
