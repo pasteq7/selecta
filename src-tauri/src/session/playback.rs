@@ -4,6 +4,7 @@ use super::*;
 impl Session {
     pub(super) fn close_engine(&mut self) -> Result<()> {
         self.armed = None;
+        self.skip_fade_in = None;
         if let Some(mut e) = self.engine.take() {
             e.shutdown()?;
         }
@@ -26,10 +27,31 @@ impl Session {
         playing: bool,
         position: f64,
     ) -> Result<()> {
-        let file = query::playback_file(lib, id)?;
-        let current = query::track(lib, id)?;
         let target = self.level();
         let dips = self.dips();
+        // Short fade out/in when switching away from a track that is still
+        // sounding (skips, picks); natural end-of-track advances stay untouched.
+        let mut faded = false;
+        self.disarm();
+        // A fade-in still running from the last skip ends here: this one fades out from where it got to.
+        self.skip_fade_in = None;
+        // The next file is found and opened while the playing track fades out: on a cold disk
+        // that takes about as long as the fade, which is mostly waiting.
+        let engine = &mut self.engine;
+        let read = std::thread::scope(|scope| {
+            let reading = scope.spawn(|| -> Result<_> {
+                Ok((query::playback_file(lib, id)?, query::track(lib, id)?))
+            });
+            if let Some(e) = engine.as_mut() {
+                if dips && target > 0. && e.audible() {
+                    // Start from the live volume: a track-end fade may already have lowered it.
+                    let from = e.applied_volume().unwrap_or(target).min(target);
+                    faded = e.ramp(from, 0., FADE_OUT_MS).is_ok();
+                }
+            }
+            reading.join()
+        });
+        let (file, current) = read.map_err(|_| "Track could not be read")??;
         let gain = self.gain_mode();
         let (preamp, clip) = (self.settings.gain_preamp, self.settings.gain_clip);
         let eq = self.eq_settings(&self.equalizer.settings);
@@ -37,16 +59,7 @@ impl Session {
         let buffer = self.settings.audio_buffer_ms;
         let measured = self.measured_gain(Some(&file));
         let crossfeed = self.crossfeed_profile();
-        // Short fade out/in when switching away from a track that is still
-        // sounding (skips, picks); natural end-of-track advances stay untouched.
-        let mut faded = false;
-        self.disarm();
         if let Some(e) = self.engine.as_mut() {
-            if dips && target > 0. && e.audible() {
-                // Start from the live volume: a track-end fade may already have lowered it.
-                let from = e.applied_volume().unwrap_or(target).min(target);
-                faded = e.ramp(from, 0., FADE_OUT_MS).is_ok();
-            }
             // A skip during playback keeps the output running (silent) while the next file
             // opens: pausing stops the WASAPI stream for the whole load, and Bluetooth
             // headsets then stutter for seconds while the link restarts.
@@ -97,7 +110,9 @@ impl Session {
         if faded && playing {
             e.volume(0.)?;
             e.pause(false)?;
-            e.ramp(0., target, FADE_IN_MS)?;
+            // The pump brings the volume up (`skip_fade_step`), so the skip answers as soon as
+            // the new track plays instead of after its fade-in.
+            self.skip_fade_in = Some(Instant::now());
         } else {
             e.pause(!playing)?;
         }

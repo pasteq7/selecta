@@ -19,12 +19,15 @@ Leave out empty groups. One user-visible change per line, written for users; the
 
 - Settings > Storage opens at once with the last figures, and measures in a fraction of a second instead of several.
 - Program runs import straight from their working folder, without a copy in Selecta's profile: faster, and less disk used.
+- Next and Previous answer about three times faster: the library moves to the new track in under a second instead of nearly two.
+- Jumping to the playing track cross-fades in place, and the scrollbar glides to its new position instead of vanishing.
 
 ### Fixed
 
 - Stats no longer counts a CUE image's size once per track, which overstated the space your music takes on disk.
 - Leftover copies of program runs no longer pile up under "Other" in Settings > Storage; Selecta clears old ones at startup.
 - Scrolling the library with the mouse wheel or touchpad no longer stops short when more rows load.
+- Changing track no longer sometimes sends the library back to the previous track for a moment.
 
 ## [0.4.0] - 2026-12-14
 

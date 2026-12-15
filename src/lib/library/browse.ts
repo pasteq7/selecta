@@ -89,7 +89,6 @@ export async function reveal(id: number, clear = false, ensureAlbum = false, fre
   lib.windowGeneration++;
   lib.loadingWindow = false;
   lib.movingWindow = false;
-  const before = { offset: lib.offset, view: lib.view };
   // An open playlist stays open: following playback (shuffled or not) never swaps it for the album grid.
   if (!clear && lib.playlistId !== null) ensureAlbum = false;
   if (ensureAlbum && lib.view !== 'albums') {
@@ -147,12 +146,17 @@ export async function reveal(id: number, clear = false, ensureAlbum = false, fre
       return true;
     }
     // Far away: fade through instead of racing past rows or swapping windows in view.
-    const down =
-      lib.view !== before.view || at.offset !== before.offset
-        ? at.offset >= before.offset
-        : (row?.getBoundingClientRect().top ?? Infinity) > 0;
     lib.jumping = true;
-    await fadeThrough(shown ? document.querySelector<HTMLElement>('.results') : null, down, async () => {
+    await fadeThrough(shown ? document.querySelector<HTMLElement>('.results') : null, async () => {
+      // The album's tracks are fetched alongside the window, not after it: locate already named the album. Only
+      // its first rows are certain without the album's size, which arrives with the window.
+      let early: { start: number; page: Promise<Page> } | undefined;
+      // Folders open non-recursive, which is only set once the folder is found; they fetch as before.
+      if (needsLoad && at.groupKey && at.inlineOffset < 100 && lib.view !== 'folders') {
+        const page = albumTracks(at.groupKey, 0, () => !current());
+        page.catch(() => {}); // Awaited by expand, or dropped when the jump moves on.
+        early = { start: 0, page };
+      }
       if (needsLoad) {
         if (fresh) {
           lib.expanded = null;
@@ -161,7 +165,28 @@ export async function reveal(id: number, clear = false, ensureAlbum = false, fre
         }
         // A third of the window before the track, so the rows just above it are already there.
         lib.offset = align(at.offset - Math.floor(windowCount() / 3));
-        await load(false, clear ? 'reveal current track' : 'follow playing track');
+        // The album opens with the window, not in a second pass with loading rows in between.
+        const key = at.groupKey;
+        const opening =
+          early && key
+            ? early.page.then(
+                (tracks) => (page: Page) => {
+                  if (!current() || !page.groups.some((g) => g.key === key)) return;
+                  lib.inlineRequest++;
+                  lib.recursive = false;
+                  lib.expanded = key;
+                  lib.inlineOffset = early.start;
+                  lib.inline = tracks;
+                  lib.inlineLoading = false;
+                  lib.inlineError = '';
+                },
+                () => null
+              )
+            : undefined;
+        await load(false, clear ? 'reveal current track' : 'follow playing track', performance.now(), {
+          with: opening,
+          settle: false,
+        });
       }
       if (!current()) return;
       if (at.groupKey) {
@@ -174,7 +199,7 @@ export async function reveal(id: number, clear = false, ensureAlbum = false, fre
             at.inlineOffset >= lib.inlineOffset + lib.inline.tracks.length)
         ) {
           lib.recursive = false;
-          await expand(target, at.inlineOffset);
+          await expand(target, at.inlineOffset, early);
         }
       }
       if (!current()) return;
@@ -484,7 +509,14 @@ export async function fetchWindow(start: number, node: HTMLElement) {
   }
 }
 
-export async function load(reset = false, action = 'browse', began = performance.now()) {
+// `with`: a jump's open album, applied in the same update as the window so the grid lays out once, already open.
+// `settle: false`: the caller waits for the layout itself.
+export async function load(
+  reset = false,
+  action = 'browse',
+  began = performance.now(),
+  { with: alongside, settle = true }: { with?: Promise<((page: Page) => void) | null>; settle?: boolean } = {}
+) {
   lib.windowGeneration++;
   lib.loadingWindow = false;
   lib.movingWindow = false;
@@ -517,8 +549,11 @@ export async function load(reset = false, action = 'browse', began = performance
     }
 
     if (cancelled()) return;
+    const open = alongside ? await alongside : null;
+    if (cancelled()) return;
     lib.page = result;
     lib.loading = false;
+    open?.(result);
     await tick();
     // Measured at once so the spacers are in place for whoever restores a scroll position next.
     const node = document.querySelector<HTMLElement>('.results');
@@ -528,7 +563,8 @@ export async function load(reset = false, action = 'browse', began = performance
       if (reset) node.scrollTop = lib.libraryScroll = 0;
       await tick();
     }
-    await new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
+    if (settle)
+      await new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
     lib.pumpWindow?.();
   } catch (e) {
     if (lib.active && id === lib.browseEpoch) {
@@ -656,12 +692,22 @@ export async function synchronizeCollection() {
 }
 
 export function scope(group: Group): GroupFilter {
-  return lib.view === 'folders'
-    ? { kind: 'folder', id: Number(group.key), recursive: lib.recursive }
-    : { kind: lib.view === 'artists' ? 'artist' : 'album', key: group.key };
+  return scopeOf(group.key);
+}
+const scopeOf = (key: string): GroupFilter =>
+  lib.view === 'folders'
+    ? { kind: 'folder', id: Number(key), recursive: lib.recursive }
+    : { kind: lib.view === 'artists' ? 'artist' : 'album', key };
+// The tracks of an album about to open, from `start`: one shape for expand and for a jump that fetches them early.
+function albumTracks(key: string, start: number, cancelled: () => boolean) {
+  const req = request(scopeOf(key), start, null);
+  req.view = 'tracks';
+  req.sort = 'album';
+  return libraryWindow(req, 150, cancelled);
 }
 
-export async function expand(group: Group, at = 0) {
+// `early`: the album's tracks already asked for (a jump fetches them alongside the window), used when from the same row.
+export async function expand(group: Group, at = 0, early?: { start: number; page: Promise<Page> }) {
   if (lib.view === 'albums') {
     const id = ++lib.inlineRequest;
     const previous = lib.expanded === group.key ? lib.inline : null;
@@ -682,10 +728,9 @@ export async function expand(group: Group, at = 0) {
     }
     const start = group.count <= 150 ? 0 : Math.max(0, Math.floor((at - 50) / 50) * 50);
     try {
-      const req = request(scope(group), start, null);
-      req.view = 'tracks';
-      req.sort = 'album';
-      const result = await libraryWindow(req, 150, () => !lib.active || id !== lib.inlineRequest);
+      const result = await (early?.start === start
+        ? early.page
+        : albumTracks(group.key, start, () => !lib.active || id !== lib.inlineRequest));
       const tracks = result.tracks;
       clearTimeout(hold);
       if (lib.active && id === lib.inlineRequest) {

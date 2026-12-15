@@ -427,7 +427,12 @@
   let queueRevision = -1;
   let lastModes = '';
   let lastFav: boolean | null = null;
+  // A status update taken before a skip can arrive after the skip's reply; applied, it showed the old track again
+  // and sent the collection back to it and forward once more.
+  let order = 0;
   function apply(next: Session, skipped = false) {
+    if (next.order < order) return;
+    order = next.order;
     session = next;
     currentAlbum = next.preview ? null : (next.current?.albumKey ?? null);
     const id = next.current?.id ?? null;

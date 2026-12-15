@@ -276,7 +276,8 @@ impl Player {
         let id = self.seq;
         writeln!(self.pipe, "{}", json!({"command":command,"request_id":id}))
             .map_err(|e| e.to_string())?;
-        let until = Instant::now() + Duration::from_secs(3);
+        let sent = Instant::now();
+        let until = sent + Duration::from_secs(3);
         loop {
             while let Some(end) = self.pending.iter().position(|b| *b == b'\n') {
                 let line: Vec<_> = self.pending.drain(..=end).collect();
@@ -334,7 +335,17 @@ impl Player {
                     return Err("mpv IPC response exceeded bound".into());
                 }
             } else {
-                std::thread::sleep(Duration::from_millis(5));
+                // mpv usually answers in well under a millisecond, so look again almost at once and
+                // back off only for a slow reply (a file opening). A fixed 5 ms wait made every
+                // request cost 5 ms: a status read (ten requests) took 50, a fade's steps ran long.
+                let waited = sent.elapsed();
+                if waited < Duration::from_millis(2) {
+                    std::thread::yield_now();
+                } else if waited < Duration::from_millis(50) {
+                    std::thread::sleep(Duration::from_millis(1));
+                } else {
+                    std::thread::sleep(Duration::from_millis(5));
+                }
             }
         }
     }
@@ -362,12 +373,17 @@ impl Player {
         self.ramp_steps(from, to, ms, 16)
     }
     /// Like `ramp` with a chosen step count; fewer steps keep short fades quick.
+    /// Steps keep to the clock, so the time each request takes does not lengthen the ramp.
     pub fn ramp_steps(&mut self, from: f64, to: f64, ms: u64, steps: u64) -> Result<(), String> {
+        let began = Instant::now();
         for i in 1..=steps {
             let v = (from + (to - from) * i as f64 / steps as f64).clamp(0., 100.);
             self.request(json!(["set_property", "volume", v]))?;
             if i < steps {
-                std::thread::sleep(Duration::from_millis(ms / steps));
+                let due = began + Duration::from_millis(ms * i / steps);
+                if let Some(left) = due.checked_duration_since(Instant::now()) {
+                    std::thread::sleep(left);
+                }
             }
         }
         self.applied_volume = Some(to.clamp(0., 100.));

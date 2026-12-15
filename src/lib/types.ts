@@ -158,6 +158,8 @@ export type EqView = {
   response: [number, number][];
 };
 export type Session = {
+  /** Rises with every snapshot in the order the player changed; an older one arriving late is ignored. */
+  order: number;
   equalizerEnabled: boolean;
   player: Player;
   current: Track | null;

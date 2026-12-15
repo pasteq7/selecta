@@ -25,10 +25,30 @@ impl Session {
             self.settings.volume
         }
     }
+    /// One step of a skip's fade-in (started by `load`): the volume follows the share of
+    /// `FADE_IN_MS` gone by, up to the live level, so a volume change on the way is kept.
+    pub(super) fn skip_fade_step(&mut self) {
+        let Some(began) = self.skip_fade_in else {
+            return;
+        };
+        let share = (began.elapsed().as_secs_f64() * 1000. / FADE_IN_MS as f64).min(1.);
+        let target = self.level();
+        let Some(e) = self.engine.as_mut() else {
+            self.skip_fade_in = None;
+            return;
+        };
+        // A failed step ends the fade at full level; the tick reports a broken engine.
+        if share >= 1. || e.volume(target * share).is_err() {
+            self.skip_fade_in = None;
+            let _ = e.volume(target);
+        }
+    }
     /// Moves the engine to `level()` after a volume or mute change. A jump in one go clicks,
     /// so audible changes glide in steps of at most ~1.5% over a few milliseconds. While a
     /// track fade is running the tick applies the new level (scaled by the fade) instead.
     pub(super) fn glide_to_level(&mut self) -> Result<()> {
+        // A volume change during a skip's fade-in glides from where the fade has got to.
+        self.skip_fade_in = None;
         if self.fading {
             return Ok(());
         }
@@ -116,6 +136,7 @@ impl Session {
             self.measured_gain(self.file.as_ref())
         };
         self.fading = false;
+        self.skip_fade_in = None;
         // The queued next entry carries the old gain; it is handed over again near the end.
         self.disarm();
         let Some(e) = self.engine.as_mut() else {

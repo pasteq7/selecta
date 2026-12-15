@@ -46,12 +46,15 @@ impl Session {
             Action::Seek { seconds } => {
                 let target = self.level();
                 let dips = self.dips();
+                // A seek right after a skip ends its fade-in: the dip starts from where it got to.
+                self.skip_fade_in = None;
                 let e = self.engine.as_mut().ok_or("Nothing is playing")?;
+                let from = e.applied_volume().unwrap_or(target).min(target);
                 // Brief dip around the jump so the waveform isn't cut mid-cycle.
                 let faded = dips
                     && target > 0.
                     && e.audible()
-                    && e.ramp_steps(target, 0., SEEK_FADE_MS, SEEK_FADE_STEPS)
+                    && e.ramp_steps(from, 0., SEEK_FADE_MS, SEEK_FADE_STEPS)
                         .is_ok();
                 let result = e.seek(seconds);
                 if faded {

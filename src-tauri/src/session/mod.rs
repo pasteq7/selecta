@@ -23,6 +23,8 @@ const SEEK_FADE_MS: u64 = 24;
 const SEEK_FADE_STEPS: u64 = 4;
 /// Tick interval while Fade between tracks is changing the volume.
 const FADE_TICK_MS: u64 = 20;
+/// Step of a skip's fade-in: `FADE_IN_MS` in 16 steps, as fine as the blocking ramp it replaces.
+const SKIP_FADE_STEP_MS: u64 = FADE_IN_MS / 16;
 /// How close to the end the next track is handed to mpv for a gapless join.
 const GAPLESS_ARM_SECS: f64 = 20.;
 #[cfg(test)]
@@ -194,12 +196,19 @@ pub struct Session {
     fading: bool,
     /// A fade is changing the volume while audio plays: the pump ticks every `FADE_TICK_MS`.
     quick_tick: bool,
+    /// A skip's fade-in, run by the pump after the command has answered: when it began.
+    skip_fade_in: Option<Instant>,
+    /// Snapshots taken so far (`Snapshot::order`).
+    snapshots: u64,
     /// Tracks Liked only lets playback reach, as of the last play (the whole queue when off).
     playable: usize,
 }
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Snapshot {
+    /// Rises with every snapshot, in the order the player changed (each is taken under its lock): a status update
+    /// that reaches the page after a newer reply is older, and the page ignores it.
+    pub order: u64,
     pub player: player::Snapshot,
     pub current: Option<query::Track>,
     pub selection_count: usize,
@@ -426,6 +435,8 @@ impl Session {
             fade_in: false,
             fading: false,
             quick_tick: false,
+            skip_fade_in: None,
+            snapshots: 0,
             playable: 0,
         }
     }
@@ -603,7 +614,9 @@ impl Session {
             p.position = self.settings.position;
             p.duration = self.current.as_ref().map_or(0., |t| t.duration);
         }
+        self.snapshots += 1;
         Ok(Snapshot {
+            order: self.snapshots,
             player: p,
             current: self.current.clone(),
             selection_count: self.ids.len(),
@@ -736,7 +749,11 @@ impl Session {
             while !stop.load(Ordering::Relaxed) {
                 let mut wait = 200;
                 if let Ok(mut s) = session.lock() {
-                    if let Err(e) = s.tick(&lib) {
+                    // A skip's fade-in steps on its own: the full tick waits until it is done.
+                    if s.skip_fade_in.is_some() {
+                        s.skip_fade_step();
+                        wait = SKIP_FADE_STEP_MS;
+                    } else if let Err(e) = s.tick(&lib) {
                         s.report(format!("Playback interrupted: {e}. Press Play to recover."));
                         if let Some(preview) = s.preview.take() {
                             s.settings.position = preview.position;

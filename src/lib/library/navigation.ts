@@ -288,7 +288,7 @@ export async function showLibrary() {
   // On screen, the playlist fades out and the library fades in already in place: the grid, its open album and
   // its scroll position are rebuilt while the list is invisible.
   const shown = lib.screen === 'library' ? document.querySelector<HTMLElement>('.results') : null;
-  await fadeThrough(shown, true, async () => {
+  await fadeThrough(shown, async () => {
     if (token !== lib.genreNav) return;
     resetFocus();
     lib.screen = 'library';

@@ -116,8 +116,28 @@ export function slideHighlight(from: Element | null, to: Element | null) {
 
 // A still copy of the list laid exactly over it, for the old view to stay up while the real list moves underneath.
 // It loses the `results` class and ids so nothing that looks up the live list or its rows ever finds the copy.
+// Only what is on screen is copied in full: an album, row or track out of sight keeps its box, emptied, so everything
+// stays in place while the copy costs a screenful of layout and paint instead of the whole window.
+const copiedWhole = '.album-grid > *, tr, .album-track';
 function freeze(scroller: HTMLElement) {
+  const view = scroller.getBoundingClientRect();
+  // Boxes are measured on screen, where the list's zoom applies; heights set in CSS are before it.
+  const zoom = view.height / Math.max(1, scroller.offsetHeight);
+  const parts = scroller.querySelectorAll<HTMLElement>(copiedWhole);
   const copy = scroller.cloneNode(true) as HTMLElement;
+  const copies = copy.querySelectorAll<HTMLElement>(copiedWhole);
+  parts.forEach((part, at) => {
+    const box = part.getBoundingClientRect();
+    const twin = copies[at];
+    const above = box.bottom <= view.top;
+    if (!twin || (!above && box.top < view.bottom)) return;
+    // Rows (tracks, an open album's tracks) empty only below the screen: above it their rounding would move the rows
+    // in sight apart from the albums, which the one shift below lines up.
+    if (above && !part.parentElement?.classList.contains('album-grid')) return;
+    twin.replaceChildren();
+    twin.style.boxSizing = 'border-box';
+    twin.style.height = twin.style.minHeight = `${box.height / zoom}px`;
+  });
   copy.classList.remove('results', 'loading');
   copy.removeAttribute('id');
   copy.querySelectorAll('[id]').forEach((node) => node.removeAttribute('id'));
@@ -135,51 +155,111 @@ function freeze(scroller: HTMLElement) {
     pointerEvents: 'none',
     transition: 'none',
   });
+  // The covers are decoded already: painted with the copy, never a blank frame while a copy re-decodes.
+  copy.querySelectorAll('img').forEach((img) => (img.decoding = 'sync'));
   scroller.after(copy);
   copy.scrollTop = scroller.scrollTop;
   copy.scrollLeft = scroller.scrollLeft;
+  // Emptied boxes above the screen round a little differently: a fraction of a pixel, which scrolling cannot take
+  // (it moves in whole screen pixels), so the copy's content is shifted by it to line up with one visible album or row.
+  const all = [...parts];
+  const at = all.findIndex((part) => {
+    const box = part.getBoundingClientRect();
+    return box.bottom > view.top && box.top < view.bottom;
+  });
+  const drift =
+    at >= 0 && copies[at] ? copies[at].getBoundingClientRect().top - all[at].getBoundingClientRect().top : 0;
+  if (Math.abs(drift) > 0.01)
+    for (const child of copy.children) (child as HTMLElement).style.translate = `0 ${-drift / zoom}px`;
   return copy;
+}
+
+// The scrollbar while the list fades through. The copy has none and the list's own is hidden with it, so an empty
+// scroller of the same size lies over them: it draws the same native thumb (same styles, same scroll height) and,
+// being empty, can be scrolled without moving any rows. It holds the old place while the list moves, then scrolls to
+// the new one as the list fades in, so the thumb glides there instead of vanishing and reappearing.
+function thumbStandIn(scroller: HTMLElement) {
+  const bar = document.createElement('div');
+  const room = document.createElement('div');
+  bar.append(room);
+  bar.inert = true;
+  bar.setAttribute('aria-hidden', 'true');
+  Object.assign(bar.style, {
+    position: 'absolute',
+    top: `${scroller.offsetTop}px`,
+    left: `${scroller.offsetLeft}px`,
+    width: `${scroller.offsetWidth}px`,
+    height: `${scroller.offsetHeight}px`,
+    margin: '0',
+    overflowX: 'hidden',
+    overflowY: 'scroll',
+    pointerEvents: 'none',
+  });
+  room.style.height = `${scroller.scrollHeight}px`;
+  return { bar, room };
+}
+function glideThumb(stand: { bar: HTMLElement; room: HTMLElement }, scroller: HTMLElement, duration: number) {
+  stand.room.style.height = `${scroller.scrollHeight}px`;
+  const from = stand.bar.scrollTop;
+  const began = performance.now();
+  return new Promise<void>((resolve) => {
+    const step = (now: number) => {
+      const t = Math.min(1, (now - began) / duration);
+      // Read each frame: a reader who scrolls during the glide is followed, not left behind.
+      stand.bar.scrollTop = from + (scroller.scrollTop - from) * (1 - (1 - t) ** 3);
+      if (t < 1) requestAnimationFrame(step);
+      else resolve();
+    };
+    requestAnimationFrame(step);
+  });
 }
 
 let crossing = 0;
 let cover: HTMLElement | null = null;
-// Far jumps keep the old view up while the list moves behind it, then cross-fade straight to the new place,
-// each drifting along the travel direction, so the eye never sees rows race past, windows being replaced, or an empty list.
-export async function fadeThrough(scroller: HTMLElement | null, down: boolean, move: () => Promise<void>) {
+let standIn: HTMLElement | null = null;
+// Far jumps keep the old view up while the list moves behind it, then cross-fade straight to the new place, so the eye
+// never sees rows race past, windows being replaced, or an empty list. A plain fade: a slide along the way read as the
+// collection being pushed.
+export async function fadeThrough(scroller: HTMLElement | null, move: () => Promise<void>) {
   if (!scroller || reducedMotion()) return move();
   const run = ++crossing;
-  const drift = down ? 10 : -10;
   // A newer jump replaces an older one still in flight: its copy goes, and only the newest one fades in.
   cover?.remove();
+  standIn?.remove();
   const still = (cover = freeze(scroller));
+  const stand = thumbStandIn(scroller);
+  standIn = stand.bar;
+  still.after(stand.bar);
+  stand.bar.scrollTop = scroller.scrollTop;
+  // The list's own thumb stays out of sight until the stand-in has glided onto it.
+  scroller.style.scrollbarColor = 'transparent transparent';
   const hide = scroller.animate([{ opacity: 0 }, { opacity: 0 }], { duration: 1, fill: 'forwards' });
   try {
     await move();
   } finally {
     if (run === crossing) {
-      scroller.animate(
-        [
-          { opacity: 0, transform: `translateY(${drift}px)` },
-          { opacity: 1, transform: 'none' },
-        ],
-        {
-          duration: 240,
-          easing: 'cubic-bezier(0.2, 0.8, 0.2, 1)',
-        }
-      );
-      const out = still.animate(
-        [
-          { opacity: 1, transform: 'none' },
-          { opacity: 0, transform: `translateY(${-drift}px)` },
-        ],
-        { duration: 200, easing: 'ease-in', fill: 'forwards' }
-      );
+      scroller.animate([{ opacity: 0 }, { opacity: 1 }], {
+        duration: 240,
+        easing: 'cubic-bezier(0.2, 0.8, 0.2, 1)',
+      });
+      const out = still.animate([{ opacity: 1 }, { opacity: 0 }], {
+        duration: 200,
+        easing: 'ease-in',
+        fill: 'forwards',
+      });
       void out.finished
         .catch(() => {})
         .then(() => {
           still.remove();
           if (cover === still) cover = null;
         });
+      void glideThumb(stand, scroller, 240).then(() => {
+        // A newer jump has its own stand-in and keeps the list's thumb hidden.
+        if (standIn !== stand.bar) return;
+        scroller.style.scrollbarColor = '';
+        stand.bar.remove();
+        standIn = null;
+      });
     }
     hide.cancel();
   }

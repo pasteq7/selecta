@@ -406,7 +406,7 @@
   async function closeFar(key: string | null) {
     fading = true;
     try {
-      await fadeThrough(grid.closest<HTMLElement>('.results'), false, async () => {
+      await fadeThrough(grid.closest<HTMLElement>('.results'), async () => {
         onclose();
         await tick();
         // The band leaves and the rows below it close up before the tile is placed.

@@ -157,6 +157,9 @@ pub struct Library {
     pub directory_stamps: Mutex<std::collections::HashMap<(i64, i64), std::time::SystemTime>>,
     artwork_jobs: std::sync::mpsc::SyncSender<String>,
     artwork_pending: Mutex<std::collections::HashSet<String>>,
+    /// Covers whose upgrade is known done this session, so browsing never reads their marker
+    /// files again: checking a page of 150 covers on disk took ~300 ms.
+    artwork_checked: Mutex<std::collections::HashSet<String>>,
     connections: Arc<crate::sqlite::Pool>,
 }
 impl Library {
@@ -185,6 +188,7 @@ impl Library {
             directory_stamps: Mutex::new(std::collections::HashMap::new()),
             artwork_jobs,
             artwork_pending: Mutex::new(std::collections::HashSet::new()),
+            artwork_checked: Mutex::new(std::collections::HashSet::new()),
             connections: Arc::default(),
         });
         let db = lib.connect()?;
@@ -221,6 +225,11 @@ impl Library {
                 if crate::profile::reject_reparse(&checked).is_ok() {
                     let state: &[u8] = if result.is_ok() { b"checked" } else { b"retry" };
                     let _ = std::fs::write(checked, state);
+                }
+                if result.is_ok() {
+                    if let Ok(mut done) = lib.artwork_checked.lock() {
+                        done.insert(key.clone());
+                    }
                 }
                 if let Ok(mut pending) = lib.artwork_pending.lock() {
                     pending.remove(&key);
@@ -424,20 +433,32 @@ impl Library {
         artwork::read(&self.art_dir, key)
     }
     pub fn queue_artwork_upgrade(&self, key: &str) {
-        if !artwork::valid_key(key) {
+        if !artwork::valid_key(key)
+            || self
+                .artwork_checked
+                .lock()
+                .is_ok_and(|done| done.contains(key))
+        {
             return;
         }
         // A master-format marker cannot prove that every album using those
         // bytes has had its source candidates inspected.
         let checked = self.art_dir.join(format!("{key}.upgrade-v3"));
-        if crate::profile::reject_reparse(&checked).is_err()
-            || std::fs::read(&checked).is_ok_and(|state| state == b"checked")
-            || checked
-                .metadata()
-                .and_then(|m| m.modified())
-                .ok()
-                .and_then(|t| t.elapsed().ok())
-                .is_some_and(|d| d < Duration::from_secs(300))
+        if crate::profile::reject_reparse(&checked).is_err() {
+            return;
+        }
+        if std::fs::read(&checked).is_ok_and(|state| state == b"checked") {
+            if let Ok(mut done) = self.artwork_checked.lock() {
+                done.insert(key.to_owned());
+            }
+            return;
+        }
+        if checked
+            .metadata()
+            .and_then(|m| m.modified())
+            .ok()
+            .and_then(|t| t.elapsed().ok())
+            .is_some_and(|d| d < Duration::from_secs(300))
         {
             return;
         }

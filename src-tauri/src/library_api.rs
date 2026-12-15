@@ -495,15 +495,19 @@ pub async fn browse_library(
     let lib = state.lib.clone();
     blocking(move || {
         let page = library::query::browse(&lib, request)?;
-        // Browser image-cache hits never reach the custom image protocol.
-        for key in page
+        // Browser image-cache hits never reach the custom image protocol. Checked after the
+        // reply leaves: a cover not yet known checked costs a few file reads.
+        let keys: std::collections::BTreeSet<String> = page
             .tracks
             .iter()
-            .filter_map(|t| t.art_key.as_deref())
-            .chain(page.groups.iter().filter_map(|g| g.art_key.as_deref()))
-        {
-            lib.queue_artwork_upgrade(key);
-        }
+            .filter_map(|t| t.art_key.clone())
+            .chain(page.groups.iter().filter_map(|g| g.art_key.clone()))
+            .collect();
+        tauri::async_runtime::spawn_blocking(move || {
+            for key in &keys {
+                lib.queue_artwork_upgrade(key);
+            }
+        });
         Ok(page)
     })
     .await
