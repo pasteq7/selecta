@@ -3,6 +3,7 @@
   import { slide } from 'svelte/transition';
   import { invoke } from '@tauri-apps/api/core';
   import Icon from './Icon.svelte';
+  import SmartPopularity from './SmartPopularity.svelte';
   import StarRating from './StarRating.svelte';
   import { emptyFilter, message, type Playlist } from './lib/types';
   import { lib } from './lib/library/store.svelte';
@@ -20,13 +21,15 @@
     | 'year'
     | 'rating'
     | 'quality'
+    | 'popularity'
     | 'never'
     | 'often'
     | 'rarely'
     | 'recent'
     | 'lately'
     | 'added';
-  type Order = 'album' | 'artist' | 'title' | 'year' | 'added' | 'plays' | 'lastPlayed' | 'leastRecent' | 'random';
+  type Order =
+    'album' | 'artist' | 'title' | 'year' | 'added' | 'plays' | 'lastPlayed' | 'leastRecent' | 'popular' | 'random';
 
   const kinds: { kind: Kind; chip: string; group: 'Music' | 'Listening' }[] = [
     { kind: 'liked', chip: 'Liked', group: 'Music' },
@@ -36,6 +39,7 @@
     { kind: 'year', chip: 'Years', group: 'Music' },
     { kind: 'rating', chip: 'Rating', group: 'Music' },
     { kind: 'quality', chip: 'Quality', group: 'Music' },
+    { kind: 'popularity', chip: 'Popularity', group: 'Music' },
     { kind: 'added', chip: 'Added recently', group: 'Listening' },
     { kind: 'recent', chip: 'Played recently', group: 'Listening' },
     { kind: 'lately', chip: 'Not played lately', group: 'Listening' },
@@ -59,6 +63,7 @@
     ['plays', 'Most played'],
     ['lastPlayed', 'Recently played'],
     ['leastRecent', 'Longest unplayed'],
+    ['popular', 'Most popular'],
     ['random', 'Shuffled'],
   ];
   const periods: [number, string][] = [
@@ -74,6 +79,11 @@
     ['hires', 'Hi-res'],
     ['lossy', 'Lossy'],
   ];
+  // Where a track stands on its own album, by Deezer's scores (library/popularity.rs).
+  const standings: [string, string][] = [
+    ['top', 'top tracks'],
+    ['deep', 'deep cuts'],
+  ];
 
   let name = $state(''),
     active = $state<Kind[]>([]),
@@ -84,6 +94,8 @@
     yearTo = $state(''),
     rating = $state(4),
     quality = $state('lossless'),
+    standing = $state('top'),
+    rescored = $state(0),
     often = $state(5),
     rarely = $state(2),
     recent = $state(30),
@@ -144,6 +156,20 @@
       limit: 100,
     },
     { name: 'Never played', hint: 'Still waiting for you', rules: ['never'], order: 'random' },
+    {
+      name: 'Hits I missed',
+      hint: 'Top tracks you never played',
+      rules: ['popularity', 'never'],
+      set: () => (standing = 'top'),
+      order: 'popular',
+    },
+    {
+      name: 'Deep cuts I love',
+      hint: 'Liked, but least popular on their album',
+      rules: ['liked', 'popularity'],
+      set: () => (standing = 'deep'),
+      order: 'random',
+    },
   ];
   function start(s: Starter) {
     active = [...s.rules];
@@ -183,6 +209,7 @@
     playedDays: has('recent') ? recent : 0,
     unplayedDays: has('lately') ? lately : 0,
     addedDays: has('added') ? added : 0,
+    popularity: has('popularity') ? standing : null,
     order,
     limit: whole(limit),
   });
@@ -191,6 +218,8 @@
   let asked = 0;
   $effect(() => {
     const r = JSON.stringify(rules);
+    // Albums scored meanwhile can change what matches.
+    void rescored;
     if (!loaded) return;
     clearTimeout(timer);
     if (badNumber) {
@@ -243,6 +272,7 @@
           playedDays: number;
           unplayedDays: number;
           addedDays: number;
+          popularity?: string | null;
           order: Order;
           limit: number | null;
         }>('collection_action', { action: { kind: 'smartRules', id: playlist.id } });
@@ -256,6 +286,7 @@
         if (f.yearFrom || f.yearTo) (on.push('year'), (yearFrom = text(f.yearFrom)), (yearTo = text(f.yearTo)));
         if (Number(f.minRating) > 0) (on.push('rating'), (rating = Number(f.minRating)));
         if (f.quality) (on.push('quality'), (quality = String(f.quality)));
+        if (r.popularity) (on.push('popularity'), (standing = r.popularity));
         if (r.addedDays) (on.push('added'), (added = r.addedDays));
         if (r.playedDays) (on.push('recent'), (recent = r.playedDays));
         if (r.unplayedDays) (on.push('lately'), (lately = r.unplayedDays));
@@ -303,6 +334,19 @@
   <select aria-label={label} {value} onchange={(e) => set(Number(e.currentTarget.value))}>
     {#each periodChoices(value) as [d, l] (d)}<option value={d}>{l}</option>{/each}
   </select>
+{/snippet}
+{#snippet segments(choices: [string, string][], value: string, set: (v: string) => void, label: string)}
+  <span class="segments" role="radiogroup" aria-label={label}>
+    {#each choices as [v, l] (v)}<button
+        type="button"
+        role="radio"
+        aria-checked={value === v}
+        class:on={value === v}
+        onclick={() => set(v)}
+      >
+        {l}
+      </button>{/each}
+  </span>
 {/snippet}
 
 <svelte:window
@@ -396,21 +440,18 @@
                     clearable={false}
                     onchange={(n) => (rating = n)}
                   />
-                {:else if kind === 'quality'}<span>are</span><span
-                    class="segments"
-                    role="radiogroup"
-                    aria-label="Quality"
-                  >
-                    {#each qualities as [v, l] (v)}<button
-                        type="button"
-                        role="radio"
-                        aria-checked={quality === v}
-                        class:on={quality === v}
-                        onclick={() => (quality = v)}
-                      >
-                        {l}
-                      </button>{/each}
-                  </span>
+                {:else if kind === 'quality'}<span>are</span>{@render segments(
+                    qualities,
+                    quality,
+                    (v) => (quality = v),
+                    'Quality'
+                  )}
+                {:else if kind === 'popularity'}<span>are</span>{@render segments(
+                    standings,
+                    standing,
+                    (v) => (standing = v),
+                    'Popularity'
+                  )}<span>of their album</span>
                 {:else if kind === 'added'}<span>were added in the last</span>{@render period(
                     added,
                     (v) => (added = v),
@@ -494,6 +535,7 @@
             /><span>tracks</span>
           </label>
         </section>
+        {#if has('popularity') || order === 'popular'}<SmartPopularity onscored={() => rescored++} />{/if}
       </div>
 
       <footer>

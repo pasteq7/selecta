@@ -7,6 +7,7 @@
 use super::{query::Filter, *};
 use rusqlite::{params_from_iter, types::Value as Sql, OptionalExtension};
 use serde_json::{json, Value};
+use std::collections::HashMap;
 
 const MAX_DAYS: u32 = 36_500;
 const MAX_LIMIT: u32 = 10_000;
@@ -30,6 +31,8 @@ pub enum Order {
     LastPlayed,
     /// Longest unplayed first (never played leads).
     LeastRecent,
+    /// Highest saved Deezer score first, across the whole library; tracks without one come last.
+    Popular,
     /// Shuffled once per refill seed; "Refresh now" picks a new seed.
     Random,
 }
@@ -54,6 +57,10 @@ pub struct Rules {
     /// Added to the library within the last N days.
     #[serde(default)]
     pub added_days: u32,
+    /// Where the track stands on its own album, by the saved Deezer scores. Tracks without a
+    /// score never match.
+    #[serde(default)]
+    pub popularity: Option<popularity::Standing>,
     #[serde(default)]
     pub order: Order,
     /// At most this many tracks (after ordering).
@@ -92,6 +99,8 @@ fn order_sql(order: Order) -> &'static str {
         Order::Plays => "coalesce(s.plays,0) DESC,coalesce(s.last_played,0) DESC,t.id",
         Order::LastPlayed => "coalesce(s.last_played,0) DESC,t.id",
         Order::LeastRecent => "coalesce(s.last_played,0),t.album_key,t.disc,t.track,t.id",
+        // Sorted by score in `rows`: joined in SQL, 20,000 scores can take SQLite many seconds.
+        Order::Popular => "t.id",
         Order::Random => "(t.id*2654435761+?)%4294967291,t.id",
     }
 }
@@ -109,6 +118,17 @@ fn rows(db: &Connection, r: &Rules, seed: i64) -> Result<Vec<(i64, f64)>> {
         p.sql
     );
     let mut values = p.values;
+    let by_score = r.order == Order::Popular;
+    let scores = if by_score || r.popularity.is_some() {
+        popularity::library_scores(db, r.popularity)?
+    } else {
+        vec![]
+    };
+    if r.popularity.is_some() {
+        let ids: Vec<i64> = scores.iter().map(|s| s.0).collect();
+        sql.push_str(" AND t.id IN(SELECT value FROM json_each(?))");
+        values.push(Sql::Text(serde_json::to_string(&ids).map_err(err)?));
+    }
     let now: i64 = now().parse().unwrap_or(0);
     let mut add = |clause: &str, v: i64| {
         sql.push_str(" AND ");
@@ -138,16 +158,26 @@ fn rows(db: &Connection, r: &Rules, seed: i64) -> Result<Vec<(i64, f64)>> {
     if r.order == Order::Random {
         values.push(Sql::Integer(seed));
     }
-    sql.push_str(" LIMIT ?");
-    values.push(Sql::Integer(r.limit.unwrap_or(MAX_LIMIT).into()));
-    db.prepare(&sql)
+    let limit = r.limit.unwrap_or(MAX_LIMIT);
+    if !by_score {
+        sql.push_str(" LIMIT ?");
+        values.push(Sql::Integer(limit.into()));
+    }
+    let mut rows: Vec<(i64, f64)> = db
+        .prepare(&sql)
         .map_err(err)?
         .query_map(params_from_iter(&values), |row| {
             Ok((row.get(0)?, row.get::<_, Option<f64>>(1)?.unwrap_or(0.)))
         })
         .map_err(err)?
         .collect::<std::result::Result<_, _>>()
-        .map_err(err)
+        .map_err(err)?;
+    if by_score {
+        let scores: HashMap<i64, u32> = scores.into_iter().collect();
+        rows.sort_by_key(|(id, _)| std::cmp::Reverse(scores.get(id).copied().unwrap_or(0)));
+        rows.truncate(limit as usize);
+    }
+    Ok(rows)
 }
 
 pub fn initialize(db: &Connection) -> Result<()> {
@@ -362,9 +392,9 @@ pub fn freeze(lib: &Library, playlist: i64) -> Result<()> {
 mod tests {
     use super::*;
 
-    fn library() -> (Arc<Library>, PathBuf) {
+    fn library(name: &str) -> (Arc<Library>, PathBuf) {
         let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(format!(
-            "../.local/tests/smart-{}-{}",
+            "../.local/tests/smart-{name}-{}-{}",
             std::process::id(),
             now()
         ));
@@ -412,8 +442,65 @@ mod tests {
     }
 
     #[test]
+    fn popularity_rules_use_the_saved_scores() {
+        let (lib, dir) = library("popularity");
+        let db = lib.connect().unwrap();
+        // On one album 3 stands out and 4 is a deep cut; its scores for 1 (now on another album)
+        // and 99 (gone) must not count. 2 is alone on its album, so it is neither.
+        db.execute_batch(
+            "INSERT INTO library_tracks(id,root_id,folder_id,relative,path_key,folder_key,size,mtime,created,title,artist,album,album_artist,genre,format,metadata_status,album_key,edition,title_sort,artist_sort,album_sort,genre_sort,search_text,seen,removed,favorite,added_at) SELECT id+10,1,1,'x'||id,'x'||id,'',0,'','','x','a','b','a','Rock','wav','ok','big','','x','a','x','rock','x',1,0,0,0 FROM library_tracks WHERE id<4;
+            UPDATE library_tracks SET album_key='big' WHERE id IN(3,4);
+            INSERT INTO album_popularity VALUES('big','',0,'[[3,900],[4,100],[11,400],[12,410],[13,390],[1,800],[99,50]]'),('t2','',0,'[[2,950]]'),('t1','',0,'[]');",
+        )
+        .unwrap();
+        let pick = |rules: Rules| select(&db, &rules, 0).unwrap();
+        let rule = |standing, order| Rules {
+            popularity: Some(standing),
+            order,
+            ..Default::default()
+        };
+        use popularity::Standing::{Deep, Top};
+        assert_eq!(pick(rule(Top, Order::Popular)), vec![3]);
+        assert_eq!(pick(rule(Deep, Order::Popular)), vec![4]);
+        // Combined with other rules.
+        let liked = |standing| Rules {
+            filter: Filter {
+                genre: Some("Jazz".into()),
+                favorites_only: true,
+                ..Default::default()
+            },
+            min_plays: 1,
+            ..rule(standing, Order::Random)
+        };
+        assert_eq!(pick(liked(Deep)), vec![4]);
+        assert!(pick(liked(Top)).is_empty());
+        // The order alone keeps every track, the unscored ones last.
+        assert_eq!(
+            pick(Rules {
+                order: Order::Popular,
+                ..Default::default()
+            }),
+            vec![2, 3, 12, 11, 13, 4, 1]
+        );
+        assert_eq!(
+            pick(Rules {
+                order: Order::Popular,
+                limit: Some(2),
+                ..Default::default()
+            }),
+            vec![2, 3],
+            "the limit keeps the most popular"
+        );
+        // Rules saved before popularity existed still read.
+        let old: Rules = serde_json::from_str("{\"minPlays\":1,\"order\":\"plays\"}").unwrap();
+        assert_eq!(old.popularity, None);
+        drop(db);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
     fn smart_rules_fill_refill_and_refuse_edits() {
-        let (lib, dir) = library();
+        let (lib, dir) = library("rules");
         let liked_jazz = Rules {
             filter: Filter {
                 genre: Some("Jazz".into()),

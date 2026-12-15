@@ -1,7 +1,8 @@
 //! How popular an album's tracks are, from Deezer's track scores. Opt-in (`popular_tracks`): the
 //! artist and album name go to the fixed Deezer endpoints when an album opens, and the scores are
 //! kept per album. A second switch (`popular_library`) lets a background pass ask about every
-//! album. Scores only rank an album's tracks against each other; nothing here changes the library.
+//! album. An open album compares its own tracks; smart playlists also rank the whole library by the
+//! saved scores (`library_scores`). Nothing here changes the library.
 use super::*;
 use metadata_match::{
     album_summary, candidate_fit, deezer_search, deezer_tracks, locals, pair, similarity,
@@ -9,6 +10,7 @@ use metadata_match::{
 };
 use rusqlite::OptionalExtension;
 use serde_json::{json, Value};
+use std::collections::HashSet;
 
 /// Scores drift slowly, and an album Deezer lacks may appear later: ask again after a month.
 const FRESH_SECS: i64 = 30 * 24 * 3600;
@@ -36,8 +38,25 @@ pub struct Score {
     /// One of the album's standout tracks.
     pub top: bool,
 }
+impl Score {
+    /// Among the least popular third of an album with enough scored tracks to tell.
+    fn deep(&self) -> bool {
+        self.of >= MIN_TRACKS && self.place > self.of - self.of / 3
+    }
+}
+/// Where a track stands on its own album (a smart playlist rule).
+#[derive(Deserialize, Serialize, Clone, Copy, PartialEq, Debug)]
+#[serde(rename_all = "camelCase")]
+pub enum Standing {
+    /// One of the standout tracks, as marked in an open album.
+    Top,
+    /// Among the least popular third.
+    Deep,
+}
 #[derive(Debug, Default, PartialEq, Serialize)]
 pub struct Popularity {
+    /// The setting: an open album keeps room for the scores before they arrive.
+    pub on: bool,
     /// Most popular first; tracks without a score are left out.
     pub tracks: Vec<Score>,
     /// Nothing saved, or it is out of date: worth asking Deezer.
@@ -159,21 +178,60 @@ pub fn saved(lib: &Library, key: &str) -> Result<Popularity> {
         .map_err(err)?;
     let Some((review, fetched, body)) = row else {
         return Ok(Popularity {
+            on: true,
             tracks: vec![],
             ask: true,
         });
     };
     if review != track_review(&db, key)? {
         return Ok(Popularity {
+            on: true,
             tracks: vec![],
             ask: true,
         });
     }
     let scores: Vec<(i64, u32)> = serde_json::from_str(&body).unwrap_or_default();
     Ok(Popularity {
+        on: true,
         tracks: ranked(&scores),
         ask: unix() - fetched > FRESH_SECS,
     })
+}
+
+/// Saved (track id, Deezer score) pairs of the whole library, only those with `standing` when it is
+/// given. Deezer is never asked here, and the scores count whether or not albums show them, so
+/// switching that off does not empty a playlist. Scores saved under an album a track has since left
+/// are skipped.
+pub(super) fn library_scores(
+    db: &Connection,
+    standing: Option<Standing>,
+) -> Result<Vec<(i64, u32)>> {
+    let mut query = db
+        .prepare("SELECT p.scores,(SELECT json_group_array(t.id) FROM library_tracks t WHERE t.album_key=p.album_key AND t.removed=0) FROM album_popularity p WHERE p.scores<>'[]'")
+        .map_err(err)?;
+    let rows = query
+        .query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))
+        .map_err(err)?;
+    let mut out = vec![];
+    for row in rows {
+        let (scores, here) = row.map_err(err)?;
+        let scores: Vec<(i64, u32)> = serde_json::from_str(&scores).unwrap_or_default();
+        let here: HashSet<i64> = serde_json::from_str(&here).unwrap_or_default();
+        let wanted: Option<HashSet<i64>> = standing.map(|standing| {
+            ranked(&scores)
+                .iter()
+                .filter(|s| match standing {
+                    Standing::Top => s.top,
+                    Standing::Deep => s.deep(),
+                })
+                .map(|s| s.id)
+                .collect()
+        });
+        out.extend(scores.into_iter().filter(|(id, score)| {
+            *score > 0 && here.contains(id) && wanted.as_ref().is_none_or(|w| w.contains(id))
+        }));
+    }
+    Ok(out)
 }
 
 fn store(lib: &Library, key: &str, review: &str, scores: &[(i64, u32)]) -> Result<()> {

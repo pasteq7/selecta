@@ -16,7 +16,7 @@
   import { NOTCH, unfold } from './lib/albumTransition';
   import { largestCachedArtwork } from './lib/thumbnails';
   import { appearance } from './lib/appearance.svelte';
-  import { loadScores, popularTracks, type Score } from './lib/popularity.svelte';
+  import { AlbumScores, popularTracks, warmScores } from './lib/popularity.svelte';
   import TrackPopularity from './TrackPopularity.svelte';
   import { albumDr, duration, suspectLabels, type Group, type Page, type DiscBoundary } from './lib/types';
   let {
@@ -80,14 +80,17 @@
     else if (inline) shown = inline;
   });
   const stale = $derived(!!shown && !inline);
-  // Track popularity by id. Read again when the library changes, since an edit can change the match.
-  let scores = $state.raw(new Map<number, Score>());
+  // Track popularity: asked for with the tracks, then read again when the library changes, since an edit can change the match.
+  const scores = new AlbumScores();
   const bars = $derived(popularTracks.style === 'bars');
   const revision = $derived(inline?.revision);
   $effect(() => {
     void popularTracks.changes;
     if (!expanded || revision === undefined) return;
-    return loadScores(expanded, (found) => (scores = found));
+    return scores.load(expanded);
+  });
+  $effect.pre(() => {
+    if (expanded) warmScores(expanded);
   });
   // Credit shown dimmed in square brackets beside a track title: every track's artists on a compilation, otherwise only
   // those who aren't the album artist.
@@ -133,8 +136,9 @@
       alive = false;
     };
   });
-  // Ahead of the click, so the colour is here when the album opens.
+  // Ahead of the click, so the colour and the popularity are here when the album opens.
   function warm(g: Group) {
+    if (g.key !== expanded) warmScores(g.key);
     if (g.artKey && appearance.albumBandColor !== 'theme') albumColor(g.artKey).catch(() => {});
   }
   let grid: HTMLDivElement;
@@ -608,6 +612,8 @@
           <div
             class="track-rows"
             class:stale
+            class:flames={popularTracks.on && !bars}
+            class:bars={popularTracks.on && bars}
             aria-busy={stale}
             role="list"
             aria-label="Album tracks"
@@ -624,9 +630,7 @@
             <div aria-hidden="true" style:height={`${albumSpaceBefore(offset, shown.discLayout ?? [])}px`}></div>
             {#each shown.tracks as track, i (track.id)}{@const boundary = shown.discLayout?.find(
                 (d) => d.offset === offset + i
-              )}{@const by = credit(album, track.artist, track.albumArtist)}{@const score = scores.get(
-                track.id
-              )}{#if boundary}<div
+              )}{@const by = credit(album, track.artist, track.albumArtist)}{#if boundary}<div
                   class="disc-heading"
                   class:first-disc={boundary.offset === 0}
                   role="heading"
@@ -643,8 +647,6 @@
                 data-track-id={track.id}
                 class:playing={track.id === currentId}
                 class:with-stars={lib.starRatings}
-                class:popular={score?.top && !bars}
-                class:with-bar={score && bars}
                 aria-current={track.id === currentId ? 'true' : undefined}
               >
                 <span class="track-number">
@@ -657,9 +659,11 @@
                   onclick={() => onplay(album, track.id)}
                 >
                   <span class="track-title">{track.title}</span>{#if by}<span class="track-by">[{by}]</span>{/if}
-                </button>{#if score && (bars || score.top)}<TrackPopularity
-                    {score}
+                </button>{#if popularTracks.on}<TrackPopularity
+                    score={scores.byTrack.get(track.id)}
                     {bars}
+                    arriving={scores.arriving}
+                    order={i}
                   />{/if}{#if lib.starRatings}<StarRating
                     class="track-stars"
                     value={track.rating}
@@ -1222,15 +1226,33 @@
   .album-track.with-stars {
     --stars-column: auto;
   }
-  /* A standout track on Deezer: a flame before the stars and heart, and a slightly heavier title. */
-  .album-track.popular {
+  /* Track popularity, before the stars and heart. Every row keeps its room, so nothing moves when scores arrive. */
+  .flames {
     --popular-column: 15px;
   }
-  .album-track.with-bar {
+  .bars {
     --popular-column: 56px;
   }
-  .popular .track-title {
-    font-weight: 600;
+  /* In a narrow list the room goes to the titles instead, which the stars already squeeze. */
+  .flames,
+  .bars {
+    container: rows / inline-size;
+  }
+  @container rows (width < 310px) {
+    .album-track {
+      --popular-column: ;
+    }
+    .album-track :global(:is(.popularity, .no-popularity)) {
+      display: none;
+    }
+  }
+  @container rows (width < 390px) {
+    .with-stars {
+      --popular-column: ;
+    }
+    .with-stars :global(:is(.popularity, .no-popularity)) {
+      display: none;
+    }
   }
   .album-track :global(.track-stars) {
     --accent: var(--album-emphasis);

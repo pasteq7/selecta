@@ -15,6 +15,7 @@ Leave out empty groups. One user-visible change per line, written for users; the
 
 - Open albums can show which tracks are popular on Deezer: a flame on the top ones or a bar on all. Off by default, in Settings > Library.
 - Background analysis can score every album's popularity at once, so it shows as soon as you open one. Has its own switch.
+- Smart playlists can pick top tracks or deep cuts and sort by popularity. New starters: Hits I missed and Deep cuts I love.
 
 ### Changed
 
