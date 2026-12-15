@@ -28,6 +28,7 @@ Leave out empty groups. One user-visible change per line, written for users; the
 - Leftover copies of program runs no longer pile up under "Other" in Settings > Storage; Selecta clears old ones at startup.
 - Scrolling the library with the mouse wheel or touchpad no longer stops short when more rows load.
 - Changing track no longer sometimes sends the library back to the previous track for a moment.
+- Changing track no longer flashes a horizontal scrollbar across the library.
 
 ## [0.4.0] - 2026-12-14
 

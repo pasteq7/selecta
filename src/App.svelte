@@ -853,7 +853,8 @@
     background: var(--panel);
   }
   .results {
-    overflow: auto;
+    /* Never scroll sideways: a card mid-animation on a track switch would otherwise flash a horizontal bar. */
+    overflow: hidden auto;
     flex: 1;
     min-height: 0;
     transition: opacity 0.15s;
