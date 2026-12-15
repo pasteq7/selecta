@@ -14,7 +14,7 @@ import {
   type Session,
   type ViewMode,
 } from '../types';
-import { lib } from './store.svelte';
+import { lib, type SidebarPosition } from './store.svelte';
 import { expand, genrePage, load, reveal } from './browse';
 import { playFilter } from './playback';
 import { theaterMorph } from '../theaterMorph';
@@ -52,19 +52,33 @@ export function toggleLyrics() {
   } else setLyricsOpen(!lyricsView.open);
 }
 
-export async function setSidebar(visible: boolean) {
+/** Applies a layout change around the collection and puts its scroll position back. */
+async function keepingScroll(apply: () => void) {
   const scroller = document.querySelector<HTMLElement>('.results');
   const scroll = scroller?.scrollTop ?? 0;
+  apply();
+  await tick();
+  await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+  if (scroller) scroller.scrollTop = scroll;
+}
+
+export async function setSidebar(visible: boolean) {
   const restore =
     !visible &&
     document.activeElement instanceof HTMLElement &&
     !!document.activeElement.closest('.genre-rail,.sidebar-resizer');
-  lib.sidebarVisible = visible;
-  localStorage.setItem('selecta.sidebarVisible', String(visible));
-  await tick();
-  await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
-  if (scroller) scroller.scrollTop = scroll;
+  await keepingScroll(() => {
+    lib.sidebarVisible = visible;
+    localStorage.setItem('selecta.sidebarVisible', String(visible));
+  });
   if (restore) lib.sidebarButton?.focus();
+}
+
+export async function setSidebarPosition(position: SidebarPosition) {
+  await keepingScroll(() => {
+    lib.sidebarPosition = position;
+    localStorage.setItem('selecta.sidebarPosition', position);
+  });
 }
 
 export function openSettings() {

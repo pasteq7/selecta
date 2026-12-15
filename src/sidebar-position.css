@@ -1,0 +1,212 @@
+/* Where the library sidebar sits (View options > Sidebar position). On the left it is the column themes.css draws;
+   this file, loaded after it, covers the other places. */
+
+/* Right: the same column, mirrored. */
+.app-shell[data-sidebar='right'] {
+  grid-template-columns: minmax(0, 1fr) 6px var(--sidebar-width, 230px) !important;
+}
+[data-sidebar='right'] > * {
+  grid-row: 1;
+}
+[data-sidebar='right'] > main {
+  grid-column: 1;
+}
+[data-sidebar='right'] > .sidebar-resizer {
+  grid-column: 2;
+}
+[data-sidebar='right'] > aside.genre-rail {
+  grid-column: 3;
+}
+/* Narrow windows: the column overlays the collection, from its own side. */
+@media (max-width: 600px) {
+  .app-shell[data-sidebar='right'] {
+    grid-template-columns: minmax(0, 1fr) !important;
+  }
+  [data-sidebar='right'] > aside.genre-rail {
+    inset: 0 0 0 auto;
+    grid-column: 1;
+    box-shadow: -8px 0 20px #0003;
+  }
+  [data-sidebar='right'] > .sidebar-resizer {
+    right: var(--sidebar-width, 230px);
+    left: auto;
+    grid-column: 1;
+  }
+}
+
+/* Top and bottom: a bar one to four rows high. One row scrolls sideways; more wrap and scroll up and down. */
+.app-shell.row-sidebar {
+  grid-template: auto minmax(0, 1fr) / minmax(0, 1fr) !important;
+}
+.app-shell.row-sidebar[data-sidebar='bottom'] {
+  grid-template-rows: minmax(0, 1fr) auto !important;
+}
+.row-sidebar > * {
+  grid-column: 1;
+}
+.row-sidebar > aside.genre-rail,
+.row-sidebar > .sidebar-resizer {
+  grid-row: 1;
+}
+.row-sidebar > main {
+  grid-row: 2;
+}
+.row-sidebar[data-sidebar='bottom'] > aside.genre-rail,
+.row-sidebar[data-sidebar='bottom'] > .sidebar-resizer {
+  grid-row: 2;
+}
+.row-sidebar[data-sidebar='bottom'] > main {
+  grid-row: 1;
+}
+/* The splitter lies over the bar's inner edge, mostly on the collection's side: the list's scrollbar is at the bottom. */
+.row-sidebar > .sidebar-resizer {
+  position: relative;
+  inset: auto;
+  align-self: end;
+  width: auto;
+  height: 6px;
+  margin-bottom: -5px;
+  cursor: row-resize;
+}
+.row-sidebar > .sidebar-resizer:after {
+  inset: 0 0 auto;
+  width: auto;
+  height: 1px;
+}
+.row-sidebar[data-sidebar='bottom'] > .sidebar-resizer {
+  align-self: start;
+  margin: -5px 0 0;
+}
+.row-sidebar[data-sidebar='bottom'] > .sidebar-resizer:after {
+  inset: auto 0 0;
+}
+.resizing-sidebar.row-sidebar {
+  cursor: row-resize;
+}
+.row-sidebar > aside.genre-rail {
+  position: relative;
+  inset: auto;
+  /* Above the collection, so the open category menu is not covered by it. */
+  z-index: 23;
+  flex-direction: row;
+  align-items: flex-start;
+  gap: 12px;
+  width: auto;
+  max-width: none;
+  height: calc(48px + (var(--sidebar-rows, 1) - 1) * var(--sidebar-row-pitch, 30px));
+  padding: 0 16px !important;
+  /* The open category menu hangs out of the bar. */
+  overflow: visible;
+  box-shadow: none;
+}
+[data-sidebar='bottom'] .rail-head .picker .menu {
+  top: auto;
+  bottom: calc(100% + 8px);
+}
+/* The heading and the search box stay level with the first row. */
+.row-sidebar .genre-rail .rail-head {
+  flex: none;
+  height: 48px;
+  margin: 0;
+}
+.row-sidebar .genre-rail .rail-clear {
+  max-width: 180px;
+  margin-left: 0;
+}
+.row-sidebar .genre-rail .find {
+  flex: 0 1 150px;
+  width: 150px;
+  min-width: 90px;
+  height: 32px;
+  margin: 8px 0;
+}
+.row-sidebar .genre-rail .scroll {
+  flex-direction: row;
+  align-items: center;
+  align-self: stretch;
+  min-width: 0;
+  margin-right: 0;
+  padding-right: 0;
+  overflow: auto hidden;
+  mask-image: linear-gradient(
+    to right,
+    transparent,
+    #000 var(--fade-top),
+    #000 calc(100% - var(--fade-bottom)),
+    transparent
+  );
+  animation-timeline: scroll(self inline);
+}
+.row-sidebar .genre-rail .scroll::-webkit-scrollbar {
+  height: 4px;
+}
+.row-sidebar > aside.genre-rail nav {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 2px;
+  /* Room for the starting ring, which reaches 3px past its button. */
+  padding: 3px;
+}
+.row-sidebar .genre-rail nav .genre-row,
+.row-sidebar .genre-rail nav button {
+  flex: none;
+}
+.row-sidebar > aside.genre-rail nav .genre-name {
+  max-width: 220px;
+  /* Keeps the Play button off the end of the name: short names would be mostly under it. */
+  padding-right: 30px !important;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.row-sidebar .genre-rail .more {
+  width: auto;
+}
+.row-sidebar .genre-rail .hint {
+  margin: 0 10px;
+  white-space: nowrap;
+}
+.row-sidebar .genre-rail .sentinel {
+  min-width: 24px;
+}
+.many-rows .genre-rail .scroll {
+  display: block;
+  overflow: hidden auto;
+  mask-image: linear-gradient(
+    to bottom,
+    transparent,
+    #000 var(--fade-top),
+    #000 calc(100% - var(--fade-bottom)),
+    transparent
+  );
+  animation-timeline: scroll(self);
+}
+.many-rows > aside.genre-rail nav {
+  flex-wrap: wrap;
+  gap: 0 2px;
+  padding-block: calc((48px - var(--sidebar-row-pitch)) / 2);
+}
+.many-rows .genre-rail nav > * {
+  height: var(--sidebar-row-pitch);
+}
+/* Selected: the accent bar runs under the name instead of beside it. */
+.row-sidebar .genre-rail button.selected::before {
+  inset: auto 30px 0 10px;
+  width: auto;
+  height: 2px;
+  transform: none;
+  animation: none;
+}
+@media (max-width: 600px) {
+  .row-sidebar > aside.genre-rail {
+    gap: 8px;
+    padding: 0 10px !important;
+  }
+  .row-sidebar .genre-rail .find {
+    flex-basis: 100px;
+  }
+  .row-sidebar .genre-rail .rail-clear {
+    max-width: 90px;
+  }
+}

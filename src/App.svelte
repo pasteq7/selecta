@@ -51,6 +51,7 @@
     selectAlbum,
     selectArtist,
     setSidebar,
+    setSidebarPosition,
     setView,
     toggleTheater,
     setViewMode,
@@ -380,6 +381,7 @@
     descending={lib.descending}
     playlistOpen={lib.playlistId !== null}
     sidebarVisible={lib.sidebarVisible}
+    sidebarPosition={lib.sidebarPosition}
     missingArtwork={lib.missingArtwork}
     quality={lib.quality}
     total={lib.playlistId === null && !lib.loading ? lib.page?.total : undefined}
@@ -387,6 +389,7 @@
     onsort={changeSort}
     onreverse={changeDirection}
     onsidebar={(visible) => void setSidebar(visible)}
+    onsidebarposition={(position) => void setSidebarPosition(position)}
     onmissingartwork={setMissingArtwork}
     onquality={setQuality}
   />{/snippet}
@@ -413,9 +416,15 @@
   style:--artwork-radius={`${lib.artworkRadius}%`}
   style:--sidebar-width={`${Math.min(lib.sidebarWidth, lib.sidebarMaximum)}px`}
   class:no-sidebar={!lib.showSidebar}
+  style:--sidebar-rows={Math.min(lib.sidebarRows, lib.sidebarRowsMaximum)}
+  style:--sidebar-row-pitch={`${lib.sidebarRowPitch}px`}
+  class:row-sidebar={lib.rowSidebar}
+  class:many-rows={lib.rowSidebar && Math.min(lib.sidebarRows, lib.sidebarRowsMaximum) > 1}
+  data-sidebar={lib.showSidebar ? lib.sidebarPosition : undefined}
 >
   <aside class="genre-rail" hidden={!lib.showSidebar} aria-label="Library sidebar">
     <Sidebar
+      horizontal={lib.rowSidebar}
       kind={lib.sidebarKind}
       genres={lib.genres}
       bind:genreFind={lib.genreFind}
@@ -442,10 +451,26 @@
       onkind={(kind) => (lib.sidebarKind = kind)}
     />
   </aside>
-  {#if lib.showSidebar}<SidebarResizer
-      bind:width={lib.sidebarWidth}
+  {#if lib.rowSidebar}<SidebarResizer
+      position={lib.sidebarPosition}
+      bind:value={lib.sidebarRows}
+      bind:maximum={lib.sidebarRowsMaximum}
+      bind:resizing={lib.resizingSidebar}
+      minimum={1}
+      limit={(shell) => Math.min(4, 1 + Math.floor((shell.clientHeight - 300) / lib.sidebarRowPitch))}
+      unit={lib.sidebarRowPitch}
+      step={1}
+      key="selecta.sidebarRows"
+      text={(rows) => (rows === 1 ? '1 row' : `${rows} rows`)}
+    />{:else if lib.showSidebar}<SidebarResizer
+      position={lib.sidebarPosition}
+      bind:value={lib.sidebarWidth}
       bind:maximum={lib.sidebarMaximum}
       bind:resizing={lib.resizingSidebar}
+      minimum={160}
+      limit={(shell) => Math.min(440, shell.clientWidth - 280)}
+      step={10}
+      key="selecta.sidebarWidth"
     />{/if}
   <main>
     <StatusBanners

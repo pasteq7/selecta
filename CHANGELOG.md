@@ -12,6 +12,12 @@ Leave out empty groups. One user-visible change per line, written for users; the
 
 ## [Unreleased]
 
+### Added
+
+- The library sidebar can sit on the left or right, or be a bar at the top or bottom: View options > Sidebar position.
+- As a bar, the sidebar can be one to four rows high: drag its edge.
+- Drag the sidebar's list with the mouse to scroll it.
+
 ### Changed
 
 - Backups made before updates and resets are compressed, so they take about a third of the space.

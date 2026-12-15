@@ -36,9 +36,16 @@ export type MenuItem = { label: string; run?: () => void; submenu?: MenuItem[]; 
 
 export type Source = { ids?: number[]; request?: Request };
 
+const sidebarPositions = ['left', 'right', 'top', 'bottom'] as const;
+export type SidebarPosition = (typeof sidebarPositions)[number];
+
 class LibraryStore {
   viewMode = $state<ViewMode>('full');
   sidebarVisible = $state(localStorage.getItem('selecta.sidebarVisible') !== 'false');
+  /** Where the sidebar sits: a column beside the collection, or a bar above or below it. */
+  sidebarPosition = $state<SidebarPosition>(
+    sidebarPositions.find((p) => p === localStorage.getItem('selecta.sidebarPosition')) ?? 'left'
+  );
   /** Star ratings in track rows, the Rate menu and the 0–5 keys; off by default, since likes cover most people. */
   starRatings = $state(localStorage.getItem('selecta.starRatings') === 'true');
   sidebarKind = $state<SideKind>(
@@ -73,6 +80,11 @@ class LibraryStore {
   } | null>(null);
   sidebarWidth = $state(Math.max(160, Math.min(440, Number(localStorage.getItem('selecta.sidebarWidth')) || 230)));
   sidebarMaximum = $state(440);
+  /** Rows of names the top or bottom bar shows; with more than one the names wrap. */
+  sidebarRows = $state(Math.max(1, Math.min(4, Math.round(Number(localStorage.getItem('selecta.sidebarRows'))) || 1)));
+  sidebarRowsMaximum = $state(4);
+  /** Height of one such row in CSS pixels: albums and songs have the artist under the name. */
+  sidebarRowPitch = $derived(this.sidebarKind === 'album' || this.sidebarKind === 'track' ? 38 : 30);
   resizingSidebar = $state(false);
   discoveryVersion = $state(0);
   aiJobs = $state<import('../discovery').DiscoveryJob[]>([]);
@@ -183,6 +195,7 @@ class LibraryStore {
   finishedJob = 0;
   // The Browse rail belongs to the library; an open playlist gets the full width.
   showSidebar = $derived(this.sidebarVisible && this.screen === 'library' && this.playlistId === null);
+  rowSidebar = $derived(this.showSidebar && (this.sidebarPosition === 'top' || this.sidebarPosition === 'bottom'));
   openPlaylistRecord = $derived(this.playlists.find((p) => p.id === this.playlistId));
   running = $derived(this.job?.state === 'running');
   // A one-off job owns the app; actions that would race it are disabled.

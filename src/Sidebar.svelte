@@ -4,9 +4,11 @@
   import { invoke } from '@tauri-apps/api/core';
   import Icon from './Icon.svelte';
   import PickerMenu from './PickerMenu.svelte';
+  import { dragScroll } from './lib/dragScroll';
   import type { FilterField } from './lib/library/navigation';
   import { emptyFilter, message, type Page, type SideKind as Kind, type SideItem as Item } from './lib/types';
   let {
+    horizontal = false,
     kind,
     genres,
     genreFind = $bindable(),
@@ -32,6 +34,8 @@
     onerror,
     onkind,
   }: {
+    /** Laid out as one row above or below the collection (see sidebar-position.css) instead of a column beside it. */
+    horizontal?: boolean;
     kind: Kind;
     genres: string[];
     genreFind: string;
@@ -150,7 +154,9 @@
     items = [];
     more = false;
   });
-  function visible(node: HTMLElement) {
+  // `count` is how many items are listed: after a page arrives, look again, as a wide or tall list may have room for more.
+  function visible(node: HTMLElement, count: number) {
+    void count;
     const observer = new IntersectionObserver(
       (entries) => {
         if (entries.some((e) => e.isIntersecting) && more && !loading) void fetchItems(false);
@@ -159,10 +165,22 @@
     );
     observer.observe(node);
     return {
+      update() {
+        observer.unobserve(node);
+        observer.observe(node);
+      },
       destroy() {
         observer.disconnect();
       },
     };
+  }
+  // In a single row the list scrolls sideways, so a plain mouse wheel moves it along.
+  function wheel(e: WheelEvent & { currentTarget: HTMLElement }) {
+    const list = e.currentTarget;
+    if (!horizontal || e.ctrlKey || e.shiftKey || Math.abs(e.deltaX) > Math.abs(e.deltaY)) return;
+    if (list.scrollWidth <= list.clientWidth) return;
+    e.preventDefault();
+    list.scrollLeft += e.deltaY;
   }
   const selected = (item: Item) =>
     kind === 'artist'
@@ -229,7 +247,7 @@
     value={find}
     oninput={(e) => (find = e.currentTarget.value)}
   />{/if}
-<div class="scroll">
+<div class="scroll" use:dragScroll onwheel={wheel}>
   <nav aria-label={names[kind][0]}>
     {#if kind === 'genre'}
       {#each genres as value}<div class="genre-row">
@@ -286,7 +304,7 @@
       {#if !items.length && !loading}<p class="hint">
           {find ? 'Nothing matches.' : `No ${names[kind][0]} yet.`}
         </p>{/if}
-      {#if more}<div class="sentinel" use:visible>
+      {#if more}<div class="sentinel" use:visible={items.length}>
           {#if loading}<Busy size="small" label="Loading more" />{/if}
         </div>{/if}
     {/if}
@@ -369,6 +387,10 @@
     overflow: hidden auto;
     overscroll-behavior: contain;
     flex: 1;
+  }
+  .scroll:global(.dragging) {
+    user-select: none;
+    cursor: grabbing;
   }
   .two-line {
     display: grid !important;

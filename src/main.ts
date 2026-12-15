@@ -1,4 +1,5 @@
 import './themes.css';
+import './sidebar-position.css';
 import './base.css';
 import './fonts.css';
 import { mount } from 'svelte';

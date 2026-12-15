@@ -1,16 +1,44 @@
 <script lang="ts">
-  // Draggable / keyboard-operable splitter between the Browse sidebar and the collection.
+  import type { SidebarPosition } from './lib/library/store.svelte';
+  // Draggable / keyboard-operable splitter between the Browse sidebar and the collection. Beside the collection it
+  // sets the sidebar's width in pixels; above or below it, the bar's height in whole rows.
   let {
-    width = $bindable(),
+    position,
+    value = $bindable(),
     maximum = $bindable(),
     resizing = $bindable(),
-  }: { width: number; maximum: number; resizing: boolean } = $props();
+    minimum,
+    limit,
+    unit = 1,
+    step,
+    key,
+    text,
+  }: {
+    position: SidebarPosition;
+    value: number;
+    maximum: number;
+    resizing: boolean;
+    minimum: number;
+    /** The most the shell has room for, at its current size. */
+    limit: (shell: HTMLElement) => number;
+    /** Pixels the edge moves per 1 of the value. */
+    unit?: number;
+    /** How much one arrow key press changes the value. */
+    step: number;
+    /** localStorage key the value is kept under. */
+    key: string;
+    /** The value in words, for screen readers. */
+    text?: (value: number) => string;
+  } = $props();
 
-  const minimum = 160;
+  const row = $derived(position === 'top' || position === 'bottom');
+  // On the right and at the bottom the sidebar grows towards the start of the axis.
+  const direction = $derived(position === 'right' || position === 'bottom' ? -1 : 1);
+  const clamp = (next: number) => Math.round(Math.max(minimum, Math.min(maximum, next)));
 
   function persist() {
     try {
-      localStorage.setItem('selecta.sidebarWidth', String(width));
+      localStorage.setItem(key, String(value));
     } catch {}
   }
 
@@ -19,8 +47,9 @@
     let pointer: number | null = null;
     let origin = 0;
     let initial = 0;
+    const along = (event: PointerEvent) => (row ? event.clientY : event.clientX);
     const measure = () => {
-      maximum = Math.max(minimum, Math.min(440, shell.clientWidth - 280));
+      maximum = Math.max(minimum, limit(shell));
     };
     const observer = new ResizeObserver(measure);
     observer.observe(shell);
@@ -35,15 +64,15 @@
       if (event.button !== 0) return;
       event.preventDefault();
       pointer = event.pointerId;
-      origin = event.clientX;
-      initial = Math.min(width, maximum);
+      origin = along(event);
+      initial = Math.min(value, maximum);
       node.setPointerCapture(pointer);
       resizing = true;
     };
     const move = (event: PointerEvent) => {
       if (event.pointerId !== pointer) return;
       const scale = shell.getBoundingClientRect().width / shell.clientWidth;
-      width = Math.round(Math.max(minimum, Math.min(maximum, initial + (event.clientX - origin) / scale)));
+      value = clamp(initial + ((along(event) - origin) / scale / unit) * direction);
     };
     node.addEventListener('pointerdown', down);
     node.addEventListener('pointermove', move);
@@ -64,14 +93,15 @@
   }
 
   function keyboard(event: KeyboardEvent) {
-    let value = width;
-    if (event.key === 'ArrowLeft') value -= 10;
-    else if (event.key === 'ArrowRight') value += 10;
-    else if (event.key === 'Home') value = minimum;
-    else if (event.key === 'End') value = maximum;
+    const [back, forward] = row ? ['ArrowUp', 'ArrowDown'] : ['ArrowLeft', 'ArrowRight'];
+    let next = Math.min(value, maximum);
+    if (event.key === back) next -= step * direction;
+    else if (event.key === forward) next += step * direction;
+    else if (event.key === 'Home') next = minimum;
+    else if (event.key === 'End') next = maximum;
     else return;
     event.preventDefault();
-    width = Math.max(minimum, Math.min(maximum, value));
+    value = clamp(next);
     persist();
   }
 </script>
@@ -83,9 +113,10 @@
   role="separator"
   tabindex="0"
   aria-label="Resize Browse sidebar"
-  aria-orientation="vertical"
+  aria-orientation={row ? 'horizontal' : 'vertical'}
   aria-valuemin={minimum}
   aria-valuemax={maximum}
-  aria-valuenow={Math.min(width, maximum)}
+  aria-valuenow={Math.min(value, maximum)}
+  aria-valuetext={text?.(Math.min(value, maximum))}
   onkeydown={keyboard}
 ></div>

@@ -1,6 +1,7 @@
 <script lang="ts">
   import Icon from './Icon.svelte';
   import { dismissible } from './lib/dismissible';
+  import type { SidebarPosition } from './lib/library/store.svelte';
   import type { Sort, View } from './lib/types';
   // One quiet icon for everything about how the collection is shown: which view, order, display, the sidebar
   // and the maintenance filters. An open playlist shows only the order. A dot on the icon means a filter is on.
@@ -15,6 +16,7 @@
     descending,
     playlistOpen,
     sidebarVisible,
+    sidebarPosition,
     missingArtwork,
     quality,
     total,
@@ -22,6 +24,7 @@
     onsort,
     onreverse,
     onsidebar,
+    onsidebarposition,
     onmissingartwork,
     onquality,
   }: {
@@ -35,6 +38,7 @@
     descending: boolean;
     playlistOpen: boolean;
     sidebarVisible: boolean;
+    sidebarPosition: SidebarPosition;
     missingArtwork: boolean;
     quality: string;
     /** How many items the current view shows; omitted on a playlist, whose header has its own count. */
@@ -43,6 +47,7 @@
     onsort: (sort: Sort) => void;
     onreverse: (descending: boolean) => void;
     onsidebar: (visible: boolean) => void;
+    onsidebarposition: (position: SidebarPosition) => void;
     onmissingartwork: (on: boolean) => void;
     onquality: (value: string) => void;
   } = $props();
@@ -176,6 +181,17 @@
           />
           Sidebar <kbd>Ctrl B</kbd>
         </label>
+        {#if sidebarVisible}<label>
+            Sidebar position<select
+              aria-label="Sidebar position"
+              value={sidebarPosition}
+              onchange={(e) => onsidebarposition(e.currentTarget.value as SidebarPosition)}
+            >
+              <option value="left">Left side</option><option value="right">Right side</option><option value="top">
+                Top bar
+              </option><option value="bottom">Bottom bar</option>
+            </select>
+          </label>{/if}
       </section>
       <section class="tools">
         <h3>Library tools</h3>
