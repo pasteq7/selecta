@@ -15,6 +15,10 @@ Leave out empty groups. One user-visible change per line, written for users; the
 
 - Open albums can mark their most popular tracks, using Deezer scores. Off by default: Settings > Library > Show popular tracks.
 
+### Fixed
+
+- Scrolling just past an open album's title no longer shows its artist and year through the compact header.
+
 ## [0.4.1] - 2026-12-15
 
 ### Changed

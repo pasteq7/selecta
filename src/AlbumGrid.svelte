@@ -930,6 +930,12 @@
     opacity: 1;
     transform: none;
   }
+  /* The header comes in once the title is gone, while the artist and year may still show: they fade out with the
+     title instead of showing through it. Still read by screen readers, and back while focused from the keyboard. */
+  .album-band:global([data-past='true']) .album-copy:not(:has(:focus-visible)) {
+    opacity: 0;
+    pointer-events: none;
+  }
   .album-bar strong {
     flex: 0 1 auto;
     min-width: 0;
@@ -1055,6 +1061,7 @@
   }
   .album-copy {
     min-width: 0;
+    transition: opacity 0.2s;
   }
   .rip.good {
     color: var(--accent);
