@@ -251,8 +251,9 @@
               where they are.
             </p>
           </div>
-          {#key status.music.bytes}<span class="size" in:fade={{ duration: 400 }}>{formatBytes(status.music.bytes)}</span
-            >{/key}
+          {#key status.music.bytes}<span class="size" in:fade={{ duration: 400 }}>
+              {formatBytes(status.music.bytes)}
+            </span>{/key}
           <div class="act"></div>
         </div>{/if}
     </div>
