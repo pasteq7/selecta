@@ -238,6 +238,8 @@ pub struct Snapshot {
     pub device: String,
     pub exclusive: bool,
     pub equalizer_enabled: bool,
+    /// Answer to a play only: the picked track joined the queue instead of replacing it.
+    pub queue_kept: bool,
 }
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -650,6 +652,7 @@ impl Session {
             device: self.settings.device.clone(),
             exclusive: self.settings.exclusive,
             equalizer_enabled: self.equalizer.settings.enabled,
+            queue_kept: false,
         })
     }
     fn tick(&mut self, lib: &library::Library) -> Result<()> {

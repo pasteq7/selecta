@@ -150,11 +150,106 @@ impl Session {
         start: Option<i64>,
     ) -> Result<Snapshot> {
         let ids = query::resolve(lib, r)?;
+        if let (Some(id), false, Some(query::GroupFilter::Album { key })) =
+            (start, shuffle, &r.filter.group)
+        {
+            if ids.contains(&id) && self.pick_from_album(lib, key, id)? {
+                if self.preview.is_none() {
+                    self.end_listen(false);
+                }
+                self.preview = None;
+                self.settings.position = 0.;
+                self.selection += 1;
+                self.errors.clear();
+                let result = self.load_current(lib, true);
+                self.persist(lib)?;
+                result?;
+                let mut snapshot = self.snapshot()?;
+                snapshot.queue_kept = true;
+                return Ok(snapshot);
+            }
+        }
         // A playlist is a deliberate pick, so it plays whole: Liked only is turned off.
         if r.filter.playlist_id.is_some() {
             self.settings.liked_only = false;
         }
         self.play_ids(lib, ids, shuffle, start)
+    }
+    /// Makes `id` the queue's current track when it is picked from the album already playing and
+    /// other music is still to come, so a shuffle or playlist goes on after it. False leaves the
+    /// queue alone: the pick then plays its album as a new queue.
+    pub(super) fn pick_from_album(
+        &mut self,
+        lib: &library::Library,
+        key: &str,
+        id: i64,
+    ) -> Result<bool> {
+        let Some(&playing) = self.ids.get(self.index) else {
+            return Ok(false);
+        };
+        if !query::track(lib, playing).is_ok_and(|t| t.album_key == key) {
+            return Ok(false);
+        }
+        // The whole album in its own order, whatever the view filters or sorts by.
+        let album = query::resolve(
+            lib,
+            &query::Request {
+                filter: query::Filter {
+                    group: Some(query::GroupFilter::Album { key: key.into() }),
+                    ..Default::default()
+                },
+                ..Default::default()
+            },
+        )?;
+        let allowed = self.allowed(lib)?;
+        let to_come = if self.settings.repeat == Repeat::All {
+            0
+        } else {
+            self.index + 1
+        };
+        let goes_on = self.ids[to_come..]
+            .iter()
+            .any(|n| !album.contains(n) && allowed.as_ref().is_none_or(|liked| liked.contains(n)));
+        if !goes_on {
+            return Ok(false);
+        }
+        if id == playing {
+            return Ok(true);
+        }
+        // The copy still to come, if any, else one already played.
+        let at = (self.index + 1..self.ids.len())
+            .chain((0..self.index).rev())
+            .find(|&at| self.ids[at] == id);
+        match at {
+            // Playing through the album in order: go to the track there, as in the album itself.
+            Some(at)
+                if !self.settings.shuffled && {
+                    let between = &self.ids[at.min(self.index)..=at.max(self.index)];
+                    album.windows(between.len()).any(|run| run == between)
+                } =>
+            {
+                self.index = at;
+            }
+            // Otherwise it moves up to play now, so it is not heard twice.
+            Some(at) => {
+                self.ids.remove(at);
+                if at > self.index {
+                    self.index += 1;
+                }
+                self.ids.insert(self.index, id);
+            }
+            None => {
+                if self.ids.len() >= 100000 {
+                    return Ok(false);
+                }
+                let natural = &mut self.settings.natural;
+                let after = natural.iter().position(|n| *n == playing);
+                natural.insert(after.map_or(natural.len(), |at| at + 1), id);
+                self.index += 1;
+                self.ids.insert(self.index, id);
+            }
+        }
+        Ok(true)
     }
     /// Plays a mood mix in its built order: shuffle and Liked only are turned off, since the
     /// built list is the point.

@@ -173,6 +173,8 @@ export type Session = {
   /** Rises with every snapshot in the order the player changed; an older one arriving late is ignored. */
   order: number;
   equalizerEnabled: boolean;
+  /** Answer to a play only: the picked track joined the queue instead of replacing it. */
+  queueKept: boolean;
   player: Player;
   current: Track | null;
   selectionCount: number;

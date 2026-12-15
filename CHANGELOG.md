@@ -20,6 +20,7 @@ Leave out empty groups. One user-visible change per line, written for users; the
 
 ### Changed
 
+- Playing another track of the playing album keeps your shuffle or playlist, which continues after it.
 - Smart playlists only offer star filters while Star ratings is on in Settings > Extras.
 - The last opened playlist no longer has a border on the Playlists tab.
 - Stacked playlist covers fill the same square as every other cover style, and line up with the name and track count.

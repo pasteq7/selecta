@@ -99,6 +99,59 @@ fn native_checkpoint_contention_keeps_audio_and_metadata_session() {
     session.stop().unwrap();
 }
 #[test]
+#[ignore = "Explicit generated Windows/mpv album pick regression; no encoder or personal profile"]
+fn native_album_pick_plays_at_once_and_the_queue_goes_on() {
+    let repo = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .parent()
+        .unwrap()
+        .to_owned();
+    let profile = repo.join(".local/tests").join(format!(
+        "album-pick-audio-{}-{}",
+        std::process::id(),
+        library::now()
+    ));
+    let lib = library::Library::new(&profile).unwrap();
+    let root = profile.join("generated/Music");
+    for name in ["A/01.wav", "A/02.wav", "A/03.wav", "B/01.wav", "B/02.wav"] {
+        library::fixtures::create_wav(&root.join(name), 5.).unwrap();
+    }
+    lib.add_root(&root).unwrap();
+    lib.scan(None).unwrap();
+    let mut s =
+        Session::new(repo.join("src-tauri/binaries/selecta-mpv-x86_64-pc-windows-msvc.exe"));
+    s.transport(&lib, Action::Volume { value: 0. }).unwrap();
+    let before = s
+        .play(&lib, &query::Request::default(), true, None)
+        .unwrap();
+    assert!(!before.queue_kept);
+    let playing = before.current.unwrap();
+    let album = query::Request {
+        filter: query::Filter {
+            group: Some(query::GroupFilter::Album {
+                key: playing.album_key.clone(),
+            }),
+            ..Default::default()
+        },
+        ..Default::default()
+    };
+    let tracks = query::resolve(&lib, &album).unwrap();
+    assert!(tracks.len() < 5, "two albums");
+    let pick = *tracks.iter().find(|id| **id != playing.id).unwrap();
+    let picked = s.play(&lib, &album, false, Some(pick)).unwrap();
+    assert!(picked.queue_kept);
+    assert!(picked.player.running && !picked.player.paused);
+    assert_eq!(picked.current.unwrap().id, pick);
+    assert_eq!((picked.selection_count, picked.selection_index), (5, 1));
+    let next = s.ids[2];
+    let on = s.transport(&lib, Action::Next {}).unwrap();
+    assert_eq!(on.current.unwrap().id, next);
+    // The album's own Play still replaces the queue.
+    let whole = s.play(&lib, &album, false, None).unwrap();
+    assert!(!whole.queue_kept);
+    assert_eq!(whole.selection_count, tracks.len());
+    s.stop().unwrap();
+}
+#[test]
 #[ignore = "Explicit generated Windows/mpv gapless regression; no encoder or personal profile"]
 fn native_gapless_hands_next_track_to_mpv() {
     let repo = PathBuf::from(env!("CARGO_MANIFEST_DIR"))

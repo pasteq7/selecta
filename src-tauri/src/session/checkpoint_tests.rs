@@ -224,3 +224,75 @@ fn neighbour_art_is_what_previous_and_next_would_play() {
     s.settings.liked_only = true;
     assert_eq!(art(&s), ["art3", "art3"]);
 }
+#[test]
+fn a_pick_from_the_playing_album_keeps_the_queue() {
+    let profile = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(format!(
+        "../.local/tests/album-pick-{}-{}",
+        std::process::id(),
+        library::now()
+    ));
+    let lib = library::Library::new(&profile).unwrap();
+    let db = lib.connect().unwrap();
+    db.execute_batch(
+        "INSERT INTO roots(id,path,path_key,label,status) VALUES(1,'r','r','r','ok');
+         INSERT INTO folders(id,root_id,relative,path_key,name) VALUES(1,1,'','','f');",
+    )
+    .unwrap();
+    // Album k1 holds tracks 1-4, k2 holds 5-8; only 8 is liked.
+    for id in 1..=8 {
+        let album = if id <= 4 { "k1" } else { "k2" };
+        db.execute("INSERT INTO library_tracks(id,root_id,folder_id,relative,path_key,folder_key,size,mtime,created,title,artist,album,album_artist,genre,format,metadata_status,album_key,edition,title_sort,artist_sort,album_sort,genre_sort,search_text,seen,track,favorite) VALUES(?1,1,1,?2,?2,'',0,'','','t','a',?3,'a','g','wav','ok',?3,'','t','a',?3,'g','t',1,?1,?4)", rusqlite::params![id, format!("{id}.wav"), album, i64::from(id == 8)]).unwrap();
+    }
+    let mut s = Session::new(PathBuf::from("unused-generated-test-player"));
+    let mut pick = |ids: &[i64], index: usize, shuffled: bool, id: i64| {
+        s.ids = ids.to_vec();
+        s.settings.natural = ids.to_vec();
+        s.index = index;
+        s.settings.shuffled = shuffled;
+        let kept = s.pick_from_album(&lib, "k1", id).unwrap();
+        (kept, s.ids.clone(), s.index)
+    };
+    // Shuffled: the pick plays now and the rest follows, from wherever it was in the queue.
+    let queue = [5, 3, 1, 6, 2, 7];
+    assert_eq!(
+        pick(&queue, 2, true, 2),
+        (true, vec![5, 3, 1, 2, 6, 7], 3),
+        "still to come"
+    );
+    assert_eq!(
+        pick(&queue, 2, true, 3),
+        (true, vec![5, 1, 3, 6, 2, 7], 2),
+        "already played"
+    );
+    assert_eq!(
+        pick(&queue, 2, true, 4),
+        (true, vec![5, 3, 1, 4, 6, 2, 7], 3),
+        "not in the queue"
+    );
+    assert_eq!(pick(&queue, 2, true, 1), (true, queue.to_vec(), 2));
+    // In order: within the album it goes to the track; across other music the pick moves.
+    let library = [1, 2, 3, 4, 5, 6];
+    assert_eq!(pick(&library, 1, false, 4), (true, library.to_vec(), 3));
+    assert_eq!(pick(&library, 2, false, 1), (true, library.to_vec(), 0));
+    assert_eq!(
+        pick(&[1, 5, 3, 6], 0, false, 3),
+        (true, vec![1, 3, 5, 6], 1)
+    );
+    // A new queue when another album plays, or nothing else is still to come.
+    assert!(!pick(&queue, 0, true, 2).0);
+    assert!(!pick(&[1, 2, 3, 4], 0, true, 3).0);
+    assert!(!pick(&[5, 6, 1], 2, true, 3).0);
+    assert!(!pick(&[], 0, true, 3).0);
+    // Repeat all comes round to the rest; Liked only counts just what it will play.
+    s.settings.repeat = Repeat::All;
+    s.ids = vec![5, 6, 1];
+    s.index = 2;
+    assert!(s.pick_from_album(&lib, "k1", 3).unwrap());
+    s.settings.liked_only = true;
+    s.ids = vec![5, 6, 1];
+    s.index = 2;
+    assert!(!s.pick_from_album(&lib, "k1", 3).unwrap());
+    s.ids.push(8);
+    assert!(s.pick_from_album(&lib, "k1", 3).unwrap());
+    assert_eq!((s.ids.clone(), s.index), (vec![5, 6, 1, 3, 8], 3));
+}

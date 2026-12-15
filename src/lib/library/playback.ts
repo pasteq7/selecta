@@ -72,7 +72,9 @@ export async function playFilter(
     lib.currentId = result.current?.id ?? null;
     lib.playerModes = { shuffled: result.shuffled, repeat: result.repeat };
     lib.playerToken++;
-    lib.notice = `${label} · ${result.selectionCount.toLocaleString()} ${result.selectionCount === 1 ? 'track' : 'tracks'}${result.shuffled ? ' · shuffled' : ''}.`;
+    // A pick that joined the queue says nothing: the label and count would describe the album, not the queue.
+    if (!result.queueKept)
+      lib.notice = `${label} · ${result.selectionCount.toLocaleString()} ${result.selectionCount === 1 ? 'track' : 'tracks'}${result.shuffled ? ' · shuffled' : ''}.`;
   } catch (e) {
     if (mine !== playRequest) return;
     if (startId !== null) lib.currentId = previous;
