@@ -64,7 +64,8 @@ for (const file of markdown(root)) {
   const rel = relative(root, file).replaceAll('\\', '/');
   if (rel.startsWith('.github/')) continue; // short templates
   const text = readFileSync(file, 'utf8');
-  const size = Buffer.byteLength(text);
+  // Count line endings as LF: a CRLF checkout (Windows CI) must not weigh more than a local one.
+  const size = Buffer.byteLength(text.replaceAll('\r\n', '\n'));
   const limit = limits[rel] ?? DEFAULT_LIMIT;
   if (size > limit) {
     problems.push(`${rel}: ${size} bytes, limit ${limit}. Trim it or split it; do not just raise the limit.`);
