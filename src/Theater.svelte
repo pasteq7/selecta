@@ -32,6 +32,7 @@
     type View,
   } from './lib/theaterSettings';
   import { creditLine } from './lib/credits';
+  import { driftAt } from './lib/theaterDrift';
   import { type Session, type QueuePage } from './lib/types';
   let {
     session,
@@ -252,10 +253,12 @@
     onclose();
   }
   // kick: a hit just landed (decays in ~0.2 s); lift: how intense this section is compared with the rest of the song.
-  // The effects read `live` every frame. CSS only uses --loud and --lift (halo, bleed, edge, bars); each change restyles
-  // all of Theater, so they are rounded, written only when changed and at most ~30 times a second (a trailing write
-  // keeps the last value).
+  // The effects read `live` every frame. CSS only uses --loud and --lift, on the halo, bleed and edge: they are set on
+  // those alone (on the root they would restyle all of Theater, queue and lyrics included), rounded and only when
+  // changed. An effect's frames carry the writes; without one they go out at most ~30 times a second (a trailing
+  // write keeps the last value).
   const live = { bass: 0, mid: 0, high: 0, loud: 0, kick: 0, lift: 0, mood: 0.35, tension: 0, burst: 0, beat: 0 };
+  let halo: HTMLElement, bleed: HTMLElement, edge: HTMLElement;
   let cssAt = 0,
     cssTimer = 0,
     cssLoud = '',
@@ -263,15 +266,34 @@
   const writeCss = () => {
     cssTimer = 0;
     cssAt = performance.now();
-    if (!root) return;
+    if (!halo || !bleed || !edge) return;
     const loud = live.loud.toFixed(2),
       lift = live.lift.toFixed(2);
-    if (loud !== cssLoud) root.style.setProperty('--loud', (cssLoud = loud));
-    if (lift !== cssLift) root.style.setProperty('--lift', (cssLift = lift));
+    if (loud !== cssLoud) {
+      cssLoud = loud;
+      for (const node of [halo, bleed, edge]) node.style.setProperty('--loud', loud);
+    }
+    if (lift !== cssLift) {
+      cssLift = lift;
+      for (const node of [halo, bleed]) node.style.setProperty('--lift', lift);
+    }
+  };
+  const reduce = matchMedia('(prefers-reduced-motion:reduce)').matches;
+  let drift: HTMLElement, sheen: HTMLElement;
+  let drifted = 0,
+    frameAt = -Infinity;
+  // The background effect drew a frame: move what changes slowly around it in the same one.
+  const effectFrame = (now: number) => {
+    if (!reduce) {
+      drifted += Math.min(0.1, Math.max(0, (now - frameAt) / 1000));
+      if (drift) drift.style.transform = driftAt(drifted);
+    }
+    frameAt = now;
+    writeCss();
   };
   const levels = (l: typeof live) => {
     Object.assign(live, l);
-    if (cssTimer) return;
+    if (cssTimer || performance.now() - frameAt < 250) return;
     const wait = 33 - (performance.now() - cssAt);
     if (wait <= 0) writeCss();
     else cssTimer = window.setTimeout(writeCss, wait);
@@ -300,6 +322,16 @@
   onMount(() => {
     wake();
     const settle = setTimeout(() => (settled = true), 420);
+    // Glass sheen: one faint highlight sweeps across the cover now and then, like light on a framed print. It only
+    // animates during the sweep; in between it rests outside the cover and costs nothing.
+    const sweep = reduce
+      ? undefined
+      : setInterval(() => {
+          sheen?.animate([{ transform: 'translateX(-78%)' }, { transform: 'translateX(18%)' }], {
+            duration: 9600,
+            easing: 'ease-in-out',
+          });
+        }, 32000);
     // Capture phase, like the queue panel, so Escape leaves Theater before the app sees it.
     const escape = (event: KeyboardEvent) => {
       const typing = (event.target as Element)?.closest?.('input,textarea,select,[contenteditable=true]');
@@ -326,6 +358,7 @@
     document.addEventListener('keydown', escape, true);
     return () => {
       clearTimeout(settle);
+      clearInterval(sweep);
       clearTimeout(timer);
       clearTimeout(cssTimer);
       document.removeEventListener('keydown', escape, true);
@@ -357,14 +390,18 @@
   ondblclick={stageDoubleClick}
 >
   <div class="backdrop" style:--blur="{blur}px" aria-hidden="true">
-    {#key heldArt}<div class="layer" in:fade={{ duration: 1200 }} out:fade={{ duration: 1200 }}>
-        {#if session?.current}<Thumbnail artKey={heldArt} label={session.current.album} {seed} />{/if}
-      </div>{/key}{#key fx}{#if fx === 'none' || !settled}{:else if fx === 'smoke'}<TheaterSmoke
+    <div bind:this={drift} class="drift">
+      {#key heldArt}<div class="layer" in:fade={{ duration: 1200 }} out:fade={{ duration: 1200 }}>
+          {#if session?.current}<Thumbnail artKey={heldArt} label={session.current.album} {seed} />{/if}
+        </div>{/key}
+    </div>
+    {#key fx}{#if fx === 'none' || !settled}{:else if fx === 'smoke'}<TheaterSmoke
           {live}
           {palette}
           {playing}
           {...tune}
-        />{:else}<TheaterFx kind={fx} {live} {palette} {playing} {...tune} />{/if}{/key}
+          onframe={effectFrame}
+        />{:else}<TheaterFx kind={fx} {live} {palette} {playing} {...tune} onframe={effectFrame} />{/if}{/key}
   </div>
   <!-- The top edge works like the title bar: drag to move the window, double-click to maximize or restore. -->
   <div class="drag-bar" data-tauri-drag-region aria-hidden="true"></div>
@@ -429,8 +466,8 @@
   <div class="stage" class:with-lyrics={lyricsOn}>
     <div class="stack">
       <div class="frame" aria-hidden="true">
-        <div class="halo"></div>
-        <div class="bleed">
+        <div bind:this={halo} class="halo"></div>
+        <div bind:this={bleed} class="bleed">
           {#key session?.preview ? null : heldArt}<div
               class="layer"
               in:fade={{ duration: 900 }}
@@ -450,7 +487,8 @@
           data-album={session?.current?.album}
           data-album-key={session?.current?.albumKey}
         >
-          <span class="edge"></span><span class="sheen"></span>{#key pulse}{#if pulse > 0}<span class="flash"
+          <span bind:this={edge} class="edge"></span><span bind:this={sheen} class="sheen"
+          ></span>{#key pulse}{#if pulse > 0}<span class="flash"
               ></span>{/if}{/key}{#key session?.preview ? 'preview' : heldArt}<div
               class="layer"
               in:fade={{ duration: 700 }}
@@ -622,6 +660,16 @@
     position: absolute;
     inset: 0;
   }
+  /* Moved by lib/theaterDrift.ts. Its own GPU layer, so moving it never repaints the blurred cover. */
+  .drift {
+    position: absolute;
+    inset: 0;
+    will-change: transform;
+  }
+  .theater.still .drift {
+    transform: none !important;
+    will-change: auto;
+  }
   @property --art-1 {
     syntax: '<color>';
     inherits: true;
@@ -669,19 +717,6 @@
     border-radius: 0;
     transform: translate(-50%, -50%) scale(16);
     filter: blur(var(--blur, 1.2px)) brightness(0.62) saturate(1.4);
-    animation: -global-theater-drift 240s ease-in-out infinite alternate;
-  }
-  /* Very slow, barely noticeable drift so the backdrop is never a frozen picture. */
-  @keyframes -global-theater-drift {
-    0% {
-      transform: translate(-50%, -50%) scale(16) rotate(0);
-    }
-    50% {
-      transform: translate(calc(-50% + 25px), calc(-50% - 15px)) scale(16.6) rotate(1.5deg);
-    }
-    100% {
-      transform: translate(calc(-50% - 15px), calc(-50% + 12px)) scale(16.3) rotate(-1deg);
-    }
   }
   .drag-bar {
     position: absolute;
@@ -711,9 +746,6 @@
   }
   .tools button[aria-pressed='true'] {
     color: var(--accent);
-  }
-  .theater.still .backdrop :global(.cover) {
-    animation: none;
   }
   /* Artwork takes every pixel the title and controls don't need. */
   .stage {
@@ -792,25 +824,16 @@
       inset 0 0 22px color-mix(in srgb, var(--art-1) 55%, transparent);
     opacity: calc(0.1 + var(--loud, 0) * 0.4);
   }
-  /* Glass sheen: one faint highlight sweeps across the cover now and then, like light on a framed print. */
+  /* Glass sheen, a band of light wider than the cover: it rests with the band off the left edge, and the script
+     sweeps it across. */
   .sheen {
     position: absolute;
-    inset: 0;
+    inset: 0 auto 0 0;
+    width: 250%;
     z-index: 2;
     pointer-events: none;
-    background: linear-gradient(110deg, transparent 42%, rgba(255, 255, 255, 0.09) 50%, transparent 58%) no-repeat;
-    background-size: 250% 100%;
-    background-position: 130% 0;
-    animation: -global-theater-sheen 32s ease-in-out infinite;
-  }
-  @keyframes -global-theater-sheen {
-    0%,
-    70% {
-      background-position: 130% 0;
-    }
-    100% {
-      background-position: -30% 0;
-    }
+    background: linear-gradient(110deg, transparent 42%, rgba(255, 255, 255, 0.09) 50%, transparent 58%);
+    transform: translateX(-78%);
   }
   .art {
     position: relative;
@@ -1202,13 +1225,6 @@
     :global(.chrome),
     .upcoming {
       transition: none;
-    }
-    .backdrop :global(.cover) {
-      animation: none;
-    }
-    .sheen {
-      animation: none;
-      opacity: 0;
     }
     .halo {
       transform: none;

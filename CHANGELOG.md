@@ -21,6 +21,7 @@ Leave out empty groups. One user-visible change per line, written for users; the
 ### Changed
 
 - Backups made before updates and resets are compressed, so they take about a third of the space.
+- Theater redraws less often around its background effect, to go easier on the graphics card, and its spectrum rests while paused.
 
 ### Fixed
 

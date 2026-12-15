@@ -15,6 +15,7 @@
     intensity = 1,
     reactivity = 1,
     scale = 1,
+    onframe,
   }: {
     live: {
       bass: number;
@@ -34,6 +35,8 @@
     intensity?: number;
     reactivity?: number;
     scale?: number;
+    /** Called after each frame drawn, so slow changes around the effect can share its frames. */
+    onframe?: (now: number) => void;
   } = $props();
   let canvas: HTMLCanvasElement;
   let tint = [139, 92, 246],
@@ -220,6 +223,7 @@ void main(){
       gl.uniform1f(uG, intensity);
       gl.uniform1f(uQ, 1 / scale);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
+      onframe?.(now);
     };
     raf = requestAnimationFrame(draw);
     return () => {

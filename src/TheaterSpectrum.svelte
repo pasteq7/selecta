@@ -65,6 +65,17 @@
     tone: Float32Array;
   };
   let data: Track | null = null;
+  // Frames are drawn at most every 12 ms while the bars show (60 to 80 a second, whatever the screen's rate) and every
+  // 30 ms while only the levels are needed. Paused, the loop stops once everything has settled; any change wakes it.
+  const SHOWN_MS = 12,
+    HIDDEN_MS = 30,
+    SETTLE_MS = 10000;
+  let wake = () => {};
+  const inputs = $derived([playing, active, look, trackId, position, length, palette.join()].join('|'));
+  $effect(() => {
+    void inputs;
+    wake();
+  });
   let pos = 0,
     posAt = 0;
   let len = 0;
@@ -297,7 +308,10 @@
           if (++tries < 6) setTimeout(load, 400);
           return;
         }
-        if (bytes[2] > 0 && bytes[3] > 0) data = prepare(id, bytes.subarray(12), bytes[2], bytes[3]);
+        if (bytes[2] > 0 && bytes[3] > 0) {
+          data = prepare(id, bytes.subarray(12), bytes[2], bytes[3]);
+          wake();
+        }
       } catch {
         if (!cancelled && ++tries < 3) setTimeout(load, 1000);
       }
@@ -315,6 +329,8 @@
       h = 0,
       raf = 0,
       last = 0,
+      wokeAt = 0,
+      liftCss = '',
       rgb = [139, 92, 246];
     const rgba = (c: number[], a: number) => `rgba(${c[0]},${c[1]},${c[2]},${a})`;
     const toward = (c: number[], to: number, k: number) => c.map((v) => Math.round(v + (to - v) * k));
@@ -351,6 +367,7 @@
       canvas.height = Math.max(1, Math.round(h * d));
       ctx.setTransform(d, 0, 0, d, 0, 0);
       readAccent();
+      wake(); // resizing clears the canvas
     };
     // Canvas needs plain rgb: resolve the current accent (album colour or neutral) through the computed style.
     // Read again each time the strip appears, since the accent changes with the track.
@@ -363,7 +380,12 @@
     ro.observe(canvas);
     fit();
     const draw = (now: number) => {
+      if (!playing && now - wokeAt > SETTLE_MS) {
+        raf = 0;
+        return;
+      }
       raf = requestAnimationFrame(draw);
+      if (now - last < (active ? SHOWN_MS : HIDDEN_MS)) return;
       const dt = Math.min(0.05, (now - (last || now)) / 1000);
       last = now;
       const n = data?.bands ?? 48;
@@ -475,6 +497,8 @@
         tinted = false;
         return;
       }
+      const shownLift = lift.toFixed(2);
+      if (shownLift !== liftCss) canvas.style.setProperty('--lift', (liftCss = shownLift));
       // Colours glide to the new album's palette instead of jumping. On appearing they start at the album colours;
       // if the artwork palette is still loading they start at the accent and catch up quickly once it arrives.
       // Never darker than readable on the backdrop, whatever the artwork gave us. The backdrop is tinted with the
@@ -651,8 +675,13 @@
         ctx.globalCompositeOperation = 'source-over';
       }
     };
-    raf = requestAnimationFrame(draw);
+    wake = () => {
+      wokeAt = performance.now();
+      if (!raf) raf = requestAnimationFrame(draw);
+    };
+    wake();
     return () => {
+      wake = () => {};
       cancelAnimationFrame(raf);
       ro.disconnect();
       onenergy?.(0);

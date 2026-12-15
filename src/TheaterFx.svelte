@@ -12,6 +12,7 @@
     intensity = 1,
     reactivity = 1,
     scale = 1,
+    onframe,
   }: {
     kind: 'aurora' | 'glow' | 'stars' | 'water';
     live: { bass: number; mid: number; high: number; loud: number; kick: number; lift: number };
@@ -21,6 +22,8 @@
     intensity?: number;
     reactivity?: number;
     scale?: number;
+    /** Called after each frame drawn, so slow changes around the effect can share its frames. */
+    onframe?: (now: number) => void;
   } = $props();
   let canvas: HTMLCanvasElement;
   let tint = [139, 92, 246],
@@ -224,6 +227,7 @@ float vnoise(vec2 p){vec2 i=floor(p),f=fract(p);vec2 u=f*f*(3.-2.*f);
       gl.uniform1f(uG, intensity);
       gl.uniform1f(uQ, scale);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
+      onframe?.(now);
     };
     raf = requestAnimationFrame(draw);
     return () => {
