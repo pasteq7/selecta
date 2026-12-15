@@ -50,7 +50,8 @@
     viewMode?: 'full' | 'theater';
     /** Album key of the playing library track; null for a preview or nothing playing. */
     currentAlbum?: string | null;
-    onlike: (id: number, liked: boolean) => void;
+    /** Resolves to false when the like could not be saved. */
+    onlike: (id: number, liked: boolean) => Promise<boolean>;
     onmodes: (modes: { shuffled: boolean; repeat: Session['repeat'] }) => void;
   } = $props();
   // Customizable bar. Movable controls live in three zones (left of Play, right of Play, right edge)
@@ -169,13 +170,7 @@
         pressed: !!s?.current?.favorite,
         disabled: blocked || !s?.current || s.preview,
         keep: true,
-        run: () => {
-          if (session?.current) {
-            lastFav = !session.current.favorite;
-            if (lastFav) likeFxBar(likeButton, artButton?.firstElementChild as HTMLElement | null);
-            onlike(session.current.id, !session.current.favorite);
-          }
-        },
+        run: () => void likeCurrent(),
       },
       {
         id: 'shuffle',
@@ -427,6 +422,21 @@
   let queueRevision = -1;
   let lastModes = '';
   let lastFav: boolean | null = null;
+  const likeReward = (id: number) => likeFxBar(id, likeButton, artButton?.firstElementChild as HTMLElement | null);
+  // A like or unlike from this bar that no status update shows yet. Updates taken before it was saved still have the old
+  // value; read as a change, an unlike looked like a new like and played the effect.
+  let unseen: { id: number; fav: boolean; until: number } | null = null;
+  async function likeCurrent() {
+    const track = session?.current;
+    if (!track) return;
+    const fav = !track.favorite;
+    const mine = (unseen = { id: track.id, fav, until: Infinity });
+    lastFav = fav;
+    if (fav) likeReward(track.id);
+    const saved = await onlike(track.id, fav);
+    // Kept a moment longer for an update already on its way; a failed save goes back to the old value at once.
+    mine.until = saved ? Date.now() + 2000 : 0;
+  }
   // A status update taken before a skip can arrive after the skip's reply; applied, it showed the old track again
   // and sent the collection back to it and forward once more.
   let order = 0;
@@ -444,11 +454,14 @@
       ontrack(id, next.follow && !next.preview, next.shuffled && !next.preview, skipped);
     }
     const fav = next.current && !next.preview ? next.current.favorite : null;
-    if (fav !== null && lastFav !== null && fav !== lastFav && id === lastId) {
+    const stale = unseen !== null && unseen.id === id && unseen.fav !== fav;
+    if (!stale) unseen = null;
+    if (!stale && fav !== null && lastFav !== null && fav !== lastFav && id === lastId) {
       onfavorite();
-      if (fav && sameTrack) likeFxBar(likeButton, artButton?.firstElementChild as HTMLElement | null);
+      if (fav && sameTrack && id !== null) likeReward(id);
     }
-    lastFav = fav;
+    if (stale && Date.now() >= unseen!.until) unseen = null;
+    if (!unseen) lastFav = fav;
     const e = next.errors.at(-1);
     if (e && e !== lastError) {
       lastError = e;
@@ -878,13 +891,7 @@
         aria-label={session.current.favorite ? 'Unlike current track' : 'Like current track'}
         aria-pressed={session.current.favorite}
         disabled={blocked}
-        onclick={() => {
-          if (session?.current) {
-            lastFav = !session.current.favorite;
-            if (lastFav) likeFxBar(likeButton, artButton?.firstElementChild as HTMLElement | null);
-            onlike(session.current.id, !session.current.favorite);
-          }
-        }}
+        onclick={likeCurrent}
       >
         {session.current.favorite ? '♥' : '♡'}
       </button>{/if}
@@ -1248,6 +1255,9 @@
   }
   /* Wraps the cover exactly (no inline line gap), so the like flash in base.css fits the art. */
   .art > span {
+    /* Like effect scaled to this small cover: at the album cover's size its border looked heavy. */
+    --like-fx-edge: 0.5px;
+    --like-fx-glow: 10px;
     display: flex;
     line-height: 0;
     border-radius: 4px;

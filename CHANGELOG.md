@@ -22,10 +22,13 @@ Leave out empty groups. One user-visible change per line, written for users; the
 
 - Backups made before updates and resets are compressed, so they take about a third of the space.
 - Theater redraws less often around its background effect, to go easier on the graphics card, and its spectrum rests while paused.
+- The like effect draws a thinner border on the player bar's cover.
 
 ### Fixed
 
 - Picking a custom theme colour is no longer sluggish: the app takes the new colour once you close the colour picker.
+- Liking the playing track from the player bar now also plays the like effect on its row and open album cover.
+- Unliking from the player bar no longer sometimes plays the like effect, and liking there no longer plays it twice.
 
 ## [0.5.1] - 2026-12-15
 

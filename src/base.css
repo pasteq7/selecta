@@ -270,8 +270,8 @@ input[role='switch']:disabled {
   background: linear-gradient(105deg, transparent 42%, #ffffff40 50%, transparent 58%) no-repeat;
   background-size: 300% 100%;
   box-shadow:
-    inset 0 0 0 1px color-mix(in srgb, var(--album-emphasis, var(--accent)) 70%, #fff),
-    inset 0 0 28px color-mix(in srgb, var(--album-emphasis, var(--accent)) 45%, transparent);
+    inset 0 0 0 var(--like-fx-edge, 1px) color-mix(in srgb, var(--album-emphasis, var(--accent)) 70%, #fff),
+    inset 0 0 var(--like-fx-glow, 28px) color-mix(in srgb, var(--album-emphasis, var(--accent)) 45%, transparent);
   opacity: 0;
   animation: like-fx-flash 1.6s cubic-bezier(0.4, 0, 0.2, 1) forwards;
 }
