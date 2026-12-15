@@ -373,6 +373,7 @@
   class:docked
   class:side
   class:still={fx === 'none'}
+  class:soft={blur >= 1}
   class:idle={hidden}
   class:no-spectrum={!spectrumOn}
   class:peek
@@ -468,13 +469,15 @@
       <div class="frame" aria-hidden="true">
         <div bind:this={halo} class="halo"></div>
         <div bind:this={bleed} class="bleed">
-          {#key session?.preview ? null : heldArt}<div
-              class="layer"
-              in:fade={{ duration: 900 }}
-              out:fade={{ duration: 900 }}
-            >
-              {#if session?.current && !session.preview}<Thumbnail artKey={heldArt} label="" {seed} />{/if}
-            </div>{/key}
+          <div class="blurred">
+            {#key session?.preview ? null : heldArt}<div
+                class="layer"
+                in:fade={{ duration: 900 }}
+                out:fade={{ duration: 900 }}
+              >
+                {#if session?.current && !session.preview}<Thumbnail artKey={heldArt} label="" {seed} />{/if}
+              </div>{/key}
+          </div>
         </div>
         <div
           class="art"
@@ -634,6 +637,11 @@
   .theater.no-spectrum {
     --spectrum-h: 0px;
   }
+  /* The controls' frost blurs whatever moves behind them on every frame. Artwork blurred by 1px or more (16 times that
+     on screen) is already softer than the frost makes it, so there the tint alone does. */
+  .theater.soft :global(.controls::before) {
+    backdrop-filter: none;
+  }
   .theater.peek :global(.controls) {
     opacity: 0;
     pointer-events: none;
@@ -697,15 +705,23 @@
   }
   /* The cover stays still and carries a soft glow in the album colour. */
   /* Intense sections slowly widen and brighten the halo; it never flashes on hits. */
+  /* Halo, bleed and edge change with the music many times a second, so each is its own GPU layer whose opacity (and
+     scale) is all that moves. The blurs sit on a child that stays still: they are drawn once, not on every frame. */
   .halo {
     position: absolute;
     inset: -5%;
+    opacity: min(1, calc(0.08 + var(--loud, 0) * 0.35 + var(--lift, 0) * 0.25));
+    transform: scale(calc(1 + var(--lift, 0) * 0.1));
+    will-change: opacity, transform;
+    pointer-events: none;
+  }
+  .halo::before {
+    content: '';
+    position: absolute;
+    inset: 0;
     border-radius: 14px;
     background: radial-gradient(closest-side, color-mix(in srgb, var(--art-1) 75%, transparent), transparent);
     filter: blur(28px);
-    opacity: min(1, calc(0.08 + var(--loud, 0) * 0.35 + var(--lift, 0) * 0.25));
-    transform: scale(calc(1 + var(--lift, 0) * 0.1));
-    pointer-events: none;
   }
   .backdrop :global(.cover) {
     position: absolute;
@@ -799,8 +815,13 @@
     inset: -3%;
     pointer-events: none;
     mix-blend-mode: screen;
-    filter: blur(38px) saturate(1.5);
     opacity: min(1, calc(0.2 + var(--loud, 0) * 0.25 + var(--lift, 0) * 0.15));
+    will-change: opacity;
+  }
+  .bleed .blurred {
+    position: absolute;
+    inset: 0;
+    filter: blur(38px) saturate(1.5);
   }
   .bleed .layer {
     position: absolute;
@@ -823,6 +844,7 @@
       inset 0 0 0 1px color-mix(in srgb, var(--art-1) 65%, #fff),
       inset 0 0 22px color-mix(in srgb, var(--art-1) 55%, transparent);
     opacity: calc(0.1 + var(--loud, 0) * 0.4);
+    will-change: opacity;
   }
   /* Glass sheen, a band of light wider than the cover: it rests with the band off the left edge, and the script
      sweeps it across. */
