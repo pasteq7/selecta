@@ -16,8 +16,14 @@ Leave out empty groups. One user-visible change per line, written for users; the
 - Open albums can show which tracks are popular on Deezer: a flame on the top ones or a bar on all. Off by default, in Settings > Library.
 - Background analysis can score every album's popularity at once, so it shows as soon as you open one. Has its own switch.
 
+### Changed
+
+- Opening an album unfolds its panel with the cover already in place, instead of flying the cover over from the grid.
+
 ### Fixed
 
+- Switching to an album in another row no longer shows the previous album's panel behind the new one.
+- A long album's panel opens straight to its full height instead of jumping taller at the end.
 - Scrolling just past an open album's title no longer shows its artist and year through the compact header.
 
 ## [0.4.1] - 2026-12-15

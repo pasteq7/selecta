@@ -4,7 +4,6 @@
   import { likeFx } from './lib/likeFx';
   import { artistNames, isCompilation, splitCredits } from './lib/credits';
   import { onMount, tick, untrack } from 'svelte';
-  import { slide } from 'svelte/transition';
   import { glide, fadeThrough, revealCollection, albumSpaceBefore, albumIndexAt } from './lib/collectionScroll';
   import Thumbnail from './Thumbnail.svelte';
   import Icon from './Icon.svelte';
@@ -12,10 +11,10 @@
   import { lib } from './lib/library/store.svelte';
   import { rate } from './lib/library/playback';
   import { menuUnder } from './lib/menuUnder';
-  import { albumMorph } from './lib/albumMorph';
   import { albumSide } from './lib/albumSide';
+  import { albumColor, knownColor } from './lib/albumColor';
+  import { NOTCH, unfold } from './lib/albumTransition';
   import { largestCachedArtwork } from './lib/thumbnails';
-  import { invoke } from '@tauri-apps/api/core';
   import { appearance } from './lib/appearance.svelte';
   import { loadScores, popularTracks, type Score } from './lib/popularity.svelte';
   import TrackPopularity from './TrackPopularity.svelte';
@@ -98,7 +97,11 @@
     return splitCredits(artist, albumArtist).guests.join(', ');
   }
   const selectedArtKey = $derived(groups.find((group) => group.key === expanded)?.artKey);
-  let palette = $state<string | null>(null);
+  // With the band set to theme colours the cover's colour is never fetched, so the band falls back to the theme's panel.
+  const bandKey = $derived(appearance.albumBandColor === 'theme' ? null : (selectedArtKey ?? null));
+  // A colour that was not here yet when its album opened: the band blends to it. Never carried over to another album.
+  let late = $state.raw<{ key: string; color: string | null } | null>(null);
+  const palette = $derived(!bandKey ? null : late?.key === bandKey ? late.color : (knownColor(bandKey) ?? null));
   // Under the Album colours theme the band follows that theme's forced light/dark instead of its own artwork surface.
   let albumTheme = $state(document.documentElement.dataset.theme === 'album');
   onMount(() => {
@@ -116,21 +119,24 @@
     const lum = 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b);
     return { light: lum > 0.179 };
   });
-  // With the band set to theme colours the cover's colour is never fetched, so the band falls back to the theme's panel.
-  $effect(() => {
-    const key = appearance.albumBandColor === 'theme' ? null : selectedArtKey;
+  $effect.pre(() => {
+    const key = bandKey;
+    late = null;
+    if (!key || knownColor(key) !== undefined) return;
     let alive = true;
-    if (!key) palette = null;
-    else
-      void invoke<string | null>('collection_action', { action: { kind: 'palette', key } })
-        .then((color) => {
-          if (alive) palette = color;
-        })
-        .catch(() => {});
+    albumColor(key)
+      .then((color) => {
+        if (alive) late = { key, color };
+      })
+      .catch(() => {});
     return () => {
       alive = false;
     };
   });
+  // Ahead of the click, so the colour is here when the album opens.
+  function warm(g: Group) {
+    if (g.artKey && appearance.albumBandColor !== 'theme') albumColor(g.artKey).catch(() => {});
+  }
   let grid: HTMLDivElement;
   let width = $state(900);
   let reduced = $state(false);
@@ -138,6 +144,8 @@
   let layoutAfter = $state(-1);
   // Closing behind a fade: the band goes at once instead of folding shut.
   let fading = $state(false);
+  // The band appears or goes at once, without its opening and closing motion.
+  const still = $derived(reduced || movingWindow || fading);
   // A continuous full-height list with at most 150 native rows retained.
   function autoTracks(
     node: HTMLElement,
@@ -244,11 +252,11 @@
     if (reduced || `${columns}:${artworkMode}` !== change.view) return;
     const timing = { duration: 240, easing: 'cubic-bezier(0.3, 0.7, 0.2, 1)' };
     const index = (key: string) => groups.findIndex((g) => g.key === key);
-    if (Math.floor(index(change.previous) / columns) === Math.floor(index(change.key) / columns)) {
-      // Same row: the band stays put, so only its contents change.
-      for (const child of band.children) child.animate([{ opacity: 0 }, { opacity: 1 }], { ...timing, duration: 200 });
-      return;
-    }
+    const sameRow = Math.floor(index(change.previous) / columns) === Math.floor(index(change.key) / columns);
+    // How far the two albums' rows travel, measured before the covers start moving: an animated cover still reads as
+    // where it came from.
+    const lift = covers.get(change.previous)!.getBoundingClientRect().top - change.covers.get(change.previous)!;
+    const residual = clicked.getBoundingClientRect().top - change.covers.get(change.key)!;
     const view = scroller.getBoundingClientRect();
     const seen = (top: number, height: number) => top + height > view.top && top < view.bottom;
     for (const [key, cover] of covers) {
@@ -257,19 +265,11 @@
       if (Math.abs(dy) < 0.5 || !(seen(rect.top, rect.height) || seen(rect.top + dy, rect.height))) continue;
       cover.animate([{ transform: `translateY(${dy / scale}px)` }, { transform: 'none' }], timing);
     }
-    // The new band opens down from the clicked row, its lower edge travelling with the covers below it.
-    const residual = clicked.getBoundingClientRect().top - change.covers.get(change.key)!;
-    band.animate(
-      [
-        { transform: `translateY(${-residual / scale}px)`, clipPath: 'inset(0 0 100% 0)' },
-        { transform: 'none', clipPath: 'inset(0 0 0 0)' },
-      ],
-      timing
-    );
-    // A still copy of the old band closes where it was, riding with the row above it.
-    const lift = covers.get(change.previous)!.getBoundingClientRect().top - change.covers.get(change.previous)!;
     const box = grid.getBoundingClientRect();
+    const grown = band.offsetHeight - change.band.height / scale;
+    // A still copy of the old band, over the new one: both are whole from the start, so nothing of the two mixes.
     const ghost = change.ghost;
+    for (const image of ghost.querySelectorAll('img')) image.decoding = 'sync';
     ghost.removeAttribute('id');
     ghost.setAttribute('aria-hidden', 'true');
     ghost.inert = true;
@@ -285,10 +285,28 @@
       height: `${change.band.height / scale}px`,
     });
     grid.append(ghost);
+    const clip = (bottom: string) => `inset(${-NOTCH}px 0 ${bottom} 0)`;
+    // Same row: the old band dissolves into the new one while their lower edge moves to its new place. Otherwise the
+    // new band opens down from the clicked row, its lower edge travelling with the covers below it, and the old one
+    // closes where it was, riding with the row above it.
+    band.animate(
+      [
+        {
+          transform: sameRow ? 'none' : `translateY(${-residual / scale}px)`,
+          clipPath: clip(sameRow ? `${Math.max(0, grown)}px` : '100%'),
+        },
+        { transform: 'none', clipPath: clip('0px') },
+      ],
+      timing
+    );
     const fold = ghost.animate(
       [
-        { transform: 'none', clipPath: 'inset(0 0 0 0)', opacity: 1 },
-        { transform: `translateY(${lift / scale}px)`, clipPath: 'inset(0 0 100% 0)', opacity: 0.6 },
+        { transform: 'none', clipPath: clip('0px'), opacity: 1 },
+        {
+          transform: sameRow ? 'none' : `translateY(${lift / scale}px)`,
+          clipPath: clip(sameRow ? `${Math.max(0, -grown)}px` : '100%'),
+          opacity: 0,
+        },
       ],
       timing
     );
@@ -340,7 +358,8 @@
           revealCollection(band?.querySelector<HTMLElement>('.album-heading') ?? band, null, { nudge: true });
         else revealCollection(track ?? band, track ? null : cover, { start: !track });
       },
-      reduced ? 0 : 280
+      // Opening, the band is at its full size at once, so the view moves with it. A switch is still gliding.
+      reduced || !switching ? 0 : 280
     );
     const scroller = grid.closest('.results');
     const cancel = () => clearTimeout(timer);
@@ -381,22 +400,10 @@
     seed = url ? { key: g.key, url } : null;
   }
   async function open(g: Group) {
-    const tile = tileFor(g.key)?.querySelector<HTMLElement>('.cover') ?? null;
-    if (expanded === null && !movingWindow) {
-      // Opening from closed: the cover flies from its tile into the band.
-      seedFrom(g);
-      albumMorph(tile, bandArt, () => onexpand(g));
-    } else if (expanded === g.key && !error && !movingWindow) {
-      // Clicking the open album again closes it: the artwork flies back to its tile.
-      albumMorph(
-        bandArt() ?? null,
-        () => tile,
-        () => onexpand(g)
-      );
-    } else {
-      seedFrom(g);
-      onexpand(g);
-    }
+    warm(g);
+    // Clicking the open album again closes it, so its artwork needs no stand-in.
+    if (expanded !== g.key) seedFrom(g);
+    onexpand(g);
     await tick();
     // By key, not `.expanded`: a switch commits only once the tracks arrive.
     Array.from(grid.querySelectorAll<HTMLButtonElement>('.album-cover'))
@@ -405,9 +412,9 @@
   }
   async function close() {
     const key = expanded;
-    // Deep inside, the album's tile is far off screen: fade to it rather than fly the cover across a jumping list.
+    // Deep inside, the album's tile is far off screen: fade to it rather than fold the band across a jumping list.
     if (grid.querySelector<HTMLElement>('.album-band')?.dataset.past === 'true') return closeFar(key);
-    albumMorph(bandArt() ?? null, () => tileFor(key)?.querySelector<HTMLElement>('.cover'), onclose);
+    onclose();
     await tick();
     const cover = Array.from(grid.querySelectorAll<HTMLButtonElement>('.album-cover')).find(
       (b) => b.dataset.key === key
@@ -478,12 +485,15 @@
       style:grid-column={(i % columns) + 1}
       class="album-cover"
       class:expanded={expanded === group.key}
+      class:below={layoutAfter >= 0 && i > layoutAfter}
       data-key={group.key}
       aria-expanded={expanded === group.key}
       aria-controls={expanded === group.key ? 'album-tracks' : undefined}
       title={`${group.label}  /  ${group.detail}`}
       aria-label={`Expand ${group.label}  /  ${group.detail}`}
       {disabled}
+      onpointerdown={() => warm(group)}
+      onfocus={() => warm(group)}
       onclick={() => open(group)}
     >
       <Thumbnail artKey={group.artKey} label={group.label} /><span class="album-caption">
@@ -492,6 +502,7 @@
     </button>
     <div
       class="album-play"
+      class:below={layoutAfter >= 0 && i > layoutAfter}
       style:grid-row={Math.floor(i / columns) + 1 + (layoutAfter >= 0 && i > layoutAfter ? 1 : 0)}
       style:grid-column={(i % columns) + 1}
     >
@@ -506,12 +517,13 @@
     {@const album = groups[selected]}
     <section
       use:albumSide
-      transition:slide={{ duration: reduced || movingWindow || fading ? 0 : 240 }}
+      transition:unfold={{ still, gap: padding }}
       onoutroend={closed}
       style:grid-row={Math.floor(selected / columns) + 2}
       id="album-tracks"
       class="album-band"
       class:compact={portrait}
+      class:late={!!late}
       style:--notch-col={selected % columns}
       style:--notch-cols={columns}
       style:--notch-gap={`${padding}px`}
@@ -589,7 +601,10 @@
           </div>
           <button class="close-album" aria-label="Close album tracks" onclick={close}>×</button>
         </header>
-        {#if loading && !shown}<Skeleton count={Math.min(album.count, 8)} label="Loading tracks" />{:else if shown}
+        <!-- At the tracks' own height, so the band unfolds to its final size before they arrive. -->
+        {#if loading && !shown}<div style:min-height={`${albumSpaceBefore(album.count, [])}px`}>
+            <Skeleton count={Math.min(album.count, 8)} label="Loading tracks" />
+          </div>{:else if shown}
           <div
             class="track-rows"
             class:stale
@@ -724,6 +739,10 @@
     transform: translateY(-2px) scale(1.02);
     box-shadow: 0 8px 22px color-mix(in srgb, #000 40%, transparent);
   }
+  /* The rows under an album that is opening or closing (lib/albumTransition.ts). */
+  .below {
+    translate: var(--fold, none);
+  }
   .album-cover.expanded strong {
     color: var(--accent);
   }
@@ -806,6 +825,17 @@
     border-block: 1px solid var(--album-line);
     border-radius: 6px;
     position: relative;
+  }
+  /* The cover's colour came after the band opened: blend to it instead of flashing from the theme's. Only then, so a
+     band never opens in the previous album's colour. */
+  .album-band.late {
+    transition:
+      background-color 0.2s,
+      border-color 0.2s;
+  }
+  .album-band.late:before,
+  .album-band.late:after {
+    transition: background-color 0.2s;
   }
   /* Notch pointing up at the selected cover, filled with the band's surface. */
   .album-band:before,
@@ -1338,6 +1368,9 @@
     }
   }
   @media (prefers-reduced-motion: reduce) {
+    .album-band.late,
+    .album-band:before,
+    .album-band:after,
     .art-reflection,
     .album-bar > div,
     .open-theater span,
