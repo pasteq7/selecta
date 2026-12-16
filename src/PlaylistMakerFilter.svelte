@@ -425,7 +425,7 @@
     {#each choices.options as o (o.label)}{@render option(o.label, o.hint ?? '', o.on, () => choose(o))}{/each}
   </div>
   {#if !choices.options.length && (open === 'playlist' || answered)}<p class="none">
-      {open === 'playlist' ? 'No playlists yet.' : find.trim() ? `No ${open} starts like that.` : `No ${open}s yet.`}
+      {open === 'playlist' ? 'No playlists yet.' : find.trim() ? `No ${open} matches that.` : `No ${open}s yet.`}
     </p>{/if}
   {#if more}<button
       type="button"

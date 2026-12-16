@@ -286,7 +286,7 @@ pub fn apply(db: &Connection, id: i64) -> Result<()> {
             |r| Ok((r.get(0)?, r.get(1)?)),
         )
         .map_err(err)?;
-    let search = fold(&format!(
+    let search = search::normalize(&format!(
         "{title} {artist} {album} {aa} {genre} {relative} {classical} {} {}",
         e.tags.join(" "),
         e.notes

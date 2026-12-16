@@ -27,7 +27,7 @@ Settings › Storage (`storage.rs`) measures the profile, keeps the rebuildable 
 - The UI calls typed Tauri commands and gets bounded, paged results, structured errors and credential-presence flags. It never gets arbitrary filesystem or process authority, raw mpv commands, filter expressions or stored secrets.
 - Rust validates the calling window, inputs and canonical paths. Capabilities and the CSP are scoped narrowly per command (`src-tauri/capabilities/`, `permissions/`).
 - Long work (scans, artwork resizing, analysis, imports, discovery) runs off the interactive path as jobs with progress, cancellation and bounded retries.
-- Filtering, grouping, sorting and paging happen in indexed SQL, never by loading the catalog into the UI. Substring and Unicode search semantics are chosen on purpose, and query plans are checked.
+- Filtering, grouping, sorting and paging happen in indexed SQL, never by loading the catalog into the UI. Substring and Unicode search semantics are chosen on purpose, and query plans are checked. `library_tracks.search_text` holds each track's text as search compares it (`search::normalize`), and a trigram index covers it; changing the normalization needs a migration step that rebuilds it.
 
 ## Library (`library/`)
 

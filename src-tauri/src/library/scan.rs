@@ -1391,7 +1391,7 @@ impl Library {
                         fold(&m.edition),
                     ))
                     .map_err(err)?;
-                    let search = fold(&format!(
+                    let search = search::normalize(&format!(
                         "{}\n{}\n{}\n{}\n{}\n{}\n{}\n{}\n{}\n{}\n{}\n{}",
                         m.title,
                         m.artist,

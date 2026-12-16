@@ -21,6 +21,8 @@ Leave out empty groups. One user-visible change per line, written for users; the
 - Saving album or track metadata is much faster, above all on hard drives: most edits no longer rewrite the whole audio file.
 - The album artwork picker stays usable while it searches online, and shows each source's covers as they arrive.
 - The loading screen at startup shows the app's logo with its record spinning, in your theme's colours.
+- Search finds each word on its own, in any order and field, and ignores accents: "marias real life" finds Real Life by The Marías.
+- Finding a genre, artist, composer or conductor works the same way, so "marias" finds The Marías.
 
 ### Fixed
 

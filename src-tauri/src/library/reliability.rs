@@ -722,7 +722,7 @@ pub fn relocate_track(db: &Connection, id: i64, relative: &str, folder: &str) ->
     let search:String=db.query_row("SELECT title||char(10)||artist||char(10)||album||char(10)||album_artist||char(10)||genre||char(10)||relative||char(10)||edition||char(10)||composer||char(10)||work||char(10)||movement||char(10)||conductor||char(10)||performer FROM library_tracks WHERE id=?",[id],|r|r.get(0)).map_err(err)?;
     db.execute(
         "UPDATE library_tracks SET search_text=?1 WHERE id=?2",
-        params![fold(&search), id],
+        params![search::normalize(&search), id],
     )
     .map_err(err)?;
     let annotated: bool = db

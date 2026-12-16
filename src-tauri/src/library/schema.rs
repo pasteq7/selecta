@@ -7,7 +7,7 @@ const PLAYLIST_TRACKS: &str = "CREATE TABLE IF NOT EXISTS playlist_tracks(playli
 /// Schema version of library.sqlite3 (`PRAGMA user_version`). `initialize` stays idempotent for
 /// additive changes; anything it cannot express (rebuilds, data fixes) is a numbered step in
 /// `migrate`. Bump this and add a step; never edit an old step.
-const SCHEMA_VERSION: i64 = 6;
+const SCHEMA_VERSION: i64 = 7;
 pub fn initialize(db: &Connection) -> Result<()> {
     db.execute_batch("PRAGMA journal_mode=WAL;
     CREATE TABLE IF NOT EXISTS source_metadata(track_id INTEGER PRIMARY KEY REFERENCES library_tracks(id),json TEXT NOT NULL);
@@ -167,7 +167,7 @@ pub fn initialize(db: &Connection) -> Result<()> {
 /// versioned; 2 = playlist_tracks gains foreign keys (rows pointing at nothing are dropped);
 /// 3 = annotation favorite flags become JSON booleans; 4 and 5 = albums saved as missing on
 /// Deezer are asked about again, since sets of several discs, some editions and releases under another
-/// artist were not recognised.
+/// artist were not recognised; 7 = the searched text loses its accents.
 pub fn migrate(db: &mut Connection) -> Result<()> {
     let version: i64 = db
         .query_row("PRAGMA user_version", [], |r| r.get(0))
@@ -205,6 +205,12 @@ pub fn migrate(db: &mut Connection) -> Result<()> {
         // Albums saved as "not on Deezer" by a stricter match (before 5: no sets; before 6: no other
         // editions) are asked about again.
         tx.execute_batch("DELETE FROM album_popularity WHERE scores='[]';")
+            .map_err(err)?;
+    }
+    if version < 7 {
+        search::rebuild(&tx)?;
+        // Smart playlists with Words refill when the revision moves.
+        tx.execute_batch("UPDATE library_meta SET value=value+1 WHERE key='revision';")
             .map_err(err)?;
     }
     tx.execute_batch(&format!("PRAGMA user_version={SCHEMA_VERSION};"))

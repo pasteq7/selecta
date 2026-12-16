@@ -282,7 +282,14 @@ pub fn cases(lib: &Library) -> Result<serde_json::Value> {
             .collect::<Vec<_>>(),
         "track IDs changed on rescan",
     )?;
-    for search in ["東京", "CAFÉ", "Cafe\u{301}", "écho"] {
+    for search in [
+        "東京",
+        "CAFÉ",
+        "Cafe\u{301}",
+        "écho",
+        "cafe",
+        "echo atelier signal",
+    ] {
         let p = query::browse(
             lib,
             Request {

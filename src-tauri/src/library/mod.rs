@@ -36,6 +36,7 @@ pub(crate) mod scan;
 mod scan_tests;
 mod schema;
 pub mod scrobble;
+mod search;
 pub mod smart;
 pub mod split;
 mod tagedit;

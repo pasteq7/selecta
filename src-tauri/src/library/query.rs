@@ -464,16 +464,7 @@ pub fn predicate(db: &Connection, f: &Filter) -> Result<Predicate> {
             }
         }
     }
-    let search = fold(f.search.trim());
-    if !search.is_empty() {
-        if search.chars().count() >= 3 {
-            clauses
-                .push("t.id IN(SELECT rowid FROM track_search WHERE track_search MATCH ?)".into());
-            values.push(format!("\"{}\"", search.replace('"', "\"\"")).into());
-        }
-        clauses.push("instr(t.search_text,?)>0".into());
-        values.push(search.into());
-    }
+    search::narrow(&f.search, &mut clauses, &mut values);
     Ok(Predicate {
         sql: clauses.join(" AND "),
         values,
@@ -982,6 +973,7 @@ pub fn locate(lib: &Library, mut r: Request, id: i64) -> Result<Option<Location>
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct FacetRequest {
     pub kind: String,
+    /// Typed text, matched like a library search. Names that start with it come first.
     pub prefix: String,
     pub offset: u32,
 }
@@ -997,20 +989,55 @@ pub fn facets(lib: &Library, r: FacetRequest) -> Result<Vec<String>> {
         _ => return Err("Unknown facet".into()),
     };
     let db = lib.connect()?;
-    let mut stmt=db.prepare(&format!("SELECT min({field}) FROM library_tracks WHERE removed=0 AND (?3=0 OR {sort}<>'') AND substr({sort},1,length(?1))=?1 GROUP BY {sort} ORDER BY {sort} LIMIT 50 OFFSET ?2")).map_err(err)?;
-    let result = stmt
-        .query_map(
-            params![
-                fold(&r.prefix),
-                r.offset,
-                i64::from(field != "genre" && field != "artist")
-            ],
-            |r| r.get(0),
-        )
-        .map_err(err)?
-        .collect::<std::result::Result<Vec<_>, _>>()
+    let tagged = if matches!(field, "genre" | "artist") {
+        String::new()
+    } else {
+        format!(" AND {sort}<>''")
+    };
+    let words = search::words(&r.prefix);
+    if words.is_empty() {
+        let mut stmt = db
+            .prepare(&format!("SELECT min({field}) FROM library_tracks WHERE removed=0{tagged} GROUP BY {sort} ORDER BY {sort} LIMIT 50 OFFSET ?1"))
+            .map_err(err)?;
+        let names = stmt
+            .query_map([r.offset], |r| r.get(0))
+            .map_err(err)?
+            .collect::<std::result::Result<Vec<_>, _>>()
+            .map_err(err)?;
+        return Ok(names);
+    }
+    // Typed text is compared here, with the few thousand sort keys an index holds; only the
+    // names on the page are read from the tracks.
+    let start = search::normalize(r.prefix.trim());
+    let (mut first, mut rest) = (Vec::new(), Vec::new());
+    // One snapshot for both reads, so a scan cannot take a name away in between.
+    let db = db.unchecked_transaction().map_err(err)?;
+    let mut keys = db
+        .prepare(&format!(
+            "SELECT DISTINCT {sort} FROM library_tracks WHERE removed=0{tagged} ORDER BY {sort}"
+        ))
         .map_err(err)?;
-    Ok(result)
+    for key in keys.query_map([], |r| r.get::<_, String>(0)).map_err(err)? {
+        let key = key.map_err(err)?;
+        let text = search::normalize(&key);
+        if text.starts_with(&start) {
+            first.push(key);
+        } else if words.iter().all(|w| text.contains(w)) {
+            rest.push(key);
+        }
+    }
+    first.append(&mut rest);
+    let mut name = db
+        .prepare(&format!(
+            "SELECT min({field}) FROM library_tracks WHERE removed=0 AND {sort}=?1"
+        ))
+        .map_err(err)?;
+    first
+        .iter()
+        .skip(r.offset as usize)
+        .take(50)
+        .map(|key| name.query_row([key], |r| r.get(0)).map_err(err))
+        .collect()
 }
 
 #[cfg(test)]

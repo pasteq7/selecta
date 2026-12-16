@@ -4,6 +4,7 @@
 //! .local/profiles/bench-<tracks>, for scripts/measure-startup.mjs and measure-process.ps1.
 //! With SELECTA_BENCH_ROOT set to a music folder, it scans that folder instead (read-only, as
 //! any library root) into .local/profiles/bench-real, and searches for generic words.
+//! `search_benchmark` times search alone on a library that is already indexed.
 //! Run it in release mode:
 //! `cargo test --release --locked --manifest-path src-tauri/Cargo.toml library::bench_tests -- --ignored --nocapture`
 use super::*;
@@ -25,6 +26,9 @@ const WORDS: [&str; 16] = [
     "Night", "River", "Glass", "Morning", "Echo", "Silver", "Distant", "Garden", "Signal", "Ember",
     "Hollow", "Velvet", "Static", "Harbor", "Lantern", "Drift",
 ];
+
+const REAL_SEARCHES: [&str; 4] = ["love", "night", "the best", "zzz"];
+const GENERATED_SEARCHES: [&str; 4] = ["velvet", "harbor 12", "lantern drift", "zzz"];
 
 fn word(n: usize) -> &'static str {
     WORDS[n % WORDS.len()]
@@ -69,6 +73,41 @@ fn generate(music: &Path, tracks: usize) {
 fn percentile(sorted: &[Duration], p: f64) -> f64 {
     let i = ((sorted.len() - 1) as f64 * p).round() as usize;
     sorted[i].as_secs_f64() * 1000.
+}
+
+/// Every prefix of each text, as someone typing it one letter at a time would ask for.
+fn keystrokes(texts: &[&str]) -> Vec<String> {
+    texts
+        .iter()
+        .flat_map(|text| {
+            text.char_indices()
+                .map(|(i, c)| text[..i + c.len_utf8()].to_string())
+        })
+        .collect()
+}
+
+/// Times a page of 50 rows for each search in the tracks and albums views, sorted. The first
+/// round only warms the cache.
+fn type_searches(lib: &Library, typed: &[String]) -> Vec<Duration> {
+    let mut samples = Vec::new();
+    for round in 0..5 {
+        for view in [query::View::Tracks, query::View::Albums] {
+            for search in typed {
+                let mut request = query::Request {
+                    view,
+                    ..Default::default()
+                };
+                request.filter.search = search.clone();
+                let started = Instant::now();
+                query::browse(lib, request).unwrap();
+                if round > 0 {
+                    samples.push(started.elapsed());
+                }
+            }
+        }
+    }
+    samples.sort();
+    samples
 }
 
 fn dir_bytes(dir: &Path) -> u64 {
@@ -136,35 +175,12 @@ fn library_benchmark() {
 
     // What the Library asks for while someone types: one keystroke at a time, a page of
     // 50 rows, in the tracks and albums views.
-    let mut typed = Vec::new();
-    let words: &[&str] = if real.is_some() {
-        &["love", "night", "the best", "zzz"]
+    let typed = keystrokes(if real.is_some() {
+        &REAL_SEARCHES
     } else {
-        &["velvet", "harbor 12", "lantern drift", "zzz"]
-    };
-    for target in words {
-        for end in 1..=target.len() {
-            typed.push(target[..end].to_string());
-        }
-    }
-    let mut samples = Vec::new();
-    for round in 0..5 {
-        for view in [query::View::Tracks, query::View::Albums] {
-            for search in &typed {
-                let mut request = query::Request {
-                    view,
-                    ..Default::default()
-                };
-                request.filter.search = search.clone();
-                let started = Instant::now();
-                query::browse(&lib, request).unwrap();
-                if round > 0 {
-                    samples.push(started.elapsed());
-                }
-            }
-        }
-    }
-    samples.sort();
+        &GENERATED_SEARCHES
+    });
+    let samples = type_searches(&lib, &typed);
     let mut open = Vec::new();
     for round in 0..11 {
         let started = Instant::now();
@@ -236,6 +252,44 @@ fn library_benchmark() {
     }
     let root = lib.add_root(&playback).unwrap();
     lib.scan(Some(root.id)).unwrap();
+}
+
+/// Search figures alone, on a library that is already indexed. SELECTA_BENCH_PROFILE names an app
+/// profile to search: use a copy, since opening it upgrades its database. SELECTA_BENCH_SEARCHES
+/// replaces the searched texts (separated by `|`).
+#[test]
+#[ignore = "Explicit benchmark: needs SELECTA_BENCH_PROFILE; run with --release"]
+fn search_benchmark() {
+    let Some(profile) = std::env::var_os("SELECTA_BENCH_PROFILE").map(PathBuf::from) else {
+        return eprintln!("SELECTA_BENCH_PROFILE is not set; nothing to search");
+    };
+    let opening = Instant::now();
+    let lib = Library::new(&profile).unwrap();
+    println!(
+        "SELECTA_BENCH open_library_ms={:.0}",
+        opening.elapsed().as_secs_f64() * 1000.
+    );
+    let chosen = std::env::var("SELECTA_BENCH_SEARCHES").unwrap_or(REAL_SEARCHES.join("|"));
+    let typed = keystrokes(&chosen.split('|').collect::<Vec<_>>());
+    let samples = type_searches(&lib, &typed);
+    println!(
+        "SELECTA_BENCH search_ms p50={:.1} p95={:.1} max={:.1} samples={}",
+        percentile(&samples, 0.5),
+        percentile(&samples, 0.95),
+        percentile(&samples, 1.),
+        samples.len()
+    );
+    for search in &typed {
+        let one = type_searches(&lib, std::slice::from_ref(search));
+        let mut request = query::Request::default();
+        request.filter.search = search.clone();
+        let found = query::browse(&lib, request).unwrap().total;
+        println!(
+            "SELECTA_BENCH   {search:?}: {found} tracks, p50={:.1} max={:.1}",
+            percentile(&one, 0.5),
+            percentile(&one, 1.)
+        );
+    }
 }
 
 /// Ten minutes of 44.1 kHz 16-bit stereo: a slowly moving chord, so the spectrum has motion.
