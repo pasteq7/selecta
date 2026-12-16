@@ -195,7 +195,7 @@
       document.getElementById('app')?.classList.add('ready');
       const splash = document.getElementById('splash');
       splash?.classList.add('gone');
-      // Remove it once faded (0.35 s): a hidden splash would keep its loading bar animating,
+      // Remove it once faded (0.35 s): a hidden splash would keep its record spinning,
       // and WebView2 repainting, for as long as the window is open.
       setTimeout(() => splash?.remove(), 600);
     })();

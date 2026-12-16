@@ -15,6 +15,7 @@ Leave out empty groups. One user-visible change per line, written for users; the
 ### Changed
 
 - The album artwork picker stays usable while it searches online, and shows each source's covers as they arrive.
+- The loading screen at startup shows the app's logo with its record spinning, in your theme's colours.
 
 ### Fixed
 

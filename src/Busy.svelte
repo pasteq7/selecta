@@ -1,6 +1,6 @@
 <script lang="ts">
   /**
-   * The app's one "working on it" mark: the splash screen's sliding bar, for waits that have no layout to
+   * The app's one "working on it" mark: a sliding bar, for waits that have no layout to
    * sketch (where they do, Skeleton fits better). It fades in after 0.2 s, so a quick load shows nothing.
    * The bar takes --busy-color, or the accent; its track takes the surrounding text colour.
    */

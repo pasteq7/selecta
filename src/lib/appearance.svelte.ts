@@ -145,6 +145,22 @@ function collectionAction<T = unknown>(kind: string) {
   return invoke<T>('collection_action', { action: { kind } });
 }
 
+/** Starts from the look restored at launch (look.ts), so applying the appearance before the profile's saved
+ * values arrive keeps the splash's theme instead of resetting it to the default. */
+export function startFromLook() {
+  const root = document.documentElement;
+  const { theme, font, base } = root.dataset;
+  if (!theme || !THEMES.includes(theme)) return;
+  appearance.theme = theme;
+  appearance.font = font ?? 'system';
+  const scale = Number(root.style.getPropertyValue('--font-scale'));
+  if (scale) appearance.scale = Math.round((scale * 100) / 1.2);
+  // Album colours uses the same three variables for the artwork, so only the other themes hold Custom's.
+  if (theme === 'album') return;
+  const [background, text, accent] = ['--c-bg', '--c-text', '--c-accent'].map((v) => root.style.getPropertyValue(v));
+  if (background && text && accent) appearance.custom = { background, text, accent, base };
+}
+
 /** Adopts the values saved in the profile (a theme that has since been removed falls back to the default). */
 export function loadSavedAppearance(saved: SavedAppearance) {
   appearance.theme = THEMES.includes(saved.theme) ? saved.theme : 'kanagawa';

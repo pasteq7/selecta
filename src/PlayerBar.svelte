@@ -717,7 +717,9 @@
   let albumTick = $state(0);
   $effect(() => {
     void albumTick;
-    return watchAlbumTheme(session?.current?.artKey ?? null);
+    // Until the player has answered, keep the colours restored at launch (look.ts).
+    if (!session) return;
+    return watchAlbumTheme(session.current?.artKey ?? null);
   });
   onMount(() => {
     active = true;
