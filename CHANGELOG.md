@@ -12,6 +12,10 @@ Leave out empty groups. One user-visible change per line, written for users; the
 
 ## [Unreleased]
 
+### Changed
+
+- The album artwork picker stays usable while it searches online, and shows each source's covers as they arrive.
+
 ### Fixed
 
 - Popular tracks also show when Deezer only has another edition of the album. Albums without scores are looked up again.

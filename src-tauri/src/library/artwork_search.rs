@@ -196,33 +196,50 @@ async fn musicbrainz_candidates(client: &reqwest::Client, query: &str) -> Result
     }
     Ok(out)
 }
+/// Downloads the previews side by side and keeps the source's order. One that fails is left out.
 async fn with_thumbnails(
     lib: &Library,
     client: &reqwest::Client,
-    source: &str,
-    candidates: Result<Vec<Candidate>>,
-) -> (Vec<Value>, Option<String>) {
-    let candidates = match candidates {
-        Ok(c) => c,
-        Err(e) => return (vec![], Some(format!("{source}: {e}"))),
-    };
-    let mut out = vec![];
-    for c in candidates {
-        let Ok(response) = client.get(&c.thumb).send().await else {
-            continue;
-        };
-        let Ok(bytes) = bounded(response, 2 * 1024 * 1024).await else {
-            continue;
-        };
-        let dir = lib.art_dir.clone();
-        let Ok(Some(art)) = super::blocking(move || artwork::cache(&dir, &bytes)).await else {
-            continue;
-        };
-        out.push(serde_json::json!({"id":c.id,"source":source,"artist":c.artist,"title":c.title,"artKey":art}));
+    source: Source,
+    candidates: Vec<Candidate>,
+) -> Vec<Value> {
+    let mut jobs = tokio::task::JoinSet::new();
+    for (i, c) in candidates.into_iter().enumerate() {
+        let (client, dir) = (client.clone(), lib.art_dir.clone());
+        jobs.spawn(async move {
+            let response = client.get(&c.thumb).send().await.ok()?;
+            let bytes = bounded(response, 2 * 1024 * 1024).await.ok()?;
+            let art = super::blocking(move || artwork::cache(&dir, &bytes))
+                .await
+                .ok()??;
+            Some((i, serde_json::json!({"id":c.id,"source":source.name(),"artist":c.artist,"title":c.title,"artKey":art})))
+        });
     }
-    (out, None)
+    let mut out = vec![];
+    while let Some(done) = jobs.join_next().await {
+        out.extend(done.ok().flatten());
+    }
+    out.sort_by_key(|(i, _)| *i);
+    out.into_iter().map(|(_, row)| row).collect()
 }
-pub async fn search(lib: &Library, key: &str, query: &str) -> Result<serde_json::Value> {
+#[derive(Clone, Copy, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Source {
+    Apple,
+    Deezer,
+    MusicBrainz,
+}
+impl Source {
+    fn name(self) -> &'static str {
+        match self {
+            Self::Apple => "Apple Music",
+            Self::Deezer => "Deezer",
+            Self::MusicBrainz => "MusicBrainz",
+        }
+    }
+}
+/// Searches one source, so the picker can show each one's covers as soon as they are in.
+pub async fn search(lib: &Library, key: &str, query: &str, source: Source) -> Result<Vec<Value>> {
     let (artist, title) = album(lib, key)?;
     if query.chars().count() > 256 || query.chars().any(char::is_control) {
         return Err("Search must contain at most 256 plain characters".into());
@@ -233,40 +250,12 @@ pub async fn search(lib: &Library, key: &str, query: &str) -> Result<serde_json:
         query.trim().to_owned()
     };
     let client = client()?;
-    let results = tokio::join!(
-        async {
-            let c = itunes_candidates(&client, &query).await;
-            with_thumbnails(lib, &client, "Apple Music", c).await
-        },
-        async {
-            let c = deezer_candidates(&client, &query).await;
-            with_thumbnails(lib, &client, "Deezer", c).await
-        },
-        async {
-            let c = musicbrainz_candidates(&client, &query).await;
-            with_thumbnails(lib, &client, "MusicBrainz", c).await
-        }
-    );
-    let mut lists = vec![];
-    let mut failures = vec![];
-    for (rows, failed) in [results.0, results.1, results.2] {
-        failures.extend(failed);
-        lists.push(rows);
-    }
-    // Interleave so the best match from each source is visible first.
-    let mut merged = vec![];
-    let longest = lists.iter().map(Vec::len).max().unwrap_or(0);
-    for i in 0..longest {
-        for rows in &lists {
-            if let Some(row) = rows.get(i) {
-                merged.push(row.clone());
-            }
-        }
-    }
-    if merged.is_empty() && failures.len() == 3 {
-        return Err(format!("Artwork sources are unreachable ({})", failures.join("; ")).into());
-    }
-    Ok(serde_json::json!({"choices":merged,"failed":failures}))
+    let candidates = match source {
+        Source::Apple => itunes_candidates(&client, &query).await,
+        Source::Deezer => deezer_candidates(&client, &query).await,
+        Source::MusicBrainz => musicbrainz_candidates(&client, &query).await,
+    }?;
+    Ok(with_thumbnails(lib, &client, source, candidates).await)
 }
 async fn full_image(client: &reqwest::Client, id: &str) -> Result<Vec<u8>> {
     let (source, reference) = id.split_once(':').ok_or("Invalid catalog album")?;

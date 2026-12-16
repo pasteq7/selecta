@@ -148,6 +148,7 @@ pub enum Action {
     ArtworkSearch {
         key: String,
         query: String,
+        source: library::artwork_search::Source,
     },
     ArtworkSelect {
         key: String,
@@ -377,8 +378,9 @@ pub async fn collection_action(
             let found = library::popularity::fetch(lib, &key).await?;
             return Ok(serde_json::to_value(found).map_err(library::err)?);
         }
-        Action::ArtworkSearch { key, query } => {
-            return Ok(library::artwork_search::search(&lib, &key, &query).await?);
+        Action::ArtworkSearch { key, query, source } => {
+            let found = library::artwork_search::search(&lib, &key, &query, source).await?;
+            return Ok(json!(found));
         }
         Action::ArtworkSelect { key, id } => {
             let bytes = library::artwork_search::download(&lib, &key, &id).await?;

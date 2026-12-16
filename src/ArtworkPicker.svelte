@@ -6,40 +6,53 @@
   type Choice = { id: string; source: string; title: string; artist: string; artKey: string };
   let { album, onclose, onsaved }: { album: Group; onclose: () => void; onsaved: (note: string | null) => void } =
     $props();
+  const SOURCES = [
+    { id: 'apple', name: 'Apple Music' },
+    { id: 'deezer', name: 'Deezer' },
+    { id: 'musicBrainz', name: 'MusicBrainz' },
+  ];
   let dialog: HTMLDialogElement;
+  let input: HTMLInputElement;
   let query = $state('');
-  let busy = $state(false);
+  // What is being applied: a choice's id, 'file' for the user's own image, 'pick' while the file window is open.
+  // Only this locks the picker; a search never does.
   let applying = $state('');
+  const busy = $derived(!!applying);
   let searched = $state(false);
   let error = $state('');
+  // Sources still to answer, and those that could not, for the latest search.
+  let pending = $state<string[]>([]);
   let failed = $state<string[]>([]);
   let choices = $state<Choice[]>([]);
   let active = true;
-  async function search() {
-    busy = true;
+  let run = 0;
+  /** Asks every source at once. Each one's covers are added below those already shown, so none move under the pointer. */
+  function search() {
+    const mine = ++run;
+    const current = () => active && mine === run;
+    const text = query;
     error = '';
     failed = [];
-    try {
-      const r = await invoke<{ choices: Choice[]; failed: string[] }>('collection_action', {
-        action: { kind: 'artworkSearch', key: album.key, query },
-      });
-      if (active) {
-        choices = r.choices;
-        failed = r.failed;
-        searched = true;
-      }
-    } catch (e) {
-      if (active) {
-        error = message(e);
-        searched = true;
-        choices = [];
-      }
-    } finally {
-      if (active) busy = false;
-    }
+    choices = [];
+    searched = true;
+    pending = SOURCES.map((s) => s.name);
+    for (const { id, name } of SOURCES)
+      void invoke<Choice[]>('collection_action', {
+        action: { kind: 'artworkSearch', key: album.key, query: text, source: id },
+      })
+        .then((found) => {
+          if (current()) choices.push(...found);
+        })
+        .catch((e) => {
+          if (!current()) return;
+          failed.push(name);
+          if (failed.length === SOURCES.length && !error) error = `Artwork sources are unreachable (${message(e)})`;
+        })
+        .finally(() => {
+          if (current()) pending = pending.filter((p) => p !== name);
+        });
   }
   async function select(id: string) {
-    busy = true;
     applying = id;
     error = '';
     try {
@@ -50,14 +63,11 @@
     } catch (e) {
       if (active) error = message(e);
     } finally {
-      if (active) {
-        busy = false;
-        applying = '';
-      }
+      if (active) applying = '';
     }
   }
   async function chooseFile() {
-    busy = true;
+    applying = 'pick';
     error = '';
     try {
       const r = await invoke<{ note: string | null } | null>('collection_action', {
@@ -67,7 +77,7 @@
     } catch (e) {
       if (active) error = message(e);
     } finally {
-      if (active) busy = false;
+      if (active) applying = '';
     }
   }
   async function useBytes(file: File) {
@@ -80,7 +90,6 @@
       error = 'Image is larger than 10 MB.';
       return;
     }
-    busy = true;
     applying = 'file';
     error = '';
     try {
@@ -94,10 +103,7 @@
     } catch (e) {
       if (active) error = message(e);
     } finally {
-      if (active) {
-        busy = false;
-        applying = '';
-      }
+      if (active) applying = '';
     }
   }
   function paste(event: ClipboardEvent) {
@@ -124,7 +130,8 @@
     window.addEventListener('paste', paste);
     query = `${album.artist ?? ''} ${album.label}`.trim();
     dialog.showModal();
-    if (query) void search();
+    input.focus();
+    if (query) search();
     return () => {
       active = false;
       clearInterval(timer);
@@ -150,14 +157,16 @@
     <form
       onsubmit={(event) => {
         event.preventDefault();
-        void search();
+        if (!busy) search();
       }}
     >
-      <input aria-label="Artwork search" maxlength="256" placeholder="Artist and album" bind:value={query} /><button
-        disabled={busy || !query.trim()}
-      >
-        {busy && !applying ? 'Searching…' : 'Search'}
-      </button>
+      <input
+        aria-label="Artwork search"
+        maxlength="256"
+        placeholder="Artist and album"
+        bind:this={input}
+        bind:value={query}
+      /><button disabled={busy || !query.trim()}>Search</button>
     </form>
     <div class="own">
       <span>Or drop an image here, paste it, or</span><button disabled={busy} onclick={chooseFile}>
@@ -165,14 +174,14 @@
       </button>
     </div>
     <p class="note" class:error role="status">
-      {#if error}{error}{:else if busy}{applying
-          ? 'Applying cover…'
-          : 'Searching…'}{:else if searched && !choices.length}No artwork found. Try just the album title.{:else if failed.length}Some
-        sources did not respond.{:else}Searches Apple Music, Deezer and Cover Art Archive. Music files stay unchanged.{/if}
+      {#if error}{error}{:else if applying === 'pick'}Choose an image in the file window.{:else if applying}Applying
+        cover…{:else if pending.length}Searching {pending.join(', ')}…{:else if failed.length}{failed.join(', ')} did not
+        respond.{:else if searched && !choices.length}No artwork found. Try just the album title.{:else}Searches Apple
+        Music, Deezer and MusicBrainz. Music files stay unchanged.{/if}
     </p>
   </div>
   <div class="results">
-    <div class="choices" class:dim={!!applying}>
+    <div class="choices" class:dim={busy} aria-busy={pending.length > 0}>
       {#each choices as choice (choice.id)}<button
           class:chosen={applying === choice.id}
           disabled={busy}
@@ -184,6 +193,9 @@
             {choice.artist}
           </small><em>{choice.source}</em>
         </button>{/each}
+      {#if pending.length && !choices.length}{#each { length: 5 } as _, i (i)}<div class="waiting" aria-hidden="true">
+            <i></i>
+          </div>{/each}{/if}
     </div>
   </div>
 </dialog>
@@ -338,7 +350,22 @@
     color: var(--accent);
     opacity: 0.85;
   }
+  .waiting i {
+    display: block;
+    aspect-ratio: 1;
+    border-radius: 8px;
+    background: var(--field);
+    animation: pulse 1.4s ease-in-out infinite alternate;
+  }
+  @keyframes pulse {
+    to {
+      opacity: 0.45;
+    }
+  }
   @media (prefers-reduced-motion: reduce) {
+    .waiting i {
+      animation: none;
+    }
     .choices :global(.cover) {
       transition: none;
       transform: none !important;
