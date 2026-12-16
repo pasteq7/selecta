@@ -20,6 +20,7 @@ Leave out empty groups. One user-visible change per line, written for users; the
 ### Fixed
 
 - Popular tracks also show when Deezer only has another edition of the album. Albums without scores are looked up again.
+- Reordering a playlist also works when you press the middle of the drag handle.
 - Scrolling far away from an open album no longer makes the collection jump.
 
 ## [0.5.2] - 2026-12-16

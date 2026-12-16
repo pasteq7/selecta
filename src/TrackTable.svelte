@@ -444,7 +444,9 @@
     padding: 4px 6px;
     opacity: 0;
   }
+  /* Faded out, the number still paints above the grip: let presses through to it. */
   .number:has(+ .grip) {
+    pointer-events: none;
     transition: opacity 0.12s;
   }
   tr:hover .grip,
