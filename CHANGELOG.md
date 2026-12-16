@@ -1,7 +1,7 @@
 # Changelog
 
 Notable changes per release, newest first, in the [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) format.
-Versions follow [Semantic Versioning](https://semver.org/): new features bump the minor version, fixes alone the patch.
+Versions use the [Semantic Versioning](https://semver.org/) form: major features bump the minor version, the rest bumps the patch.
 Release downloads are on [GitHub Releases](https://github.com/pasteq7/selecta/releases).
 Older releases, archived by minor version:
 [0.4.x](docs/changelog/0.4.md), [0.3.x](docs/changelog/0.3.md), [0.2.x](docs/changelog/0.2.md), [0.1.x](docs/changelog/0.1.md).

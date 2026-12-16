@@ -79,7 +79,7 @@ Run the checks that match your change before you push. CI runs them all:
 Nothing ships from a merge to `main`. Users get an update only when a release is published.
 
 1. Add one line per user-visible change under `## [Unreleased]` in `CHANGELOG.md` as you merge, in its `### Added`, `Changed`, `Deprecated`, `Removed`, `Fixed` or `Security` group.
-2. Pick the version by [Semantic Versioning](https://semver.org/): anything under `Added` bumps the minor version (0.2.4 → 0.3.0), fixes and small changes alone bump the patch. In a commit of its own, `Release X.Y.Z`, bump the version in `package.json`, `src-tauri/tauri.conf.json`, `src-tauri/Cargo.toml` and both lockfiles, and rename `[Unreleased]` to `## [X.Y.Z] - date` and update the compare links at the bottom. Keep real changes out of it.
+2. Pick the version, in [Semantic Versioning](https://semver.org/) form: a major new feature, or a large batch of them, bumps the minor version (0.2.4 → 0.3.0). Fixes, changes and smaller additions bump the patch, so a patch release can have an `Added` group. In a commit of its own, `Release X.Y.Z`, bump the version in `package.json`, `src-tauri/tauri.conf.json`, `src-tauri/Cargo.toml` and both lockfiles, and rename `[Unreleased]` to `## [X.Y.Z] - date` and update the compare links at the bottom. Keep real changes out of it.
 3. Tag it with an **annotated** tag whose message is the release's changelog section, `###` group headings included (they become the release notes and the updater notes). Put it in a scratch file outside the repo (for example `.local/notes.txt`), then tag from it and push the commit and the tag together. `--cleanup=whitespace` keeps the `###` lines, which git otherwise strips as comments:
 
    ```powershell
