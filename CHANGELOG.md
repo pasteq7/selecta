@@ -12,6 +12,10 @@ Leave out empty groups. One user-visible change per line, written for users; the
 
 ## [Unreleased]
 
+### Added
+
+- Drag the library with the mouse to scroll or throw it, further in a larger one. Off by default: View options > Scrolling.
+
 ### Changed
 
 - The album artwork picker stays usable while it searches online, and shows each source's covers as they arrive.

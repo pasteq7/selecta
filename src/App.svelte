@@ -71,6 +71,7 @@
     savePlaylists,
   } from './lib/library/navigation';
   import {
+    browsed,
     browsing,
     changed,
     expand,
@@ -88,6 +89,7 @@
   } from './lib/library/browse';
   import { heldAnchor, restoreAnchor, spaces, type Anchor } from './lib/collectionSpace';
   import { glide } from './lib/collectionScroll';
+  import { dragScroll } from './lib/dragScroll';
   import { enqueue, like, play, playFilter, revealFolder } from './lib/library/playback';
   import { LIBRARY_CHANGED, onPush, watchVisibility } from './lib/push';
   import { shareLook } from './lib/look';
@@ -375,6 +377,8 @@
     bind:coverSize={lib.coverSize}
     bind:artworkRadius={lib.artworkRadius}
     bind:collectionPadding={lib.collectionPadding}
+    bind:dragScroll={lib.dragScroll}
+    bind:dragSensitivity={lib.dragSensitivity}
     bind:summary={lib.sidebarButton}
     view={lib.view}
     sort={lib.sort}
@@ -525,6 +529,11 @@
             bind:this={results}
             class:loading={lib.loading}
             use:lazyCollection
+            use:dragScroll={{
+              enabled: lib.dragScroll && lib.playlistId === null,
+              sensitivity: lib.dragSensitivity,
+              ondrag: browsed,
+            }}
             data-library-revision={lib.page?.revision}
             data-loaded-offset={lib.offset}
             data-loaded-count={lib.page ? (lib.view === 'tracks' ? lib.page.tracks.length : lib.page.groups.length) : 0}
@@ -889,6 +898,10 @@
   }
   .results.loading {
     opacity: 0.6;
+  }
+  .results:global(.dragging),
+  .results:global(.dragging) :global(*) {
+    cursor: grabbing;
   }
   /* Rows not loaded yet: faint placeholders at the rows' own pitch, seen while a drag outruns the loading. */
   .collection-space {

@@ -10,6 +10,8 @@
     coverSize = $bindable(),
     artworkRadius = $bindable(),
     collectionPadding = $bindable(),
+    dragScroll = $bindable(),
+    dragSensitivity = $bindable(),
     summary = $bindable(),
     view,
     sort,
@@ -32,6 +34,8 @@
     coverSize: number;
     artworkRadius: number;
     collectionPadding: number;
+    dragScroll: boolean;
+    dragSensitivity: number;
     summary?: HTMLElement | undefined;
     view: View;
     sort: Sort;
@@ -172,6 +176,29 @@
         </label>
       </section>{/if}
     {#if !playlistOpen}<section>
+        <h3>Scrolling</h3>
+        <label class="check" title="Drag the list with the mouse to scroll it. Let go while moving to throw it.">
+          <input
+            aria-label="Drag to scroll"
+            type="checkbox"
+            bind:checked={dragScroll}
+            onchange={(e) => remember('selecta.dragScroll', String(e.currentTarget.checked))}
+          /> Drag to scroll
+        </label>
+        {#if dragScroll}<label title="How far fast drags and throws go. Slow drags always follow the mouse.">
+            <span>Sensitivity <em>{dragSensitivity}%</em></span><input
+              aria-label="Drag sensitivity"
+              aria-valuetext={`${dragSensitivity}%`}
+              type="range"
+              min="10"
+              max="100"
+              step="10"
+              bind:value={dragSensitivity}
+              oninput={(e) => remember('selecta.dragSensitivity', e.currentTarget.value)}
+            />
+          </label>{/if}
+      </section>
+      <section>
         <label class="check">
           <input
             aria-label="Show sidebar"

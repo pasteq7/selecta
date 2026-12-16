@@ -227,10 +227,15 @@ export async function reveal(id: number, clear = false, ensureAlbum = false, fre
   }
 }
 
+/** The reader is moving the collection: Follow leaves the view alone for a while. */
+export function browsed() {
+  lib.lastBrowse = Date.now();
+}
+
 export function browsing(e: Event) {
   if (e instanceof KeyboardEvent && !browseKeys.has(e.key)) return;
   if (e.type === 'pointerdown' && !(e.target instanceof Element && e.target.matches('.results'))) return;
-  if (e.target instanceof Element && e.target.closest('.results')) lib.lastBrowse = Date.now();
+  if (e.target instanceof Element && e.target.closest('.results')) browsed();
 }
 
 export function playing(id: number | null, follow: boolean, shuffled: boolean, skipped = false) {
@@ -314,8 +319,17 @@ export function request(
 export function lazyCollection(node: HTMLElement) {
   let frame = 0;
   let quiet = 0;
-  // The scrollbar has rested since it last moved: a far window may load now.
+  // The scroll has rested since it last moved: a far window may load now.
   let settled = false;
+  // How fast the view last moved, in pixels per millisecond.
+  let speed = 0,
+    top = node.scrollTop,
+    at = 0;
+  // Moving so fast that a window centred on the screen now would be out of sight once it is here.
+  const outrunning = () => {
+    const room = ((windowCount(node.clientHeight) / perRow()) * lib.pitch - node.clientHeight) / 2;
+    return speed * 200 > room;
+  };
   let anchor: Anchor | null = null;
   const pump = () => {
     cancelAnimationFrame(frame);
@@ -336,9 +350,9 @@ export function lazyCollection(node: HTMLElement) {
       const want = wantedWindow(node);
       clearTimeout(quiet);
       if (!want) return;
-      // Far from the loaded rows (dragging the scrollbar): wait for the scrollbar to settle instead of loading every
-      // place it passes.
-      if (want.far && !settled)
+      // Far from the loaded rows (dragging the scrollbar, a hard throw): wait until the view slows down enough to see
+      // the rows, or rests, instead of loading every place it passes.
+      if (want.far && !settled && outrunning())
         quiet = window.setTimeout(() => {
           settled = true;
           pump();
@@ -347,6 +361,10 @@ export function lazyCollection(node: HTMLElement) {
     });
   };
   const scrolled = () => {
+    const now = performance.now();
+    speed = Math.abs(node.scrollTop - top) / Math.max(1, Math.min(50, now - at));
+    top = node.scrollTop;
+    at = now;
     settled = false;
     pump();
   };

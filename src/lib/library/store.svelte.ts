@@ -110,6 +110,9 @@ class LibraryStore {
   librarySearch = $state<HTMLInputElement>();
   coverSize = $state(Number(localStorage.getItem('selecta.coverSize')) || 130);
   artworkRadius = $state(Math.max(0, Math.min(50, Number(localStorage.getItem('selecta.artworkRadius') ?? 3) || 0)));
+  /** Dragging the collection with the mouse scrolls it (off unless chosen), and how far fast drags go (10–100%). */
+  dragScroll = $state(localStorage.getItem('selecta.dragScroll') === 'true');
+  dragSensitivity = $state(Math.max(10, Math.min(100, Number(localStorage.getItem('selecta.dragSensitivity')) || 100)));
   collectionPadding = $state(
     Math.max(0, Math.min(32, Number(localStorage.getItem('selecta.collectionPadding') ?? 12) || 0))
   );
