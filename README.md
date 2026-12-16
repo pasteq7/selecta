@@ -13,7 +13,7 @@ Gapless playback · instant search · no account, no tracking
 ![Windows 10 | 11](https://img.shields.io/badge/Windows-10%20%7C%2011-0078d4?logo=windows)
 [![License: MIT](https://img.shields.io/badge/license-MIT-lightgrey)](LICENSE)
 
-[**Download**](https://github.com/pasteq7/selecta/releases/latest) · [Feature tour](docs/product/TOUR.md) · [Install](#install) · [Report a bug](https://github.com/pasteq7/selecta/issues)
+[**Download**](https://github.com/pasteq7/selecta/releases/latest) · [Website](https://selectaplayer.pages.dev/) · [Feature tour](docs/product/TOUR.md) · [Install](#install) · [Report a bug](https://github.com/pasteq7/selecta/issues)
 
 <br>
 
@@ -92,7 +92,7 @@ See them all in the [feature tour](docs/product/TOUR.md).
 1. Download **`Selecta_<version>_x64-setup.exe`** from the [latest release](https://github.com/pasteq7/selecta/releases/latest).
 2. Run it. No admin rights needed.
 3. If SmartScreen appears: **More info › Run anyway** (the app isn't code-signed).
-4. Choose **Add music folder** and play. New files show up on their own.
+4. Click **Choose music folder** and play. New files show up on their own.
 
 Requires Windows 10 or 11, 64-bit. Plays FLAC, MP3, AAC/M4A, ALAC, Ogg, Opus, WAV, AIFF, APE, WavPack and DSD. Updates install when you quit.
 
