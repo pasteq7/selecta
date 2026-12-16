@@ -4,112 +4,119 @@
 
 # Selecta
 
-**A fast, offline music player for your own collection on Windows.**
+**Rediscover the music you already own.**
 
-Gapless playback · instant search · your files stay untouched · no account, no tracking
+A fast, offline music player for your own collection on Windows.<br>
+Gapless playback · instant search · no account, no tracking
 
 [![Latest release](https://img.shields.io/github/v/release/pasteq7/selecta?label=release&color=5b7fd6)](https://github.com/pasteq7/selecta/releases/latest)
 ![Windows 10 | 11](https://img.shields.io/badge/Windows-10%20%7C%2011-0078d4?logo=windows)
 [![License: MIT](https://img.shields.io/badge/license-MIT-lightgrey)](LICENSE)
 
-[**Download**](https://github.com/pasteq7/selecta/releases/latest) · [Features](docs/product/FEATURES.md) · [Report a bug](https://github.com/pasteq7/selecta/issues) · [Build from source](CONTRIBUTING.md)
+[**Download**](https://github.com/pasteq7/selecta/releases/latest) · [Feature tour](docs/product/TOUR.md) · [Install](#install) · [Report a bug](https://github.com/pasteq7/selecta/issues)
 
 <br>
 
-<img src="docs/images/library-v2.jpg" alt="Selecta's library: an album cover grid with the genre sidebar and the now-playing bar" width="860">
+<img src="docs/images/hero.jpg" alt="Selecta's library with Massive Attack's Mezzanine open: the album page takes the colours of its cover, and flames mark the most popular tracks" width="900">
 
 </div>
 
 <br>
+
+## Find the hits you missed
+
+Big collections hide good music. Selecta can mark the popular tracks of every album, then build a playlist from the ones you never played. In the 20,000-track library pictured here, **Hits I missed** found 1,536 of them.
+
+<div align="center">
+<img src="docs/images/hits-i-missed.jpg" alt="The smart playlist window with the idea Hits I missed: never played, top tracks, most popular first" width="760">
+</div>
+
+Start from an idea or combine your own filters: mood, genre, years, plays, likes, popularity, quality and more.
+
+- **Popular but not liked**: well-known tracks you own and haven't hearted yet
+- **Forgotten favourites**: liked, but quiet for three months
+- **Deep cuts I love**: liked, and among the least popular on their album
+
+<sub>Popularity is optional and off by default. The scores come from Deezer, which receives the artist and title of your albums.</sub>
+
+## Discover what to hear next
+
+Pick a genre, playlist or folder you own and get albums in the same spirit, from **Familiar** to **Wild**. Listen to previews, save finds to your wishlist, or open them in your usual store. You can also search a catalog and follow artists for new releases, with no AI at all.
+
+<div align="center">
+<img src="docs/images/discover.jpg" alt="Discover: album suggestions based on the Neo-Soul genre, with one album open beside the grid" width="860">
+</div>
+
+<sub>AI suggestions use your own provider, or a local model with Ollama or LM Studio. The page shows what will be sent before you ask.</sub>
+
+## Make it yours
+
+The same library, four ways. Move the sidebar to any side or hide it, choose how titles show, and set the size, spacing and corners of the covers.
+
+<table>
+<tr>
+<td width="50%" align="center"><img src="docs/images/layout-sidebar.jpg" alt="Edge-to-edge covers with the genre list on the left"><br><sub>Sidebar, titles on the covers</sub></td>
+<td width="50%" align="center"><img src="docs/images/layout-top-bar.jpg" alt="Spaced covers with titles below and the genres in a bar at the top"><br><sub>Genres as a top bar, titles below</sub></td>
+</tr>
+<tr>
+<td width="50%" align="center"><img src="docs/images/layout-covers-only.jpg" alt="A wall of album covers with no sidebar and no titles"><br><sub>Nothing but covers</sub></td>
+<td width="50%" align="center"><img src="docs/images/layout-light-round.jpg" alt="A light theme with round covers and the genre list on the right"><br><sub>Light theme, round covers, sidebar on the right</sub></td>
+</tr>
+</table>
+
+Pick one of [11 themes](docs/product/TOUR.md#themes), make your own, or let the app follow the colours of the playing album.
+
+## Sit back with Theater
+
+Full-screen visuals that move with the music, in the colours of the cover, with [synced lyrics](docs/product/TOUR.md#theater-and-lyrics) when you want them.
+
+<div align="center">
+<img src="docs/images/theater.webp" alt="Theater view: JGRREY's If Not Now? with green smoke and a spectrum moving to the music" width="760">
+</div>
+
+## Little things you'll like
+
+- **Liked only** skips everything you haven't hearted, without touching your queue
+- **Gone quiet** lists the favourites you stopped playing
+- **Quality checks** flag possible fake hi-res files and read AccurateRip results from your rip logs
+- **Headphone tools**: paste an AutoEQ profile, add crossfeed
+- **Waveform seek bar**, mini player and global hotkeys
+- **CUE sheets and DSD files** just play
+- **Duplicate finder** that only lists, and never deletes
+- **Stats** with a listening heatmap and recap cards you can share
+
+See them all in the [feature tour](docs/product/TOUR.md).
 
 ## Install
 
 1. Download **`Selecta_<version>_x64-setup.exe`** from the [latest release](https://github.com/pasteq7/selecta/releases/latest).
 2. Run it. No admin rights needed.
 3. If SmartScreen appears: **More info › Run anyway** (the app isn't code-signed).
+4. Choose **Add music folder** and play. New files show up on their own.
+
+Requires Windows 10 or 11, 64-bit. Plays FLAC, MP3, AAC/M4A, ALAC, Ogg, Opus, WAV, AIFF, APE, WavPack and DSD. Updates install when you quit.
 
 > [!TIP]
 > **Prefer portable?** Download the `.zip` from the same release, extract it and run `Selecta.exe`. Your data stays in the `profile` folder next to it.
 
-Updates install themselves when you quit (**Settings › Updates**). Requires Windows 10 or 11, 64-bit.
+To uninstall, use **Windows Settings › Apps**, or delete the portable folder. Your music is never touched.
 
-## Get started
+## Fast on big libraries
 
-**Add music folder** → pick your music → play. New files show up on their own.
+With 20,200 tracks on a USB hard disk, the library is on screen in 1.1 s and search takes 38 ms per keystroke. Minimized, Selecta uses 30–45 MB of memory. [How it was measured](docs/product/PERFORMANCE.md).
 
-Plays **FLAC, MP3, AAC/M4A, ALAC, Ogg, Opus, WAV, AIFF, APE** and **WavPack**.
+## Private by design
 
-## Features
+- **Your music files** change only when you import music, save a tag edit or choose to save covers.
+- **Your data** stays on your PC, and API keys are encrypted by Windows.
+- **Offline by default**: Selecta goes online only for updates and the online features you use. AI providers never get audio, file names or paths.
 
-| | |
-| --- | --- |
-| 📚 **Library** | Albums, artists, tracks and folders, with instant search, filters and cover art |
-| 🎧 **Playback** | Gapless, ReplayGain, EQ, exclusive mode, global hotkeys, mini player |
-| 🌌 **Theater** | Full-screen visuals that react to the music, coloured by the album art |
-| 🎶 **Playlists** | Drag to reorder, smart playlists from a mood (Calm, Focus, Upbeat…) and filters, M3U import and M3U8 export |
-| 🏷️ **Tags** | Likes, ratings and notes stay in the app; optional safe tag editing |
-| 📊 **Stats** | History, top lists, heatmap, shareable recap cards, ListenBrainz scrobbling |
-| 📥 **Import** | Drop folders or ZIPs: checked, then added, never overwriting |
-| 🔍 **Discover** | Optional: search a catalog or ask your own AI provider for recommendations |
-| 🎨 **Look** | Light/dark themes, album colours, text size, custom fonts |
+## Help and contributing
 
-Full list: [FEATURES](docs/product/FEATURES.md).
+[Report a bug or request a feature](https://github.com/pasteq7/selecta/issues) · [Build from source](CONTRIBUTING.md) · [Security](SECURITY.md) · [Changelog](CHANGELOG.md)
 
-<table>
-<tr>
-<td width="33%" align="center"><img src="docs/images/album.jpg" alt="An open album with its track list, tinted by the cover art"><br><sub><b>Albums</b>, tinted by their cover</sub></td>
-<td width="33%" align="center"><img src="docs/images/theater-v2.jpg" alt="Theater view: full-window cover art and visuals"><br><sub><b>Theater</b>, full-screen visuals</sub></td>
-<td width="33%" align="center"><img src="docs/images/stats.png" alt="Listening stats: listening time, plays per day, listening heatmap and top artists"><br><sub><b>Stats</b>, history and heatmap</sub></td>
-</tr>
-</table>
-
-## Performance
-
-Measured on a real library of 20,200 tracks (481 GB, mostly FLAC, with cover art) on a USB hard disk, with a mid-range laptop (Core i5-12450H):
-
-| | |
-| --- | --- |
-| ⚡ **Startup** | Library on screen 1.1 s after launch |
-| 🔍 **Search** | 38 ms per keystroke across all 20,200 tracks |
-| 📂 **First scan** | 16 min from the USB hard disk; 44 s for 20,000 tracks on an internal SSD |
-| 💾 **Memory** | About 120 MB with the window open, 30–45 MB minimized (whole app, WebView2 and mpv included) |
-| 🔋 **CPU** | About 4% of one core idle or playing minimized (about 0.3% of the whole processor, as Task Manager shows it); under 2% of one core idle for a library on an internal disk |
-| 📦 **Download** | 40 MB installer |
-
-Method, full results and how to repeat them: [PERFORMANCE](docs/product/PERFORMANCE.md).
-
-## Built with
-
-| | |
-| --- | --- |
-| **Shell** | [Tauri 2](https://tauri.app) (Rust backend, WebView2 front end) |
-| **UI** | [Svelte 5](https://svelte.dev), TypeScript, [Vite](https://vite.dev) |
-| **Audio** | [mpv](https://mpv.io) for playback, [Symphonia](https://github.com/pdeljanov/Symphonia) for decoding |
-| **Library** | SQLite ([rusqlite](https://github.com/rusqlite/rusqlite)), [lofty](https://github.com/Serial-ATA/lofty-rs) for tags |
-
-## Privacy
-
-| | |
-| --- | --- |
-| 🎵 **Music is read-only** | Files change only when you import music, save a tag edit or choose to save covers. |
-| 💾 **Data stays local** | In `%LOCALAPPDATA%\dev.selecta.a1e48c8e\profile` (portable: `profile` beside the app). |
-| 📴 **Offline by default** | Online only for updates and the online features you use. AI providers never get audio, file names or paths. |
-| 🔑 **Keys are encrypted** | API keys are protected by Windows and never shown again. |
-
-## Good to know
-
-- Hotkeys work only while Selecta is running.
-- USB, SD and network folders pick up new music within about half a minute; files deleted there leave the library on the next rescan or restart.
-- Gapless joins tracks with the same sample rate.
-
-## Uninstall
-
-**Windows Settings › Apps › Selecta.** You choose whether to keep your Selecta data; music is never touched. Portable: delete the folder.
-
-## Help
-
-[Report a bug or request a feature](https://github.com/pasteq7/selecta/issues) · [Security](SECURITY.md) · [Build from source](CONTRIBUTING.md) · [Changelog](CHANGELOG.md)
+Built with [Tauri 2](https://tauri.app), [Svelte 5](https://svelte.dev), Rust, SQLite and [mpv](https://mpv.io).
 
 ## License
 
-[MIT](LICENSE). Includes [mpv](https://mpv.io) (GPL, see [NOTICE](third-party/mpv/NOTICE.md)).
+[MIT](LICENSE). Includes mpv (GPL, see [NOTICE](third-party/mpv/NOTICE.md)).
