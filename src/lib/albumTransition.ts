@@ -13,12 +13,17 @@ export const NOTCH = 12;
 // Returns a function, so opening and closing can differ while Svelte still reverses one into the other midway.
 type Directed = (options?: { direction: 'in' | 'out' }) => TransitionConfig;
 
-// `gap`: the grid's row gap. The band's row brings one of its own at once; `--fold` (on the rows below) takes it up.
-export function unfold(node: HTMLElement, { still, gap }: { still: boolean; gap: number }): Directed {
+// `still`: no motion, and not deferred either: the band is gone by the time the rows around it are measured and held in
+// place (a window swap). `gap`: the grid's row gap. The band's row brings one of its own at once; `--fold` (on the rows
+// below) takes it up.
+export function unfold(
+  node: HTMLElement,
+  { still, gap }: { still: boolean; gap: number }
+): Directed | TransitionConfig {
   const grid = node.parentElement!;
   if (still) {
     grid.style.removeProperty('--fold');
-    return () => ({ duration: 0 });
+    return { duration: 0 };
   }
   const height = node.offsetHeight + parseFloat(getComputedStyle(node).marginTop);
   return ({ direction } = { direction: 'in' }) => ({

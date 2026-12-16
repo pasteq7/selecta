@@ -145,7 +145,8 @@
   let width = $state(900);
   let reduced = $state(false);
   let portrait = $state(false);
-  let layoutAfter = $state(-1);
+  // Where the rows below a closing band start, until it is gone.
+  let closingAfter = $state(-1);
   // Closing behind a fade: the band goes at once instead of folding shut.
   let fading = $state(false);
   // The band appears or goes at once, without its opening and closing motion.
@@ -320,8 +321,11 @@
     selected < 0 ? -1 : Math.min(groups.length - 1, Math.floor(selected / columns) * columns + columns - 1)
   );
   $effect(() => {
-    if (selected >= 0) layoutAfter = after;
+    if (selected >= 0) closingAfter = after;
   });
+  // The last tile above the open band. Derived, so a window swap lays every row out at once, before the library holds
+  // the view still against it; an album that left with its rows has no band to close.
+  const layoutAfter = $derived(selected >= 0 ? after : movingWindow ? -1 : closingAfter);
   let lastReveal = '';
   let lastView = '';
   let lastOpen: string | null = null;
@@ -454,7 +458,7 @@
       );
   }
   async function closed() {
-    if (selected < 0) layoutAfter = -1;
+    if (selected < 0) closingAfter = -1;
     // Still open, its row only left the loaded window: the library keeps its place, and nothing should move.
     if (expanded !== null) return;
     await tick();

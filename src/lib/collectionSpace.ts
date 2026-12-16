@@ -130,7 +130,8 @@ function measureOpen(node: HTMLElement, scale: number) {
     const band = node.querySelector<HTMLElement>('.album-grid > .album-band');
     if (!band || band.getAnimations().length) return;
     const gap = parseFloat(getComputedStyle(band.parentElement!).rowGap) || 0;
-    extra = band.getBoundingClientRect().height / scale + gap;
+    const margin = parseFloat(getComputedStyle(band).marginTop) || 0;
+    extra = band.getBoundingClientRect().height / scale + margin + gap;
   } else {
     const open = node.querySelector<HTMLElement>('.group-open[aria-expanded="true"]')?.closest<HTMLElement>('.group');
     if (!open || lib.pitch <= 0) return;
