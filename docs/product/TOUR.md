@@ -12,7 +12,7 @@ Turn on **Settings › Extras › Show popular tracks**. Open an album and its b
 
 | Flame on top tracks | Bar on every track |
 | --- | --- |
-| ![The Dark Side of the Moon with a flame on three popular tracks](../images/popularity-flames.jpg) | ![The same album with a popularity bar on every track](../images/popularity-bars.jpg) |
+| ![The Dark Side of the Moon with a flame on three popular tracks](../images/popularity-flames-v2.jpg) | ![The same album with a popularity bar on every track](../images/popularity-bars-v2.jpg) |
 
 Above, two of the three flames have no heart: popular tracks that haven't been liked yet.
 
