@@ -195,6 +195,9 @@ fn same_artist(a: &str, b: &str) -> bool {
 fn most(part: usize, of: usize) -> bool {
     part > 0 && part * 5 >= of * 4
 }
+fn half(part: usize, of: usize) -> bool {
+    part * 2 >= of
+}
 
 /// Adds the tracks whose titles differ (another translation, say) but which sit at the same point of
 /// the running order with the same length, to within two seconds. It is the longest common run, so
@@ -247,7 +250,7 @@ fn fill(locals: &[Local], remote: &[RemoteTrack], pairs: &mut [Option<usize>]) {
 /// publisher there): unless the release's artist is `known` to be the album's, the tracks' artists or
 /// lengths have to agree, which tells covers apart. Deezer often has only the main disc of a set, so
 /// whole discs that agree count when the album as a whole does not; a disc of a few tracks is too
-/// little to tell by.
+/// little to tell by. Failing that, it may be another edition ([`edition`]).
 fn scores(locals: &[Local], remote: &[RemoteTrack], known: bool) -> Option<Vec<(i64, u32)>> {
     let titled = pair_where(locals, remote, |l, r| same(&l.title, &r.title));
     let mut pairs = titled.clone();
@@ -284,11 +287,49 @@ fn scores(locals: &[Local], remote: &[RemoteTrack], known: bool) -> Option<Vec<(
         .filter(|(l, _)| discs.contains(&l.disc.max(1)))
         .filter_map(|(l, p)| Some((l.id, remote[(*p)?].popularity.unwrap_or(0))))
         .collect();
+    if out.is_empty() && known {
+        return edition(locals, remote, &titled);
+    }
     (!out.is_empty()).then_some(out)
 }
 
+/// The tracks that another edition by the same artist shares with the album: a few songs swapped
+/// for a country, or a deluxe album where Deezer has the standard one. Only titles pair here, and the
+/// same title is enough wherever it sits, as the order often differs too. They have to cover half the
+/// album, and two thirds of them have the same length, which a live or re-recorded album does not.
+fn edition(
+    locals: &[Local],
+    remote: &[RemoteTrack],
+    titled: &[Option<usize>],
+) -> Option<Vec<(i64, u32)>> {
+    let mut used = vec![false; remote.len()];
+    titled.iter().flatten().for_each(|j| used[*j] = true);
+    let mut shared: Vec<(&Local, &RemoteTrack)> = vec![];
+    for (l, p) in locals.iter().zip(titled) {
+        let title = fold(&plain(&l.title));
+        let twin = |j: &usize| !used[*j] && fold(&plain(&remote[*j].title)) == title;
+        if let Some(j) = p.or_else(|| (0..remote.len()).find(twin)) {
+            used[j] = true;
+            shared.push((l, &remote[j]));
+        }
+    }
+    let lengths = shared
+        .iter()
+        .filter(|(l, r)| r.seconds.is_some_and(|s| (l.seconds - s).abs() <= 3.0))
+        .count();
+    (shared.len() >= MIN_TRACKS
+        && half(shared.len(), locals.len())
+        && lengths * 3 >= shared.len() * 2)
+        .then(|| {
+            shared
+                .iter()
+                .map(|(l, r)| (l.id, r.popularity.unwrap_or(0)))
+                .collect()
+        })
+}
+
 /// The releases worth listing, best first: those long enough to hold the album come before shorter
-/// ones, which can only answer for some discs of a set.
+/// ones, which can only answer for some discs of a set or as a smaller edition.
 fn shortlist(
     mut candidates: Vec<Candidate>,
     album: &str,
@@ -300,7 +341,11 @@ fn shortlist(
         .iter()
         .any(|l| l.disc.max(1) != locals[0].disc.max(1));
     let holds = |c: &Candidate| c.tracks.is_none_or(|n| most(n as usize, locals.len()));
-    let part = |c: &Candidate| several && c.tracks.is_some_and(|n| n as usize >= MIN_TRACKS);
+    let part = |c: &Candidate| {
+        c.tracks.is_some_and(|n| {
+            n as usize >= MIN_TRACKS && (several || half(n as usize, locals.len()))
+        })
+    };
     // Loose on purpose: the tracks decide.
     let alike = |c: &Candidate| similarity(&name(&c.title), &album);
     candidates.retain(|c| alike(c) >= 0.5 && (holds(c) || part(c)));
@@ -732,6 +777,44 @@ mod tests {
     }
 
     #[test]
+    fn another_edition_scores_the_tracks_it_shares() {
+        // Nine of twelve songs, as on a foreign edition, with three others in their place.
+        let album = set(&[7, 5]);
+        let mut release = on_deezer(&album);
+        release.drain(9..);
+        for (i, title) in ["Quartz", "Vivid", "Plum"].iter().enumerate() {
+            release.push(RemoteTrack {
+                seconds: Some(500.0 + i as f64),
+                ..remote(i as u32 + 10, title, 100)
+            });
+        }
+        let mut album = album;
+        for (i, l) in album.iter_mut().enumerate() {
+            (l.disc, l.track) = (1, i as u32 + 1);
+        }
+        assert_eq!(found(&album, &release, true), Some((1..=9).collect()));
+        // In another order, and two of them cut a little differently.
+        let mut moved = release.clone();
+        moved.reverse();
+        for (i, t) in moved.iter_mut().enumerate() {
+            t.track = i as u32 + 1;
+        }
+        for t in &mut moved[3..5] {
+            t.seconds = t.seconds.map(|s| s - 6.5);
+        }
+        assert_eq!(found(&album, &moved, true), Some((1..=9).collect()));
+        // A longer album here than on Deezer, down to half of it.
+        assert_eq!(found(&album, &release[..6], true), Some((1..=6).collect()));
+        assert_eq!(found(&album, &release[..5], true), None);
+        // Not by another artist, nor when the recordings differ.
+        assert_eq!(found(&album, &release, false), None);
+        release
+            .iter_mut()
+            .for_each(|t| t.seconds = t.seconds.map(|s| s + 20.0));
+        assert_eq!(found(&album, &release, true), None);
+    }
+
+    #[test]
     fn other_titles_match_by_place_and_length() {
         let album = set(&[7, 7]);
         // One disc on Deezer, another translation of every second title, and a track left out.
@@ -786,6 +869,12 @@ mod tests {
         };
         assert_eq!(listed(&rows), ["deluxe", "standard"]);
         assert_eq!(listed(&rows[..7]), ["standard", "deluxe"]);
+        // A standard edition can answer for a longer album, but not for one twice its length.
+        let long = set(&[7, 7]).into_iter().map(|l| Local { disc: 1, ..l });
+        let mut long: Vec<Local> = long.collect();
+        assert_eq!(listed(&long), ["deluxe", "standard"]);
+        long.push(Local::test(15, 1, 15, "Coda", 90.0));
+        assert_eq!(listed(&long), ["deluxe"]);
     }
 
     #[test]

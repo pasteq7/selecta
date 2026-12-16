@@ -12,6 +12,10 @@ Leave out empty groups. One user-visible change per line, written for users; the
 
 ## [Unreleased]
 
+### Fixed
+
+- Popular tracks also show when Deezer only has another edition of the album. Albums without scores are looked up again.
+
 ## [0.5.2] - 2026-12-16
 
 ### Added

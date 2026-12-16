@@ -7,7 +7,7 @@ const PLAYLIST_TRACKS: &str = "CREATE TABLE IF NOT EXISTS playlist_tracks(playli
 /// Schema version of library.sqlite3 (`PRAGMA user_version`). `initialize` stays idempotent for
 /// additive changes; anything it cannot express (rebuilds, data fixes) is a numbered step in
 /// `migrate`. Bump this and add a step; never edit an old step.
-const SCHEMA_VERSION: i64 = 5;
+const SCHEMA_VERSION: i64 = 6;
 pub fn initialize(db: &Connection) -> Result<()> {
     db.execute_batch("PRAGMA journal_mode=WAL;
     CREATE TABLE IF NOT EXISTS source_metadata(track_id INTEGER PRIMARY KEY REFERENCES library_tracks(id),json TEXT NOT NULL);
@@ -201,7 +201,9 @@ pub fn migrate(db: &mut Connection) -> Result<()> {
         tx.execute_batch("UPDATE annotations SET json=json_set(json,'$.favorite',json(CASE WHEN json_extract(json,'$.favorite')=1 THEN 'true' ELSE 'false' END)) WHERE json_type(json,'$.favorite')='integer' AND json_extract(json,'$.favorite') IN(0,1);")
             .map_err(err)?;
     }
-    if version < 5 {
+    if version < 6 {
+        // Albums saved as "not on Deezer" by a stricter match (before 5: no sets; before 6: no other
+        // editions) are asked about again.
         tx.execute_batch("DELETE FROM album_popularity WHERE scores='[]';")
             .map_err(err)?;
     }
