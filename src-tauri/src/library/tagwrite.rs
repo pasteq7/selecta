@@ -1,19 +1,21 @@
 //! Opt-out write-back of explicit tag edits into the audio files.
 //!
 //! Setting `write_tags_to_files` (default on). Only fields the user explicitly edited are
-//! written, never likes, ratings, tags or notes. Each file is backed up into the profile first,
-//! written in place (keeping its Windows file identity), re-read and compared; any failure
-//! restores the original bytes and leaves the edit as a database-only change.
+//! written, never likes, ratings, tags or notes; whatever else the file's tag holds stays. The bytes about to change (the whole file when
+//! the tag does not fit where it was, see `tagpatch`) are backed up into the profile first. The
+//! file is written in place (keeping its Windows file identity), re-read and compared; any
+//! failure restores the original bytes and leaves the edit as a database-only change.
 use super::*;
 use lofty::{
-    config::WriteOptions,
-    file::{AudioFile, TaggedFileExt},
-    tag::{Accessor, ItemKey, Tag},
+    file::TaggedFileExt,
+    tag::{Accessor, ItemKey},
 };
 use personal::Edits;
 use rusqlite::OptionalExtension;
 #[cfg(test)]
 use std::os::windows::fs::OpenOptionsExt;
+use tagedit::Native;
+use tagpatch::Plan;
 
 #[derive(Default, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -89,26 +91,24 @@ fn fold_written(lib: &Library, done: &[(i64, Edits)]) -> Result<()> {
     let tx = db
         .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
         .map_err(err)?;
-    for (id, e) in done {
-        let (id, mut e) = (*id, e.clone());
-        // The file now holds these values: remember them as the file's own metadata.
-        personal::capture(&tx, id)?;
-        e.title = None;
-        e.artist = None;
-        e.album = None;
-        e.album_artist = None;
-        e.genre = None;
-        e.year = None;
-        e.track = None;
-        e.disc = None;
-        personal::write_edits(&tx, id, &e)?;
-    }
-    tx.execute(
-        "UPDATE library_meta SET value=value+1 WHERE key='revision'",
-        [],
-    )
-    .map_err(err)?;
-    groups::rebuild(&tx)?;
+    let ids: Vec<i64> = done.iter().map(|(id, _)| *id).collect();
+    groups::edit_tracks(&tx, &ids, || {
+        for (id, e) in done {
+            let (id, mut e) = (*id, e.clone());
+            // The file now holds these values: remember them as the file's own metadata.
+            personal::capture(&tx, id)?;
+            e.title = None;
+            e.artist = None;
+            e.album = None;
+            e.album_artist = None;
+            e.genre = None;
+            e.year = None;
+            e.track = None;
+            e.disc = None;
+            personal::write_edits(&tx, id, &e)?;
+        }
+        Ok(())
+    })?;
     tx.commit().map_err(err)
 }
 
@@ -127,33 +127,67 @@ fn write_one(lib: &Library, db: &Connection, id: i64, e: &Edits) -> Result<()> {
     let path = root.join(&relative);
     // Same root/reparse validation as reading; the handle is dropped before writing.
     drop(safe_fs::open(root, &path)?);
-    let before = std::fs::metadata(&path).map_err(err)?;
-    let folder = lib.profile.join("tag-backups");
-    std::fs::create_dir_all(&folder).map_err(err)?;
+    write_file(&lib.profile.join("tag-backups"), id, &path, e)
+}
+
+/// Writes the edits into one file, with a backup in `folder` until they have been read back.
+fn write_file(folder: &Path, id: i64, path: &Path, e: &Edits) -> Result<()> {
+    let mut tag = Native::read(path).map_err(|m| friendly(&m))?;
+    tag.edit(e).map_err(|m| friendly(&m))?;
+    let mut file = std::fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .open(path)
+        .map_err(|e| friendly(&err(e)))?;
+    let plan = tagpatch::plan(&mut file, &tag).map_err(|m| friendly(&m))?;
+    std::fs::create_dir_all(folder).map_err(err)?;
     let stamp = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |d| d.as_millis());
-    let backup = folder.join(format!("{id}-{stamp}.bak"));
-    std::fs::copy(&path, &backup).map_err(err)?;
-    let result = write_tags(&path, e).and_then(|()| verify(&path, e));
-    let Err(message) = result else {
+    // The bytes about to be replaced, or the whole file when all of it is written again.
+    let backup = match &plan {
+        Plan::Patch(patch) => {
+            let backup = folder.join(format!("{id}-{stamp}-from-byte-{}.bak", patch.at));
+            std::fs::write(&backup, &patch.old).map_err(err)?;
+            backup
+        }
+        _ => {
+            let backup = folder.join(format!("{id}-{stamp}.bak"));
+            std::fs::copy(path, &backup).map_err(err)?;
+            backup
+        }
+    };
+    let written = match &plan {
+        Plan::Patch(patch) => patch.apply(&mut file).map_err(err),
+        Plan::Grow { head, audio } => {
+            tagpatch::rewrite(&mut file, head, *audio, &backup).map_err(err)
+        }
+        Plan::Other => {
+            drop(file);
+            tag.save(path)
+        }
+    };
+    let Err(message) = written.and_then(|()| verify(path, e)) else {
         let _ = std::fs::remove_file(&backup);
         return Ok(());
     };
-    let after = std::fs::metadata(&path).ok();
-    let untouched = after
-        .as_ref()
-        .is_some_and(|m| m.len() == before.len() && m.modified().ok() == before.modified().ok());
-    if untouched || std::fs::copy(&backup, &path).is_ok() {
+    let restored = match &plan {
+        Plan::Patch(patch) => std::fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .open(path)
+            .and_then(|mut file| patch.revert(&mut file)),
+        _ => std::fs::copy(&backup, path).map(|_| ()),
+    };
+    if restored.is_ok() {
         let _ = std::fs::remove_file(&backup);
         return Err(friendly(&message).into());
     }
-    Err(format!(
-        "{} The original was kept at {}",
-        friendly(&message),
-        display_path(&backup)
-    )
-    .into())
+    let kept = match &plan {
+        Plan::Patch(_) => "The replaced part of the file was kept at",
+        _ => "The original was kept at",
+    };
+    Err(format!("{} {kept} {}", friendly(&message), display_path(&backup)).into())
 }
 
 /// Windows `ERROR_ACCESS_DENIED` and `ERROR_SHARING_VIOLATION`.
@@ -168,46 +202,6 @@ fn friendly(error: &Error) -> String {
         Some(ACCESS_DENIED) => "The file is read-only, so only Selecta's copy was changed.".into(),
         _ => format!("Tags could not be written ({error}), so only Selecta's copy was changed."),
     }
-}
-
-fn write_tags(path: &Path, e: &Edits) -> Result<()> {
-    let mut tagged = lofty::read_from_path(path).map_err(|e| Error::file(&e))?;
-    if tagged.primary_tag().is_none() {
-        let kind = tagged.primary_tag_type();
-        tagged.insert_tag(Tag::new(kind));
-    }
-    let tag = tagged
-        .primary_tag_mut()
-        .ok_or("This format has no writable tag")?;
-    if let Some(v) = &e.title {
-        tag.set_title(v.clone());
-    }
-    if let Some(v) = &e.artist {
-        tag.set_artist(v.clone());
-    }
-    if let Some(v) = &e.album {
-        tag.set_album(v.clone());
-    }
-    if let Some(v) = &e.album_artist {
-        tag.insert_text(ItemKey::AlbumArtist, v.clone());
-    }
-    if let Some(v) = &e.genre {
-        tag.set_genre(v.clone());
-    }
-    if let Some(v) = e.year {
-        let mut date = tag.date().unwrap_or_default();
-        date.year = u16::try_from(v).map_err(err)?;
-        tag.set_date(date);
-    }
-    if let Some(v) = e.track {
-        tag.set_track(v);
-    }
-    if let Some(v) = e.disc {
-        tag.set_disk(v);
-    }
-    tagged
-        .save_to_path(path, WriteOptions::default())
-        .map_err(|e| Error::file(&e))
 }
 
 fn verify(path: &Path, e: &Edits) -> Result<()> {
@@ -382,5 +376,109 @@ mod tests {
                 .count(),
             0
         );
+    }
+
+    /// A FLAC with these metadata blocks, then bytes standing for audio.
+    fn flac(blocks: &[(u8, Vec<u8>)]) -> Vec<u8> {
+        let mut info = vec![16, 0, 16, 0, 0, 0, 0, 0, 0, 0];
+        info.extend((44_100u64 << 44 | 1 << 41 | 15 << 36 | 441_000).to_be_bytes());
+        info.extend([0; 16]);
+        let mut out = b"fLaC".to_vec();
+        let blocks = [&[(0, info)], blocks].concat();
+        for (n, (kind, body)) in blocks.iter().enumerate() {
+            let last = if n + 1 == blocks.len() { 0x80 } else { 0 };
+            out.push(kind | last);
+            out.extend(&(body.len() as u32).to_be_bytes()[1..]);
+            out.extend(body);
+        }
+        out.extend(audio());
+        out
+    }
+    fn audio() -> Vec<u8> {
+        (0..200_000u32).map(|n| (n * 7 % 251) as u8).collect()
+    }
+    fn folder(name: &str) -> PathBuf {
+        let folder = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .parent()
+            .unwrap()
+            .join(".local/tests")
+            .join(format!("tagwrite-{name}-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&folder);
+        fs::create_dir_all(&folder).unwrap();
+        folder
+    }
+    fn genre(name: &str) -> personal::Edits {
+        personal::Edits {
+            genre: Some(name.into()),
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn a_flac_edit_keeps_custom_comments_covers_and_audio() {
+        let folder = folder("flac");
+        let path = folder.join("a.flac");
+        let list = |lines: &[&str]| -> Vec<Vec<u8>> {
+            lines.iter().map(|l| l.as_bytes().to_vec()).collect()
+        };
+        let comments = tagedit::Comments {
+            vendor: b"encoder".to_vec(),
+            entries: list(&["TOTALTRACKS=12", "Genre=Rock", "LOVE RATING=L", "GENRE=Pop"]),
+        };
+        let expected = tagedit::Comments {
+            vendor: b"encoder".to_vec(),
+            entries: list(&["TOTALTRACKS=12", "GENRE=Soul", "LOVE RATING=L"]),
+        };
+        // Every amount of padding either fits exactly or makes the file grow: never a broken block.
+        for padding in (0..40).map(Some).chain([None]) {
+            let mut blocks = vec![(2, b"application".to_vec()), (4, comments.encode())];
+            blocks.extend(padding.map(|size| (1, vec![0; size])));
+            // Some files have an ID3v2 tag before the FLAC itself.
+            for before in [vec![], b"ID3\x03\0\0\0\0\0\x05\0\0\0\0\0".to_vec()] {
+                let original = [before.clone(), flac(&blocks)].concat();
+                fs::write(&path, &original).unwrap();
+                write_file(&folder.join("bak"), 1, &path, &genre("Soul")).unwrap();
+                let written = fs::read(&path).unwrap();
+                assert!(written.starts_with(&before) && written.ends_with(&audio()));
+                let mut file = fs::File::open(&path).unwrap();
+                let read = tagpatch::flac_comments(&mut file).unwrap().unwrap();
+                assert_eq!(read, expected, "padding {padding:?}");
+                assert!(written.windows(11).any(|w| w == b"application"));
+                if padding.is_some() {
+                    assert_eq!(written.len(), original.len(), "padding {padding:?}");
+                }
+                // A longer value makes it grow once, with room for the next one.
+                write_file(&folder.join("bak"), 1, &path, &genre(&"x".repeat(200))).unwrap();
+                let grown = fs::metadata(&path).unwrap().len();
+                write_file(&folder.join("bak"), 1, &path, &genre(&"y".repeat(400))).unwrap();
+                assert_eq!(fs::metadata(&path).unwrap().len(), grown);
+                assert!(fs::read(&path).unwrap().ends_with(&audio()));
+            }
+        }
+        assert_eq!(fs::read_dir(folder.join("bak")).unwrap().count(), 0);
+        let _ = fs::remove_dir_all(folder);
+    }
+
+    #[test]
+    fn an_mp3_with_only_id3v1_keeps_its_other_fields() {
+        let folder = folder("id3v1");
+        let path = folder.join("a.mp3");
+        let mut frame = vec![0xFF, 0xFB, 0x90, 0x64];
+        frame.resize(417, 0);
+        let mut old = b"TAG".to_vec();
+        for (text, size) in [("Title", 30), ("Artist", 30), ("Album", 30), ("2001", 4)] {
+            old.extend(text.bytes().chain(std::iter::repeat(0)).take(size));
+        }
+        old.resize(127, 0);
+        old.push(17);
+        fs::write(&path, [frame.repeat(20), old].concat()).unwrap();
+        write_file(&folder.join("bak"), 1, &path, &genre("Soul")).unwrap();
+        let tagged = lofty::read_from_path(&path).unwrap();
+        let tag = tagged.primary_tag().unwrap();
+        assert_eq!(tag.title().as_deref(), Some("Title"));
+        assert_eq!(tag.artist().as_deref(), Some("Artist"));
+        assert_eq!(tag.album().as_deref(), Some("Album"));
+        assert_eq!(tag.genre().as_deref(), Some("Soul"));
+        let _ = fs::remove_dir_all(folder);
     }
 }

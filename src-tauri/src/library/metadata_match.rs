@@ -726,31 +726,28 @@ pub fn apply(
     if tracks.iter().any(|t| !ids.contains(&t.id)) {
         return Err("A track is no longer part of this album. Match it again.".into());
     }
-    if album_change {
-        personal::apply_patch(&tx, &ids, &patch)?;
-    }
-    for t in &tracks {
-        let mut e = personal::edits(&tx, t.id)?;
-        if let Some(v) = &t.title {
-            e.title = Some(v.trim().to_owned());
+    groups::edit_tracks(&tx, &ids, || {
+        if album_change {
+            personal::apply_patch(&tx, &ids, &patch)?;
         }
-        if let Some(v) = &t.artist {
-            e.artist = Some(v.trim().to_owned());
+        for t in &tracks {
+            let mut e = personal::edits(&tx, t.id)?;
+            if let Some(v) = &t.title {
+                e.title = Some(v.trim().to_owned());
+            }
+            if let Some(v) = &t.artist {
+                e.artist = Some(v.trim().to_owned());
+            }
+            if t.track.is_some() {
+                e.track = t.track;
+            }
+            if t.disc.is_some() {
+                e.disc = t.disc;
+            }
+            personal::write_edits(&tx, t.id, &e)?;
         }
-        if t.track.is_some() {
-            e.track = t.track;
-        }
-        if t.disc.is_some() {
-            e.disc = t.disc;
-        }
-        personal::write_edits(&tx, t.id, &e)?;
-    }
-    tx.execute(
-        "UPDATE library_meta SET value=value+1 WHERE key='revision'",
-        [],
-    )
-    .map_err(err)?;
-    groups::rebuild(&tx)?;
+        Ok(())
+    })?;
     tx.commit().map_err(err)?;
     let touched: Vec<i64> = if album_change {
         ids

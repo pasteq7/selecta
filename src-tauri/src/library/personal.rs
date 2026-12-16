@@ -164,7 +164,7 @@ pub(super) fn check_patch(patch: &AlbumPatch) -> Result<()> {
     Ok(())
 }
 
-/// Applies an album patch as virtual edits to each track (caller commits and regroups).
+/// Applies an album patch as virtual edits to each track (run through `groups::edit_tracks`, or regroup after).
 pub(super) fn apply_patch(tx: &Connection, ids: &[i64], patch: &AlbumPatch) -> Result<()> {
     for id in ids {
         let mut e = edits(tx, *id)?;
@@ -224,13 +224,7 @@ pub fn save_album(
     if ids.is_empty() {
         return Err("Album is no longer indexed".into());
     }
-    apply_patch(&tx, &ids, &patch)?;
-    tx.execute(
-        "UPDATE library_meta SET value=value+1 WHERE key='revision'",
-        [],
-    )
-    .map_err(err)?;
-    groups::rebuild(&tx)?;
+    groups::edit_tracks(&tx, &ids, || apply_patch(&tx, &ids, &patch))?;
     tx.commit().map_err(err)?;
     // `ids` lets the caller write the edits into the files; this function stays database-only.
     Ok(json!({"count":ids.len(),"ids":ids}))
@@ -334,13 +328,7 @@ pub fn save(lib: &Library, id: i64, e: Edits) -> Result<query::Track> {
     if exists != 1 {
         return Err("Track is no longer indexed".into());
     }
-    write_edits(&tx, id, &e)?;
-    tx.execute(
-        "UPDATE library_meta SET value=value+1 WHERE key='revision'",
-        [],
-    )
-    .map_err(err)?;
-    groups::rebuild(&tx)?;
+    groups::edit_tracks(&tx, &[id], || write_edits(&tx, id, &e))?;
     tx.commit().map_err(err)?;
     query::track(lib, id)
 }

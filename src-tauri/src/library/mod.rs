@@ -38,6 +38,8 @@ mod schema;
 pub mod scrobble;
 pub mod smart;
 pub mod split;
+mod tagedit;
+mod tagpatch;
 pub mod tagwrite;
 mod watch;
 pub use safe_fs::PlaybackFile;

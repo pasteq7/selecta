@@ -274,13 +274,7 @@ pub fn fix(lib: &Library, mut ids: Vec<i64>, patch: personal::AlbumPatch) -> Res
     if folders.len() != 1 {
         return Err("These tracks are not in one folder".into());
     }
-    personal::apply_patch(&tx, &ids, &patch)?;
-    tx.execute(
-        "UPDATE library_meta SET value=value+1 WHERE key='revision'",
-        [],
-    )
-    .map_err(err)?;
-    groups::rebuild(&tx)?;
+    groups::edit_tracks(&tx, &ids, || personal::apply_patch(&tx, &ids, &patch))?;
     tx.commit().map_err(err)?;
     Ok(json!({"count":ids.len(),"ids":ids}))
 }
