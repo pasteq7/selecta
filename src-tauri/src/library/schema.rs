@@ -54,9 +54,16 @@ pub fn initialize(db: &Connection) -> Result<()> {
     CREATE VIRTUAL TABLE IF NOT EXISTS track_search USING fts5(search_text,content='library_tracks',content_rowid='id',tokenize='trigram case_sensitive 1');
     CREATE TRIGGER IF NOT EXISTS tracks_ai AFTER INSERT ON library_tracks BEGIN INSERT INTO track_search(rowid,search_text) VALUES(new.id,new.search_text); END;
     CREATE TRIGGER IF NOT EXISTS tracks_ad AFTER DELETE ON library_tracks BEGIN INSERT INTO track_search(track_search,rowid,search_text) VALUES('delete',old.id,old.search_text); END;
+    CREATE TABLE IF NOT EXISTS scrobble_queue(id INTEGER PRIMARY KEY AUTOINCREMENT,listened_at INTEGER NOT NULL,artist TEXT NOT NULL,title TEXT NOT NULL,album TEXT NOT NULL,duration_ms INTEGER NOT NULL);
     CREATE TRIGGER IF NOT EXISTS tracks_au AFTER UPDATE OF search_text ON library_tracks WHEN old.search_text!=new.search_text BEGIN INSERT INTO track_search(track_search,rowid,search_text) VALUES('delete',old.id,old.search_text); INSERT INTO track_search(rowid,search_text) VALUES(new.id,new.search_text); END;
     ").map_err(err)?;
     for (table, column, declaration) in [
+        // Which scrobbling service a queued play is for (see `scrobble::Service`).
+        (
+            "scrobble_queue",
+            "service",
+            "TEXT NOT NULL DEFAULT 'listenbrainz'",
+        ),
         ("roots", "file_identity", "TEXT NOT NULL DEFAULT ''"),
         ("folders", "file_identity", "TEXT NOT NULL DEFAULT ''"),
         (
@@ -158,7 +165,6 @@ pub fn initialize(db: &Connection) -> Result<()> {
         CREATE TABLE IF NOT EXISTS listens(id INTEGER PRIMARY KEY,track_id INTEGER NOT NULL,started_at INTEGER NOT NULL,heard_ms INTEGER NOT NULL,duration_ms INTEGER NOT NULL,counted INTEGER NOT NULL CHECK(counted IN(0,1)),skipped INTEGER NOT NULL CHECK(skipped IN(0,1)),title TEXT NOT NULL,artist TEXT NOT NULL,album TEXT NOT NULL,genre TEXT NOT NULL);
         CREATE INDEX IF NOT EXISTS idx_listens_time ON listens(started_at);
         CREATE INDEX IF NOT EXISTS idx_listens_track ON listens(track_id,started_at);
-        CREATE TABLE IF NOT EXISTS scrobble_queue(id INTEGER PRIMARY KEY AUTOINCREMENT,listened_at INTEGER NOT NULL,artist TEXT NOT NULL,title TEXT NOT NULL,album TEXT NOT NULL,duration_ms INTEGER NOT NULL);
         CREATE TABLE IF NOT EXISTS track_stats(track_id INTEGER PRIMARY KEY,plays INTEGER NOT NULL DEFAULT 0,skips INTEGER NOT NULL DEFAULT 0,heard_ms INTEGER NOT NULL DEFAULT 0,first_played INTEGER,last_played INTEGER);") .map_err(err)?;
     db.execute_batch(PLAYLIST_TRACKS).map_err(err)
 }

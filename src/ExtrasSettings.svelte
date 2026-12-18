@@ -157,7 +157,10 @@
     </label>
   </div>
   <div class="group">
-    <Scrobbling />
+    <Scrobbling service="listenbrainz" />
+  </div>
+  <div class="group">
+    <Scrobbling service="lastfm" />
   </div>
   <div class="group">
     <YtDlpSettings />

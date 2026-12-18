@@ -12,6 +12,10 @@ Leave out empty groups. One user-visible change per line, written for users; the
 
 ## [Unreleased]
 
+### Added
+
+- Scrobbling to Last.fm, next to ListenBrainz, in Settings › Extras. Connect your account in the browser.
+
 ### Changed
 
 - Album covers and track titles in the library show a tooltip only when their name is cut off.

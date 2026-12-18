@@ -126,7 +126,7 @@ Lyrics come from `.lrc` files and tags. To look up missing ones, turn on **Setti
 - **Listening**: time, streaks, top artists, albums and tracks, and when you listen
 - **Library**: how it grows, its file types, and how much of it you've played
 - **Recaps**: cards you can save as images and share
-- **Scrobbling** to ListenBrainz, in **Settings › Extras**
+- **Scrobbling** to ListenBrainz and Last.fm, in **Settings › Extras**
 
 ## Looking after your files
 
@@ -149,6 +149,6 @@ Your library and playback work offline. These features go online:
 | Online lyrics | LRCLIB | Artist, title, album and length of the song |
 | AI suggestions | Your AI provider | Artists, albums and tracks from what you picked, its name, other albums you own by those artists, your wishlist and rejected finds, or your description |
 | Search, following, previews and covers | Music catalogs and stores | The artists, albums or tracks you look up |
-| Scrobbling | ListenBrainz | Artist, title, album, length and time of each play |
+| Scrobbling | ListenBrainz, Last.fm | Artist, title, album, length and time of each play |
 
 Popular tracks, online lyrics and scrobbling are off until you turn them on. Audio, file names and folder paths are never sent.

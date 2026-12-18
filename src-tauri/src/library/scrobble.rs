@@ -1,36 +1,98 @@
-//! Opt-in ListenBrainz scrobbling. Counted plays that meet the scrobble rule are queued in the
-//! library database while the setting is on, and a background worker submits them to the one
-//! fixed ListenBrainz endpoint. Only artist, title, album, start time and duration are sent (never
-//! paths or file names). A track that keeps playing for a few seconds is also announced as
-//! "playing now", which ListenBrainz shows on the profile but does not keep. The user token is DPAPI-encrypted in `preferences.sqlite3`; the UI can
-//! save or remove it but never reads it back.
+//! Opt-in scrobbling to ListenBrainz and Last.fm. Counted plays that meet the scrobble rule are
+//! queued in the library database once for each service that is on, and a background worker
+//! submits them to that service's one fixed endpoint. Only artist, title, album, start time and
+//! duration are sent (never paths or file names). A track that keeps playing for a few seconds is
+//! also announced as "playing now", which both services show on the profile but do not keep. The
+//! credentials (a ListenBrainz user token, a Last.fm session key) are DPAPI-encrypted in
+//! `preferences.sqlite3`; the UI can save or remove them but never reads them back.
 use super::*;
 use rusqlite::OptionalExtension;
 use serde_json::{json, Value};
 
+pub mod lastfm;
+
 const API: &str = "https://api.listenbrainz.org/1";
 const QUEUE_CAP: i64 = 5000;
 const BATCH: i64 = 50;
-const PURPOSE: &str = "listenbrainz";
 
-#[derive(Default)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Service {
+    ListenBrainz,
+    LastFm,
+}
+impl Service {
+    const ALL: [Service; 2] = [Service::ListenBrainz, Service::LastFm];
+    /// The queue's `service` value and the DPAPI purpose of the credential.
+    fn id(self) -> &'static str {
+        match self {
+            Service::ListenBrainz => "listenbrainz",
+            Service::LastFm => "lastfm",
+        }
+    }
+    fn name(self) -> &'static str {
+        match self {
+            Service::ListenBrainz => "ListenBrainz",
+            Service::LastFm => "Last.fm",
+        }
+    }
+    /// The `library_meta` switch.
+    fn flag(self) -> &'static str {
+        match self {
+            Service::ListenBrainz => "scrobble_enabled",
+            Service::LastFm => "lastfm_enabled",
+        }
+    }
+    /// The `preferences.sqlite3` table holding the encrypted credential and account name.
+    fn account(self) -> &'static str {
+        match self {
+            Service::ListenBrainz => "scrobble_account",
+            Service::LastFm => "lastfm_account",
+        }
+    }
+    fn base(self) -> &'static str {
+        match self {
+            Service::ListenBrainz => API,
+            Service::LastFm => lastfm::API,
+        }
+    }
+    /// Plays older than this are refused by the service, so they are dropped instead of sent.
+    fn max_age(self) -> Option<i64> {
+        match self {
+            Service::ListenBrainz => None,
+            // Last.fm ignores plays more than 14 days old; an hour of margin for the trip.
+            Service::LastFm => Some(14 * 86_400 - 3_600),
+        }
+    }
+    fn index(self) -> usize {
+        self as usize
+    }
+}
+
 struct State {
     error: String,
     last_ok: Option<i64>,
-    /// The token was refused; nothing is sent until a new one is saved.
+    /// The credential was refused; nothing is sent until a new one is saved.
     rejected: bool,
     next_try: i64,
     failures: u32,
 }
-static STATE: Mutex<State> = Mutex::new(State {
-    error: String::new(),
-    last_ok: None,
-    rejected: false,
-    next_try: 0,
-    failures: 0,
-});
-fn state() -> std::sync::MutexGuard<'static, State> {
-    STATE.lock().unwrap_or_else(|e| e.into_inner())
+impl State {
+    const fn new() -> Self {
+        State {
+            error: String::new(),
+            last_ok: None,
+            rejected: false,
+            next_try: 0,
+            failures: 0,
+        }
+    }
+}
+static STATES: [Mutex<State>; 2] = [Mutex::new(State::new()), Mutex::new(State::new())];
+fn state(service: Service) -> std::sync::MutexGuard<'static, State> {
+    STATES[service.index()]
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
 }
 
 /// The track to announce as playing now; `key` is (track id, listen start) so a repeat counts again.
@@ -39,7 +101,8 @@ struct Announce {
     key: (i64, i64),
     row: Row,
     since: std::time::Instant,
-    sent: bool,
+    /// Per service, in `Service` order.
+    sent: [bool; 2],
 }
 static NOW: Mutex<Option<Announce>> = Mutex::new(None);
 /// How long a track must keep playing before it is announced, so quick skips send nothing.
@@ -63,17 +126,18 @@ pub fn playing(track: &query::Track, started_at: i64) {
             duration_ms: (track.duration * 1000.) as i64,
         },
         since: std::time::Instant::now(),
-        sent: false,
+        sent: [false; 2],
     });
 }
-/// The announcement to send now, if one has played long enough and is not sent yet.
-fn due_announce() -> Option<Row> {
+/// The announcement to send to `service` now, if one has played long enough and is not sent yet.
+fn due_announce(service: Service) -> Option<Row> {
     let mut now = NOW.lock().unwrap_or_else(|e| e.into_inner());
     let a = now.as_mut()?;
-    if a.sent || a.since.elapsed() < NOW_DELAY {
+    let sent = &mut a.sent[service.index()];
+    if *sent || a.since.elapsed() < NOW_DELAY {
         return None;
     }
-    a.sent = true;
+    *sent = true;
     Some(a.row.clone())
 }
 
@@ -86,29 +150,31 @@ pub fn eligible(l: &listens::Listen) -> bool {
         && !l.artist.trim().is_empty()
         && l.artist != "Unknown artist"
 }
-fn enabled(db: &Connection) -> bool {
+fn enabled(db: &Connection, service: Service) -> bool {
     db.query_row(
-        "SELECT value FROM library_meta WHERE key='scrobble_enabled'",
-        [],
+        "SELECT value FROM library_meta WHERE key=?1",
+        [service.flag()],
         |r| r.get::<_, i64>(0),
     )
     .is_ok_and(|v| v != 0)
 }
 /// Called inside the transaction that records listens, so a queued scrobble and its play commit together.
 pub(super) fn enqueue(db: &Connection, listens: &[listens::Listen]) -> rusqlite::Result<()> {
-    if !enabled(db) {
-        return Ok(());
-    }
-    for l in listens.iter().filter(|l| eligible(l)) {
+    for service in Service::ALL {
+        if !enabled(db, service) {
+            continue;
+        }
+        for l in listens.iter().filter(|l| eligible(l)) {
+            db.execute(
+                "INSERT INTO scrobble_queue(listened_at,artist,title,album,duration_ms,service) VALUES(?1,?2,?3,?4,?5,?6)",
+                params![l.started_at, l.artist, l.title, l.album, l.duration_ms, service.id()],
+            )?;
+        }
         db.execute(
-            "INSERT INTO scrobble_queue(listened_at,artist,title,album,duration_ms) VALUES(?1,?2,?3,?4,?5)",
-            params![l.started_at, l.artist, l.title, l.album, l.duration_ms],
+            "DELETE FROM scrobble_queue WHERE service=?1 AND id NOT IN(SELECT id FROM scrobble_queue WHERE service=?1 ORDER BY id DESC LIMIT ?2)",
+            params![service.id(), QUEUE_CAP],
         )?;
     }
-    db.execute(
-        "DELETE FROM scrobble_queue WHERE id <= (SELECT max(id) FROM scrobble_queue)-?1",
-        [QUEUE_CAP],
-    )?;
     Ok(())
 }
 
@@ -159,13 +225,23 @@ fn announceable(r: &Row) -> bool {
 }
 
 enum Outcome {
-    Accepted,
-    /// The token was refused (HTTP 401).
+    /// Sent. `keep` lists queued plays the service put off, to send again later; `note` says what
+    /// it ignored or put off.
+    Accepted { keep: Vec<i64>, note: String },
+    /// The credential was refused.
     Rejected(String),
-    /// The payload was refused as malformed (HTTP 400); retrying can't help.
+    /// The payload was refused as malformed; retrying can't help.
     Invalid(String),
     /// Network trouble, rate limit or server error; try again later.
     Retry(String),
+}
+impl Outcome {
+    fn accepted() -> Self {
+        Outcome::Accepted {
+            keep: Vec::new(),
+            note: String::new(),
+        }
+    }
 }
 fn valid_token_shape(token: &str) -> bool {
     (8..=128).contains(&token.len()) && token.bytes().all(|b| b.is_ascii_graphic())
@@ -201,7 +277,7 @@ async fn post(base: &str, token: &str, body: &Value) -> Outcome {
         Err(e) => return Outcome::Retry(format!("Could not reach ListenBrainz: {e}")),
     };
     match response.status().as_u16() {
-        200..=299 => Outcome::Accepted,
+        200..=299 => Outcome::accepted(),
         401 => Outcome::Rejected("ListenBrainz rejected the token. Save a new one.".into()),
         400 => {
             Outcome::Invalid("ListenBrainz refused a batch as malformed; it was dropped.".into())
@@ -238,61 +314,96 @@ fn prefs(lib: &Library) -> Result<Connection> {
     let path = lib.profile.join("preferences.sqlite3");
     crate::profile::reject_reparse(&path)?;
     let db = crate::sqlite::open(&path)?;
-    db.execute_batch(
-        "CREATE TABLE IF NOT EXISTS scrobble_account(id INTEGER PRIMARY KEY CHECK(id=1),encrypted BLOB NOT NULL,user TEXT NOT NULL)",
-    )
-    .map_err(err)?;
+    for service in Service::ALL {
+        db.execute_batch(&format!(
+            "CREATE TABLE IF NOT EXISTS {}(id INTEGER PRIMARY KEY CHECK(id=1),encrypted BLOB NOT NULL,user TEXT NOT NULL)",
+            service.account()
+        ))
+        .map_err(err)?;
+    }
     Ok(db)
 }
-fn load_token(lib: &Library) -> Result<Option<(String, String)>> {
+/// The decrypted credential and the account name, if one is saved.
+fn load_secret(lib: &Library, service: Service) -> Result<Option<(String, String)>> {
     let row: Option<(Vec<u8>, String)> = prefs(lib)?
         .query_row(
-            "SELECT encrypted,user FROM scrobble_account WHERE id=1",
+            &format!(
+                "SELECT encrypted,user FROM {} WHERE id=1",
+                service.account()
+            ),
             [],
             |r| Ok((r.get(0)?, r.get(1)?)),
         )
         .optional()
         .map_err(err)?;
     row.map(|(blob, user)| {
-        let raw = crate::discovery::credentials::dpapi(&lib.profile, PURPOSE, &blob, false)?;
+        let raw = crate::discovery::credentials::dpapi(&lib.profile, service.id(), &blob, false)?;
         Ok((
-            String::from_utf8(raw).map_err(|_| "Invalid stored token")?,
+            String::from_utf8(raw).map_err(|_| "Invalid stored credential")?,
             user,
         ))
     })
     .transpose()
 }
-fn set_flag(lib: &Library, on: bool) -> Result<()> {
+/// Encrypts and saves a checked credential, and clears any earlier refusal.
+fn store_secret(lib: &Library, service: Service, secret: &str, user: &str) -> Result<()> {
+    let blob =
+        crate::discovery::credentials::dpapi(&lib.profile, service.id(), secret.as_bytes(), true)?;
+    prefs(lib)?
+        .execute(
+            &format!(
+                "INSERT INTO {} VALUES(1,?1,?2) ON CONFLICT(id) DO UPDATE SET encrypted=excluded.encrypted,user=excluded.user",
+                service.account()
+            ),
+            params![blob, user],
+        )
+        .map_err(err)?;
+    *state(service) = State::new();
+    Ok(())
+}
+fn set_flag(lib: &Library, service: Service, on: bool) -> Result<()> {
     lib.connect()?
         .execute(
-            "INSERT INTO library_meta VALUES('scrobble_enabled',?1) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
-            [on as i64],
+            "INSERT INTO library_meta VALUES(?1,?2) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+            params![service.flag(), on as i64],
         )
         .map(|_| ())
         .map_err(err)
 }
 
-pub fn status(lib: &Library) -> Result<Value> {
+pub fn status(lib: &Library, service: Service) -> Result<Value> {
     let db = lib.connect()?;
     let queued: i64 = db
-        .query_row("SELECT count(*) FROM scrobble_queue", [], |r| r.get(0))
+        .query_row(
+            "SELECT count(*) FROM scrobble_queue WHERE service=?1",
+            [service.id()],
+            |r| r.get(0),
+        )
         .map_err(err)?;
     let user: Option<String> = prefs(lib)?
-        .query_row("SELECT user FROM scrobble_account WHERE id=1", [], |r| {
-            r.get(0)
-        })
+        .query_row(
+            &format!("SELECT user FROM {} WHERE id=1", service.account()),
+            [],
+            |r| r.get(0),
+        )
         .optional()
         .map_err(err)?;
-    let s = state();
+    let (available, pending) = match service {
+        Service::ListenBrainz => (true, false),
+        Service::LastFm => (lastfm::available(), lastfm::pending()),
+    };
+    let s = state(service);
     Ok(json!({
-        "enabled": enabled(&db) && user.is_some(),
+        "enabled": enabled(&db, service) && user.is_some(),
         "user": user,
         "queued": queued,
         "error": s.error,
         "lastSubmitted": s.last_ok,
+        "available": available,
+        "pending": pending,
     }))
 }
-/// Checks the token with ListenBrainz, then stores it encrypted.
+/// Checks the ListenBrainz token, then stores it encrypted.
 pub async fn set_token(lib: std::sync::Arc<Library>, token: &str) -> Result<Value> {
     let token = token.trim().to_owned();
     if !valid_token_shape(&token) {
@@ -300,62 +411,94 @@ pub async fn set_token(lib: std::sync::Arc<Library>, token: &str) -> Result<Valu
     }
     let user = validate(API, &token).await?;
     blocking(move || {
-        let blob =
-            crate::discovery::credentials::dpapi(&lib.profile, PURPOSE, token.as_bytes(), true)?;
-        prefs(&lib)?
-            .execute(
-                "INSERT INTO scrobble_account VALUES(1,?1,?2) ON CONFLICT(id) DO UPDATE SET encrypted=excluded.encrypted,user=excluded.user",
-                params![blob, user],
-            )
-            .map_err(err)?;
-        *state() = State::default();
-        status(&lib)
+        store_secret(&lib, Service::ListenBrainz, &token, &user)?;
+        status(&lib, Service::ListenBrainz)
     })
     .await
 }
-/// Forgets the token, turns scrobbling off and drops anything not yet submitted.
-pub fn remove_token(lib: &Library) -> Result<Value> {
+/// Forgets the credential, turns the service off and drops anything not yet submitted to it.
+pub fn remove(lib: &Library, service: Service) -> Result<Value> {
     prefs(lib)?
-        .execute("DELETE FROM scrobble_account", [])
+        .execute(&format!("DELETE FROM {}", service.account()), [])
         .map_err(err)?;
-    set_flag(lib, false)?;
+    set_flag(lib, service, false)?;
     lib.connect()?
-        .execute("DELETE FROM scrobble_queue", [])
+        .execute(
+            "DELETE FROM scrobble_queue WHERE service=?1",
+            [service.id()],
+        )
         .map_err(err)?;
-    *state() = State::default();
-    status(lib)
-}
-pub fn set_enabled(lib: &Library, on: bool) -> Result<Value> {
-    if on && load_token(lib)?.is_none() {
-        return Err("Save a ListenBrainz token first".into());
+    if service == Service::LastFm {
+        lastfm::cancel();
     }
-    set_flag(lib, on)?;
-    status(lib)
+    *state(service) = State::new();
+    status(lib, service)
+}
+pub fn set_enabled(lib: &Library, service: Service, on: bool) -> Result<Value> {
+    if on && load_secret(lib, service)?.is_none() {
+        return Err(match service {
+            Service::ListenBrainz => "Save a ListenBrainz token first",
+            Service::LastFm => "Connect a Last.fm account first",
+        }
+        .into());
+    }
+    set_flag(lib, service, on)?;
+    status(lib, service)
 }
 
 fn now() -> i64 {
     listens::unix_now()
 }
-/// Submits queued scrobbles, oldest first, until the queue is empty or something goes wrong.
-fn submit_queue(lib: &Library, base: &str) -> Result<()> {
+fn plural(n: usize, one: &str) -> String {
+    if n == 1 {
+        format!("1 {one}")
+    } else {
+        format!("{n} {one}s")
+    }
+}
+async fn submit(service: Service, base: &str, secret: &str, rows: &[Row]) -> Outcome {
+    match service {
+        Service::ListenBrainz => post(base, secret, &payload(rows)).await,
+        Service::LastFm => lastfm::scrobble(base, secret, rows).await,
+    }
+}
+/// Submits a service's queued scrobbles, oldest first, until its queue is empty or something goes wrong.
+fn submit_queue(lib: &Library, service: Service, base: &str) -> Result<()> {
     for _ in 0..20 {
         let db = lib.connect()?;
-        if !enabled(&db) {
+        if !enabled(&db, service) {
             return Ok(());
         }
         {
-            let s = state();
+            let s = state(service);
             if s.rejected || now() < s.next_try {
                 return Ok(());
             }
         }
-        let Some((token, _)) = load_token(lib)? else {
+        let Some((secret, _)) = load_secret(lib, service)? else {
             return Ok(());
         };
+        let mut notes = Vec::new();
+        if let Some(age) = service.max_age() {
+            let old = db
+                .execute(
+                    "DELETE FROM scrobble_queue WHERE service=?1 AND listened_at<?2",
+                    params![service.id(), now() - age],
+                )
+                .map_err(err)?;
+            if old > 0 {
+                notes.push(format!(
+                    "{} older than 14 days {} dropped; {} doesn't accept them.",
+                    plural(old, "play"),
+                    if old == 1 { "was" } else { "were" },
+                    service.name()
+                ));
+            }
+        }
         let rows = db
-            .prepare("SELECT id,listened_at,artist,title,album,duration_ms FROM scrobble_queue ORDER BY id LIMIT ?1")
+            .prepare("SELECT id,listened_at,artist,title,album,duration_ms FROM scrobble_queue WHERE service=?1 ORDER BY id LIMIT ?2")
             .map_err(err)?
-            .query_map([BATCH], |r| {
+            .query_map(params![service.id(), BATCH], |r| {
                 Ok(Row {
                     id: r.get(0)?,
                     listened_at: r.get(1)?,
@@ -369,36 +512,58 @@ fn submit_queue(lib: &Library, base: &str) -> Result<()> {
             .collect::<std::result::Result<Vec<_>, _>>()
             .map_err(err)?;
         if rows.is_empty() {
+            if !notes.is_empty() {
+                state(service).error = notes.join(" ");
+            }
             return Ok(());
         }
-        let outcome = tauri::async_runtime::block_on(post(base, &token, &payload(&rows)));
-        let drop_batch = || -> Result<()> {
+        let outcome = tauri::async_runtime::block_on(submit(service, base, &secret, &rows));
+        // Drops the batch from the queue, except the plays the service put off.
+        let drop_batch = |keep: &[i64]| -> Result<()> {
             let last = rows.last().map_or(0, |r| r.id);
-            db.execute("DELETE FROM scrobble_queue WHERE id<=?1", [last])
-                .map(|_| ())
-                .map_err(err)
+            let keep = keep
+                .iter()
+                .map(i64::to_string)
+                .collect::<Vec<_>>()
+                .join(",");
+            db.execute(
+                &format!(
+                    "DELETE FROM scrobble_queue WHERE service=?1 AND id<=?2 AND id NOT IN({keep})"
+                ),
+                params![service.id(), last],
+            )
+            .map(|_| ())
+            .map_err(err)
         };
         match outcome {
-            Outcome::Accepted => {
-                drop_batch()?;
-                let mut s = state();
+            Outcome::Accepted { keep, note } => {
+                drop_batch(&keep)?;
+                if !note.is_empty() {
+                    notes.push(note);
+                }
+                let mut s = state(service);
                 s.failures = 0;
                 s.next_try = 0;
-                s.error.clear();
+                s.error = notes.join(" ");
                 s.last_ok = Some(now());
+                if !keep.is_empty() {
+                    // Put off by a daily limit: try again in an hour.
+                    s.next_try = now() + 3_600;
+                    return Ok(());
+                }
             }
             Outcome::Invalid(message) => {
-                drop_batch()?;
-                state().error = message;
+                drop_batch(&[])?;
+                state(service).error = message;
             }
             Outcome::Rejected(message) => {
-                let mut s = state();
+                let mut s = state(service);
                 s.rejected = true;
                 s.error = message;
                 return Ok(());
             }
             Outcome::Retry(message) => {
-                let mut s = state();
+                let mut s = state(service);
                 s.failures = (s.failures + 1).min(10);
                 s.next_try = now() + (30i64 << s.failures.min(5)).min(900);
                 s.error = message;
@@ -410,30 +575,38 @@ fn submit_queue(lib: &Library, base: &str) -> Result<()> {
 }
 
 /// Sends a due "playing now" announcement. Failures are not retried (the moment has passed)
-/// and only a refused token is reported.
-fn announce(lib: &Library, base: &str) -> Result<()> {
-    let Some(row) = due_announce() else {
+/// and only a refused credential is reported.
+fn announce(lib: &Library, service: Service, base: &str) -> Result<()> {
+    let Some(row) = due_announce(service) else {
         return Ok(());
     };
     let db = lib.connect()?;
-    if !enabled(&db) || listens::paused(&db) || !announceable(&row) || state().rejected {
+    if !enabled(&db, service)
+        || listens::paused(&db)
+        || !announceable(&row)
+        || state(service).rejected
+    {
         return Ok(());
     }
-    let Some((token, _)) = load_token(lib)? else {
+    let Some((secret, _)) = load_secret(lib, service)? else {
         return Ok(());
     };
-    if let Outcome::Rejected(message) =
-        tauri::async_runtime::block_on(post(base, &token, &now_payload(&row)))
-    {
-        let mut s = state();
+    let outcome = tauri::async_runtime::block_on(async {
+        match service {
+            Service::ListenBrainz => post(base, &secret, &now_payload(&row)).await,
+            Service::LastFm => lastfm::now_playing(base, &secret, &row).await,
+        }
+    });
+    if let Outcome::Rejected(message) = outcome {
+        let mut s = state(service);
         s.rejected = true;
         s.error = message;
     }
     Ok(())
 }
 
-/// Background worker: checks for a "playing now" announcement every 0.25 s and submits the
-/// queue every 15 s; it does nothing unless scrobbling is on with a saved token.
+/// Background worker: checks for "playing now" announcements every 0.25 s and submits the
+/// queues every 15 s; it does nothing for a service unless it is on with a saved credential.
 pub fn start(lib: &Arc<Library>, stop: Arc<AtomicBool>) {
     let weak = Arc::downgrade(lib);
     std::thread::spawn(move || {
@@ -442,18 +615,22 @@ pub fn start(lib: &Arc<Library>, stop: Arc<AtomicBool>) {
         while !stop.load(Ordering::Relaxed) {
             std::thread::sleep(Duration::from_millis(250));
             let Some(lib) = weak.upgrade() else { break };
-            let _ = announce(&lib, API);
+            for service in Service::ALL {
+                let _ = announce(&lib, service, service.base());
+            }
             ticks += 1;
             if ticks >= 120 {
                 ticks = 60;
-                let _ = submit_queue(&lib, API);
+                for service in Service::ALL {
+                    let _ = submit_queue(&lib, service, service.base());
+                }
             }
         }
     });
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::*;
     use std::io::{Read, Write};
 
@@ -496,25 +673,48 @@ mod tests {
         let db = Connection::open_in_memory().unwrap();
         db.execute_batch(
             "CREATE TABLE library_meta(key TEXT PRIMARY KEY,value INTEGER NOT NULL);
-             CREATE TABLE scrobble_queue(id INTEGER PRIMARY KEY AUTOINCREMENT,listened_at INTEGER NOT NULL,artist TEXT NOT NULL,title TEXT NOT NULL,album TEXT NOT NULL,duration_ms INTEGER NOT NULL);",
+             CREATE TABLE scrobble_queue(id INTEGER PRIMARY KEY AUTOINCREMENT,listened_at INTEGER NOT NULL,artist TEXT NOT NULL,title TEXT NOT NULL,album TEXT NOT NULL,duration_ms INTEGER NOT NULL,service TEXT NOT NULL DEFAULT 'listenbrainz');",
         )
         .unwrap();
         let plays = [listen(true, 100, 200), listen(true, 10, 200)];
         enqueue(&db, &plays).unwrap();
-        let count = |db: &Connection| -> i64 {
-            db.query_row("SELECT count(*) FROM scrobble_queue", [], |r| r.get(0))
-                .unwrap()
+        let count = |db: &Connection, service: Service| -> i64 {
+            db.query_row(
+                "SELECT count(*) FROM scrobble_queue WHERE service=?1",
+                [service.id()],
+                |r| r.get(0),
+            )
+            .unwrap()
         };
-        assert_eq!(count(&db), 0, "off by default");
+        assert_eq!(count(&db, Service::ListenBrainz), 0, "off by default");
         db.execute("INSERT INTO library_meta VALUES('scrobble_enabled',1)", [])
             .unwrap();
         enqueue(&db, &plays).unwrap();
-        assert_eq!(count(&db), 1, "only the eligible play is queued");
+        assert_eq!(
+            count(&db, Service::ListenBrainz),
+            1,
+            "only the eligible play is queued"
+        );
+        assert_eq!(
+            count(&db, Service::LastFm),
+            0,
+            "only for services that are on"
+        );
+        db.execute("INSERT INTO library_meta VALUES('lastfm_enabled',1)", [])
+            .unwrap();
+        enqueue(&db, &plays).unwrap();
+        assert_eq!(count(&db, Service::ListenBrainz), 2);
+        assert_eq!(
+            count(&db, Service::LastFm),
+            1,
+            "each service gets its own copy"
+        );
         let many: Vec<_> = (0..QUEUE_CAP + 10)
             .map(|_| listen(true, 100, 200))
             .collect();
         enqueue(&db, &many).unwrap();
-        assert_eq!(count(&db), QUEUE_CAP);
+        assert_eq!(count(&db, Service::ListenBrainz), QUEUE_CAP);
+        assert_eq!(count(&db, Service::LastFm), QUEUE_CAP, "capped per service");
     }
 
     #[test]
@@ -547,7 +747,10 @@ mod tests {
     }
 
     /// One-shot local server: answers a single request with `status` and returns the raw request text.
-    fn stub(status: u16, body: &'static str) -> (String, std::thread::JoinHandle<String>) {
+    pub(super) fn stub(
+        status: u16,
+        body: &'static str,
+    ) -> (String, std::thread::JoinHandle<String>) {
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let base = format!("http://{}", listener.local_addr().unwrap());
         let handle = std::thread::spawn(move || {
@@ -591,7 +794,7 @@ mod tests {
         let body = payload(&[]);
         let (base, server) = stub(200, "{\"status\":\"ok\"}");
         let outcome = tauri::async_runtime::block_on(post(&base, "dummy-token-1234", &body));
-        assert!(matches!(outcome, Outcome::Accepted));
+        assert!(matches!(outcome, Outcome::Accepted { .. }));
         let request = server.join().unwrap().to_lowercase();
         assert!(request.starts_with("post /submit-listens"));
         assert!(request.contains("authorization: token dummy-token-1234"));
@@ -623,14 +826,24 @@ mod tests {
                 key: (1, 1),
                 row: row.clone(),
                 since: std::time::Instant::now() - age,
-                sent: false,
+                sent: [false; 2],
             });
         };
         set(Duration::from_secs(1));
-        assert!(due_announce().is_none(), "a quick skip sends nothing");
+        assert!(
+            due_announce(Service::ListenBrainz).is_none(),
+            "a quick skip sends nothing"
+        );
         set(NOW_DELAY + Duration::from_secs(1));
-        assert!(due_announce().is_some());
-        assert!(due_announce().is_none(), "announced once");
+        assert!(due_announce(Service::ListenBrainz).is_some());
+        assert!(
+            due_announce(Service::ListenBrainz).is_none(),
+            "announced once"
+        );
+        assert!(
+            due_announce(Service::LastFm).is_some(),
+            "each service is announced to once"
+        );
         *NOW.lock().unwrap() = None;
     }
 
