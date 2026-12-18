@@ -23,11 +23,11 @@ Leave out empty groups. One user-visible change per line, written for users; the
 ### Changed
 
 - Album covers and track titles in the library show a tooltip only when their name is cut off.
-- A track picked in Recently played or Recently liked plays that list from there, as the screen shows it, instead of the track's album. Right-click › Play album from here still plays the album.
+- A track picked in Recently played or Recently liked plays on through that list. Right-click › Play album from here plays its album.
 
 ### Fixed
 
-- With Shuffle on, picking another track from the album that's playing plays it at once and keeps the shuffled order, instead of reshuffling the album each time.
+- With Shuffle on, picking another track from the album that's playing plays it at once and keeps the shuffled order, without reshuffling.
 - With Shuffle on, picking another track from the playlist or list that's playing keeps the shuffled order too.
 - Music deleted from a music folder while Selecta is open leaves the library within seconds, not at the next restart or Rescan.
 - A Wishlist album that was imported and then deleted goes back to the Wishlist, instead of showing "In library" in Discover for good.
