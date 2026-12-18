@@ -908,6 +908,23 @@ fn loose_import_reconciles_only_its_newly_published_music() {
             .unwrap(),
         "wish"
     );
+    drop(db);
+    // Still owned while the album is there; back on the Wishlist once it is deleted.
+    assert_eq!(
+        service.records(vec![hash("Fresh")]).unwrap()[0].state,
+        "owned"
+    );
+    std::fs::remove_dir_all(root.join("Fresh")).unwrap();
+    let stop = std::sync::atomic::AtomicBool::new(false);
+    assert_eq!(lib.prune_missing(&stop).unwrap(), 1);
+    assert_eq!(
+        service.records(vec![hash("Fresh")]).unwrap()[0].state,
+        "wish"
+    );
+    assert_eq!(
+        service.records(vec![hash("Older")]).unwrap()[0].state,
+        "wish"
+    );
 }
 #[test]
 fn following_keeps_one_row_per_artist_and_its_first_date() {

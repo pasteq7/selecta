@@ -773,6 +773,8 @@ impl Service {
         if ids.len() > 50 {
             return Err("Record pages contain at most 50 items".into());
         }
+        // A page never fails over this: a busy library is checked on the next one.
+        let _ = self.release_unowned();
         ids.iter().map(|id| self.record(id)).collect()
     }
     fn store_record(&self, r: &Record) -> Result<()> {

@@ -28,6 +28,8 @@ Leave out empty groups. One user-visible change per line, written for users; the
 
 - With Shuffle on, picking another track from the album that's playing plays it at once and keeps the shuffled order, instead of reshuffling the album each time.
 - With Shuffle on, picking another track from the playlist or list that's playing keeps the shuffled order too.
+- Music deleted from a music folder while Selecta is open leaves the library within seconds, not at the next restart or Rescan.
+- A Wishlist album that was imported and then deleted goes back to the Wishlist, instead of showing "In library" in Discover for good.
 
 ## [0.5.3] - 2026-12-16
 

@@ -52,6 +52,11 @@ fn listed(names: &std::collections::HashSet<String>, relative: &str) -> bool {
         .file_name()
         .is_some_and(|name| names.contains(&name.to_string_lossy().to_lowercase()))
 }
+/// Whether nothing is at `path` any more. Only "not found" counts: access errors or a drive
+/// that stopped answering leave the entry alone.
+fn gone(path: &Path) -> bool {
+    matches!(std::fs::symlink_metadata(path), Err(e) if e.kind() == std::io::ErrorKind::NotFound)
+}
 fn by_identity(hint: &File, expected: &str) -> Option<File> {
     let parts = expected
         .split(':')
@@ -475,6 +480,9 @@ impl Library {
         let mut root_updates = Vec::new();
         let mut folder_updates = Vec::new();
         let mut file_updates = Vec::new();
+        // Folders and tracks deleted (or moved out of their root) while Selecta runs.
+        let mut gone_folders: Vec<i64> = Vec::new();
+        let mut gone_tracks: Vec<i64> = Vec::new();
         let old_stamps = self
             .directory_stamps
             .lock()
@@ -548,6 +556,7 @@ impl Library {
                 .map_err(err)?
                 .collect::<std::result::Result<Vec<_>, _>>()
                 .map_err(err)?;
+            let (mut root_gone_folders, mut root_gone_tracks) = (Vec::new(), Vec::new());
             for (id, relative, expected) in folders {
                 // Ordinary polling needs no directory handle. Exact identity audits
                 // and changed/missing paths use short-lived handles only.
@@ -572,13 +581,21 @@ impl Library {
                     })
                     .or_else(|| by_identity(&root_file, &expected));
                 let Some(file) = found else {
+                    if gone(&actual.join(&relative)) {
+                        root_gone_folders.push(id);
+                    }
                     continue;
                 };
                 let path = safe_fs::handle_path(&file)?;
                 if crate::profile::reject_reparse(&path).is_err() {
                     continue;
                 }
+                // Found by identity outside the root (the Recycle Bin, another folder): gone
+                // from this root.
                 let Ok(next) = path.strip_prefix(&actual) else {
+                    if gone(&actual.join(&relative)) {
+                        root_gone_folders.push(id);
+                    }
                     continue;
                 };
                 let next = next.to_string_lossy().replace('\\', "/");
@@ -597,14 +614,26 @@ impl Library {
                     touched.push((root.id, relative.clone()));
                 }
                 if old_stamps.get(&(root.id, id)) != Some(&stamp) || next != relative {
-                    let updates = plan_filenames(&db, root.id, id, &actual, &path)?;
+                    let (updates, gone) = plan_filenames(&db, root.id, id, &actual, &path)?;
                     changed |= !updates.is_empty();
                     file_updates.extend(updates);
+                    root_gone_tracks.extend(gone);
                 }
+            }
+            // A drive that went away during the pass makes everything look gone: keep it all.
+            if actual.is_dir() {
+                gone_folders.append(&mut root_gone_folders);
+                gone_tracks.append(&mut root_gone_tracks);
             }
         }
         db.execute_batch("COMMIT").map_err(err)?;
-        if root_updates.is_empty() && folder_updates.is_empty() && file_updates.is_empty() {
+        changed |= !gone_folders.is_empty() || !gone_tracks.is_empty();
+        if root_updates.is_empty()
+            && folder_updates.is_empty()
+            && file_updates.is_empty()
+            && gone_folders.is_empty()
+            && gone_tracks.is_empty()
+        {
             *self
                 .directory_stamps
                 .lock()
@@ -653,6 +682,20 @@ impl Library {
             }
             for (id, relative, folder) in file_updates {
                 relocate_track(&db, id, &relative, &folder)?;
+            }
+            // Flagged, not deleted: a rescan, or the folder coming back, restores the same ids.
+            for id in &gone_folders {
+                db.execute(
+                    "UPDATE library_tracks SET removed=1 WHERE folder_id=?1 AND removed=0",
+                    [id],
+                )
+                .map_err(err)?;
+                db.execute("UPDATE folders SET removed=1 WHERE id=?1", [id])
+                    .map_err(err)?;
+            }
+            for id in &gone_tracks {
+                db.execute("UPDATE library_tracks SET removed=1 WHERE id=?1", [id])
+                    .map_err(err)?;
             }
             if changed {
                 db.execute(
@@ -738,14 +781,21 @@ pub fn relocate_track(db: &Connection, id: i64, relative: &str, folder: &str) ->
     Ok(())
 }
 
+/// (track id, new relative path, its folder's relative path) for a track renamed in place.
+type Rename = (i64, String, String);
+/// Tracks in `folder` renamed in place, and the ids of tracks whose files are gone.
 fn plan_filenames(
     db: &Connection,
     root_id: i64,
     folder_id: i64,
     root: &Path,
     folder: &Path,
-) -> Result<Vec<(i64, String, String)>> {
-    let mut stmt=db.prepare("SELECT id,relative,file_identity FROM library_tracks WHERE folder_id=? AND removed=0 AND file_identity<>''").map_err(err)?;
+) -> Result<(Vec<Rename>, Vec<i64>)> {
+    let mut stmt = db
+        .prepare(
+            "SELECT id,relative,file_identity FROM library_tracks WHERE folder_id=? AND removed=0",
+        )
+        .map_err(err)?;
     let missing = stmt
         .query_map([folder_id], |r| {
             Ok((
@@ -770,14 +820,45 @@ fn plan_filenames(
         })
         .collect::<Vec<_>>();
     if missing.is_empty() {
-        return Ok(Vec::new());
+        return Ok((Vec::new(), Vec::new()));
     }
+    // Renamed in place (same identity, new name) is relinked; anything else whose file is
+    // really gone was deleted or moved away, and is flagged removed.
+    let mut matched = std::collections::HashSet::new();
+    let mut updates = Vec::new();
+    if missing.iter().any(|(_, _, expected)| !expected.is_empty()) {
+        renamed(
+            db,
+            root_id,
+            root,
+            folder,
+            &missing,
+            &mut matched,
+            &mut updates,
+        )?;
+    }
+    let gone = missing
+        .iter()
+        .filter(|(id, path, _)| !matched.contains(id) && gone(&root.join(path)))
+        .map(|(id, _, _)| *id)
+        .collect();
+    Ok((updates, gone))
+}
+/// Missing tracks found again in `folder` under another name, by file identity.
+fn renamed(
+    db: &Connection,
+    root_id: i64,
+    root: &Path,
+    folder: &Path,
+    missing: &[(i64, String, String)],
+    matched: &mut std::collections::HashSet<i64>,
+    updates: &mut Vec<Rename>,
+) -> Result<()> {
     let relative_folder = folder
         .strip_prefix(root)
         .map_err(err)?
         .to_string_lossy()
         .replace('\\', "/");
-    let mut updates = Vec::new();
     for entry in std::fs::read_dir(folder).map_err(err)?.take(10000) {
         let path = entry.map_err(err)?.path();
         if !path.is_file() {
@@ -787,6 +868,16 @@ fn plan_filenames(
             continue;
         };
         let identity = identity(&file)?;
+        if identity.is_empty() {
+            continue;
+        }
+        // Every track of the file (cue sheet entries share one) is still here, not gone.
+        matched.extend(
+            missing
+                .iter()
+                .filter(|(_, _, expected)| expected == &identity)
+                .map(|(id, _, _)| *id),
+        );
         if let Some((id, old, _)) = missing
             .iter()
             .find(|(_, _, expected)| expected == &identity)
@@ -802,7 +893,7 @@ fn plan_filenames(
             }
         }
     }
-    Ok(updates)
+    Ok(())
 }
 
 #[cfg(test)]
@@ -835,5 +926,64 @@ mod tests {
         std::fs::create_dir(music.join("New Album")).unwrap();
         let touched: Vec<String> = pass().into_iter().map(|(_, r)| r).collect();
         assert_eq!(touched, [""], "a new top-level folder touches the root");
+    }
+
+    /// Deleting an album folder, or a track's file, while Selecta runs drops it from the
+    /// library at the next sync pass, without waiting for a restart, a rescan or a failed play.
+    #[test]
+    fn sync_drops_deleted_folders_and_files_but_relinks_renames() {
+        let base = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .parent()
+            .unwrap()
+            .join(".local/tests")
+            .join(format!("sync-deleted-{}-{}", std::process::id(), now()));
+        let lib = Library::new(&base).unwrap();
+        let music = base.with_extension("generated-music");
+        for name in [
+            "Gone/01.wav",
+            "Gone/Disc 2/01.wav",
+            "Kept/01.wav",
+            "Kept/02.wav",
+            "Kept/03.wav",
+        ] {
+            fixtures::create_wav(&music.join(name), 0.2).unwrap();
+        }
+        lib.add_root(&music).unwrap();
+        lib.scan(None).unwrap();
+        let live = || -> Vec<String> {
+            let db = lib.connect().unwrap();
+            let mut stmt = db
+                .prepare("SELECT relative FROM library_tracks WHERE removed=0 ORDER BY relative")
+                .unwrap();
+            stmt.query_map([], |r| r.get(0))
+                .unwrap()
+                .collect::<std::result::Result<_, _>>()
+                .unwrap()
+        };
+        let pass = || lib.synchronize_with(false, &mut Vec::new()).unwrap();
+        pass();
+        assert_eq!(live().len(), 5);
+        let revision = lib.revision().unwrap();
+        std::fs::remove_dir_all(music.join("Gone")).unwrap();
+        std::fs::remove_file(music.join("Kept/02.wav")).unwrap();
+        std::fs::rename(music.join("Kept/03.wav"), music.join("Kept/03 renamed.wav")).unwrap();
+        assert!(pass(), "the pass reports a change");
+        assert_eq!(live(), ["Kept/01.wav", "Kept/03 renamed.wav"]);
+        assert!(lib.revision().unwrap() > revision, "views refresh");
+        let removed_folders: i64 = lib
+            .connect()
+            .unwrap()
+            .query_row(
+                "SELECT count(*) FROM folders WHERE removed=1 AND relative LIKE 'Gone%'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(removed_folders, 2);
+        assert!(!pass(), "nothing left to drop");
+        // Coming back restores the same entry.
+        fixtures::create_wav(&music.join("Kept/02.wav"), 0.2).unwrap();
+        lib.scan(None).unwrap();
+        assert_eq!(live().len(), 3);
     }
 }

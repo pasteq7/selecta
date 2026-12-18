@@ -140,6 +140,8 @@ impl Service {
         {
             return Err("Invalid Wishlist page".into());
         }
+        // Before counting, so a deleted album's record is already back on the Wishlist.
+        let _ = self.release_unowned();
         let db = self.lib.connect()?;
         let count: i64 = db
             .query_row("SELECT count(*) FROM shelf WHERE state=?", [state], |r| {
@@ -153,6 +155,78 @@ impl Service {
         };
         let ids=db.prepare(&format!("SELECT id FROM shelf WHERE state=?1 ORDER BY {order},updated DESC,id LIMIT 50 OFFSET ?2")).map_err(err)?.query_map(params![state,offset as i64],|r|r.get::<_,String>(0)).map_err(err)?.collect::<std::result::Result<Vec<_>,_>>().map_err(err)?;
         Ok(json!({"total":count,"offset":offset,"records":self.records(ids)?}))
+    }
+    /// Wishlist records an import marked owned go back to the Wishlist once the library no
+    /// longer holds them (the album was deleted). Runs once per library revision.
+    pub(super) fn release_unowned(&self) -> Result<usize> {
+        let revision = self.lib.revision()?;
+        let mut db = self.lib.connect()?;
+        let checked: Option<i64> = db
+            .query_row(
+                "SELECT value FROM discovery_meta WHERE key='owned_revision'",
+                [],
+                |r| r.get(0),
+            )
+            .optional()
+            .map_err(err)?;
+        if checked == Some(revision) {
+            return Ok(0);
+        }
+        let any: bool = db
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM shelf WHERE state='owned')",
+                [],
+                |r| r.get(0),
+            )
+            .map_err(err)?;
+        // Loaded after reading the revision: a newer library only makes the next check rerun.
+        let owned = if any {
+            Some(super::context::Owned::load(&db)?)
+        } else {
+            None
+        };
+        let tx = db
+            .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
+            .map_err(err)?;
+        let mut released = vec![];
+        if let Some(owned) = &owned {
+            let mut stmt = tx
+                .prepare("SELECT id,json FROM shelf WHERE state='owned'")
+                .map_err(err)?;
+            for row in stmt
+                .query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))
+                .map_err(err)?
+            {
+                let (id, raw) = row.map_err(err)?;
+                let Ok(record) = serde_json::from_str::<Record>(&raw) else {
+                    continue;
+                };
+                if !owned.contains(&record.candidate) {
+                    released.push(id);
+                }
+            }
+        }
+        for id in &released {
+            tx.execute(
+                "UPDATE shelf SET state='wish',undo=NULL,updated=?2 WHERE id=?1 AND state='owned'",
+                params![id, timestamp() as i64],
+            )
+            .map_err(err)?;
+        }
+        if !released.is_empty() {
+            tx.execute(
+                "UPDATE discovery_meta SET value=value+1 WHERE key='feedback_revision'",
+                [],
+            )
+            .map_err(err)?;
+        }
+        tx.execute(
+            "INSERT OR REPLACE INTO discovery_meta VALUES('owned_revision',?1)",
+            [revision],
+        )
+        .map_err(err)?;
+        tx.commit().map_err(err)?;
+        Ok(released.len())
     }
     pub fn export(&self, csv: bool) -> Result<String> {
         let db = self.lib.connect()?;
