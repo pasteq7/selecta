@@ -802,8 +802,11 @@
     lib.missingArtwork = false;
     lib.quality = '';
     lib.view = 'albums';
-    lib.sort = 'added';
-    lib.descending = true;
+    // Keeps the user's order, which is remembered between launches; only one the album grid lacks falls back.
+    if (!['album', 'artist', 'year', 'added', 'path'].includes(lib.sort)) {
+      lib.sort = 'album';
+      lib.descending = false;
+    }
     lib.screen = 'library';
     lib.activityOpen = false;
     void load(true, 'imported collection');
