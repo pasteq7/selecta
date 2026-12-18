@@ -1,5 +1,6 @@
 <script lang="ts">
   import Busy from './Busy.svelte';
+  import { countEverywhere, nearMisses, type NearMiss } from './lib/library/searchHelp';
   // What the collection area shows when there are no rows to list.
   let {
     loading,
@@ -9,10 +10,15 @@
     filtered,
     running,
     busy,
+    search = '',
+    others = [],
     onretry,
     onaddroot,
     onclear,
     onscan,
+    onsearch,
+    oneverywhere,
+    oncatalog,
   }: {
     loading: boolean;
     error: string;
@@ -21,11 +27,48 @@
     filtered: boolean;
     running: boolean;
     busy: boolean;
+    /** The typed words that found nothing. */
+    search?: string;
+    /** The other filters on with them, named. */
+    others?: string[];
     onretry: () => void;
     onaddroot: () => void;
     onclear: () => void;
     onscan: () => void;
+    /** Searches for other words instead. */
+    onsearch?: (text: string) => void;
+    /** Keeps the words, drops the other filters. */
+    oneverywhere?: () => void;
+    /** Looks the words up in Discover's online catalog. */
+    oncatalog?: (text: string) => void;
   } = $props();
+
+  const words = $derived(search.trim());
+  let misses = $state<NearMiss[]>([]);
+  let everywhere = $state<number | null>(null);
+  let asked = 0;
+  // What would find something: a word fewer, or the same words with nothing else on.
+  $effect(() => {
+    const text = words;
+    const narrowed = others.length > 0;
+    const shown = filtered && !loading && !error && !emptyPlaylist && !!text;
+    const ticket = ++asked;
+    misses = [];
+    everywhere = null;
+    if (!shown) return;
+    void nearMisses(text)
+      .then((found) => {
+        if (ticket === asked) misses = found.slice(0, 3);
+      })
+      .catch(() => {});
+    if (narrowed)
+      void countEverywhere(text)
+        .then((n) => {
+          if (ticket === asked) everywhere = n;
+        })
+        .catch(() => {});
+  });
+  const tracks = (n: number) => `${n.toLocaleString()} ${n === 1 ? 'track' : 'tracks'}`;
 </script>
 
 {#if loading}<div class="empty">
@@ -46,6 +89,27 @@
     <span>♪</span>
     <h2>This playlist is empty.</h2>
     <p>Right-click tracks, albums or artists<br />and choose Add to playlist.</p>
+  </div>
+{:else if filtered && words}<div class="empty">
+    <span>⌕</span>
+    <h2>Nothing matches “{words}”.</h2>
+    {#if others.length}<p class="others">
+        Also filtering by {#each others as other, i}<b>{other}</b>{i < others.length - 2
+            ? ', '
+            : i === others.length - 2
+              ? ' and '
+              : '.'}{/each}
+      </p>{:else}<p>Every word has to appear in a track's title, artist, album, genre, path, credits or notes.</p>{/if}
+    <div class="ways">
+      {#if others.length && oneverywhere}<button class="primary" disabled={everywhere === 0} onclick={oneverywhere}>
+          Search everything{everywhere !== null ? ` · ${tracks(everywhere)}` : ''}
+        </button>{/if}
+      {#each misses as miss (miss.word)}<button class="secondary" onclick={() => onsearch?.(miss.rest)}>
+          Without “{miss.word}” · {tracks(miss.count)}
+        </button>{/each}
+      {#if oncatalog}<button class="secondary" onclick={() => oncatalog(words)}>Search the online catalog</button>{/if}
+      {#if others.length}<button class="secondary" onclick={onclear}>Clear search and filters</button>{/if}
+    </div>
   </div>
 {:else if filtered}<div class="empty">
     <span>⌕</span>
@@ -90,5 +154,16 @@
     color: var(--muted);
     line-height: 1.9;
     margin-bottom: 18px;
+  }
+  .empty .others b {
+    font-weight: 600;
+    color: var(--ink);
+  }
+  .ways {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 8px;
+    max-width: 520px;
   }
 </style>

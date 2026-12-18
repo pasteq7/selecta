@@ -45,6 +45,7 @@
     clearFilter,
     clearFilters,
     findGenre,
+    openDiscography,
     openSettings,
     playGenre,
     resetFocus,
@@ -91,6 +92,8 @@
   import { glide } from './lib/collectionScroll';
   import { dragScroll } from './lib/dragScroll';
   import { enqueue, like, play, playFilter, revealFolder } from './lib/library/playback';
+  import { otherFilters, searchEverywhere, setSearch } from './lib/library/searchHelp';
+  import { highlightSearch } from './lib/searchHighlight';
   import { LIBRARY_CHANGED, onPush, watchVisibility } from './lib/push';
   import { shareLook } from './lib/look';
   import { followThemeIcon } from './lib/taskbarIcon';
@@ -255,6 +258,31 @@
     setViewMode('theater', from);
   }
   let results = $state<HTMLElement>();
+  // What the search finds, said short beside the field. The last count stays while the next one loads.
+  let searchFound = $state('');
+  $effect(() => {
+    const page = lib.page;
+    if (!lib.search.trim() || lib.screen !== 'library') return void (searchFound = '');
+    if (lib.loading || !page) return;
+    const n = (count: number, one: string) => `${count.toLocaleString()} ${count === 1 ? one : `${one}s`}`;
+    const units = { albums: 'album', artists: 'artist', folders: 'folder', tracks: 'track' } as const;
+    if (!page.total) searchFound = 'No matches';
+    else if (lib.view === 'tracks') searchFound = n(page.total, 'track');
+    else searchFound = `${n(page.matchingTracks, 'track')} · ${n(page.total, units[lib.view])}`;
+  });
+  /** Down from the search field: the first result takes the focus. */
+  function focusResults() {
+    const first = results?.querySelector<HTMLElement>('.album-cover, .group-open, .track-title');
+    if (!first || lib.screen !== 'library') return false;
+    first.focus();
+    first.scrollIntoView({ block: 'nearest' });
+    return true;
+  }
+  function playResults(queue: boolean) {
+    if (lib.loading || !lib.page?.total) return;
+    if (queue) void enqueue();
+    else void play(false);
+  }
   // Spacers for the rows outside the loaded window. Whatever changes the space above (another window, row height or
   // open album) leaves the row at the top of the screen where it was.
   const space = $derived(spaces());
@@ -406,7 +434,11 @@
   bind:librarySearch={lib.librarySearch}
   playlistOpen={lib.playlistId !== null}
   activities={lib.activityCount + lib.aiJobs.filter((j) => ['running', 'retrying'].includes(j.state)).length}
+  found={searchFound}
+  actionable={!!lib.page?.total && !lib.loading}
   onsearch={() => changed('search')}
+  onresults={focusResults}
+  onplayresults={playResults}
   onsettings={openSettings}
   onmini={() => void invoke('mini_player', { open: true }).catch((e) => (lib.error = message(e)))}
   onwindow={windowAction}
@@ -527,6 +559,7 @@
           <div
             class="results"
             bind:this={results}
+            use:highlightSearch={lib.search}
             class:loading={lib.loading}
             use:lazyCollection
             use:dragScroll={{
@@ -628,6 +661,11 @@
                   filtered={lib.filtered}
                   running={lib.running}
                   busy={!!lib.busy}
+                  search={lib.search}
+                  others={lib.search.trim() ? otherFilters() : []}
+                  onsearch={setSearch}
+                  oneverywhere={searchEverywhere}
+                  oncatalog={openDiscography}
                   onretry={() => void load(true, 'retry')}
                   onaddroot={addRoot}
                   onclear={clearFilters}

@@ -12,7 +12,11 @@
     playlistOpen,
     activities,
     followNew = 0,
+    found = '',
+    actionable = false,
     onsearch,
+    onresults,
+    onplayresults,
     onsettings,
     onmini,
     onwindow,
@@ -29,7 +33,15 @@
     activities: number;
     /** New releases from followed artists, shown on the Discover tab. */
     followNew?: number;
+    /** What the search finds, said short ("42 tracks · 6 albums"); empty while it looks. */
+    found?: string;
+    /** Whether there are results for Enter to play. */
+    actionable?: boolean;
     onsearch: () => void;
+    /** Moves focus to the first result; false when there is none. */
+    onresults?: () => boolean;
+    /** Plays the results, or adds them to the queue. */
+    onplayresults?: (queue: boolean) => void;
     onsettings: () => void;
     onmini: () => void;
     onwindow: (action: 'minimize' | 'toggleMaximize' | 'close') => void;
@@ -48,6 +60,32 @@
       librarySearch?.select();
     }
   };
+  const searching = $derived(!!search.trim());
+  const changed = () => {
+    screen = 'library';
+    onsearch();
+  };
+  const clear = () => {
+    search = '';
+    changed();
+    librarySearch?.focus();
+  };
+  function keydown(e: KeyboardEvent) {
+    if (e.key === 'Escape') {
+      // The first Escape clears the words, the next one puts the field away.
+      e.preventDefault();
+      if (search) clear();
+      else {
+        searchOpen = false;
+        librarySearch?.blur();
+      }
+    } else if (e.key === 'ArrowDown' && searching && !e.altKey) {
+      if (onresults?.()) e.preventDefault();
+    } else if (e.key === 'Enter' && searching && actionable && !e.ctrlKey && !e.altKey && !e.metaKey) {
+      e.preventDefault();
+      onplayresults?.(e.shiftKey);
+    }
+  }
 </script>
 
 <header class="titlebar">
@@ -107,30 +145,45 @@
   <div class="drag-space" data-tauri-drag-region></div>
 
   <div class="collection-search" class:open={searchOpen}>
-    <Icon name="search" size={17} /><input
-      bind:this={librarySearch}
-      aria-label="Search library"
-      placeholder="Search music · Ctrl K"
-      bind:value={search}
-      onkeydown={(e) => {
-        if (e.key === 'Escape') searchOpen = false;
-      }}
-      oninput={() => {
-        screen = 'library';
-        onsearch();
-      }}
-    />
+    <div class="search-row">
+      <Icon name="search" size={17} /><input
+        bind:this={librarySearch}
+        aria-label="Search library"
+        aria-describedby="search-found"
+        placeholder="Search music · Ctrl K"
+        spellcheck="false"
+        bind:value={search}
+        onkeydown={keydown}
+        oninput={changed}
+      />{#if searching}<output id="search-found" class="search-found" aria-live="polite">
+          {found}
+        </output>{/if}{#if search}<button
+          class="search-clear"
+          aria-label="Clear search"
+          title="Clear search (Esc)"
+          onclick={clear}
+        >
+          <Icon name="close" size={14} />
+        </button>{/if}
+    </div>
+    {#if searching && actionable}<p class="search-keys" aria-hidden="true">
+        <span><kbd>Enter</kbd> play</span><span><kbd>Shift</kbd>+<kbd>Enter</kbd> queue</span><span>
+          <kbd>↓</kbd> results
+        </span>
+      </p>{/if}
   </div>
   <div class="title-tools" role="group" aria-label="Application tools">
     {@render tools?.()}
     <button
       class="title-icon search-toggle"
-      aria-label="Search library"
-      title="Search (Ctrl K)"
+      class:searching
+      aria-label={searching ? `Search library, searching for ${search.trim()}` : 'Search library'}
+      title={searching ? `Searching for “${search.trim()}” (Ctrl K)` : 'Search (Ctrl K)'}
       aria-expanded={searchOpen}
       onclick={toggleSearch}
     >
-      <Icon name="search" size={19} />
+      <Icon name="search" size={19} />{#if searching && !searchOpen}<span class="search-dot" aria-hidden="true"
+        ></span>{/if}
     </button>
     <button
       class="title-icon global-activity"
@@ -195,6 +248,70 @@
     text-align: center;
     color: var(--on-accent);
     background: var(--accent);
+  }
+  .search-row {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    width: 100%;
+    min-width: 0;
+  }
+  .search-found {
+    flex: none;
+    font-size: 11px;
+    color: var(--muted);
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+  }
+  .search-clear {
+    flex: none;
+    display: grid;
+    place-items: center;
+    width: 22px;
+    height: 22px;
+    padding: 0;
+    margin-right: -6px;
+    border: 0;
+    border-radius: 50%;
+    color: var(--muted);
+  }
+  .search-clear:hover {
+    color: var(--ink);
+    background: var(--field);
+  }
+  .search-keys {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 12px;
+    margin: 0;
+    padding: 6px 0 8px;
+    border-top: 1px solid var(--line);
+    font-size: 10.5px;
+    color: var(--muted);
+  }
+  .search-keys kbd {
+    font: inherit;
+    font-size: 10px;
+    padding: 0 4px;
+    border: 1px solid var(--line);
+    border-radius: 4px;
+    color: var(--ink);
+  }
+  .search-toggle {
+    position: relative;
+  }
+  .search-toggle.searching {
+    color: var(--accent);
+  }
+  .search-dot {
+    position: absolute;
+    top: 5px;
+    right: 5px;
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--accent);
+    box-shadow: 0 0 0 2px var(--field);
   }
   nav button.selected {
     background: var(--panel);

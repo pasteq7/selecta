@@ -1216,6 +1216,12 @@ details[open] > .title-icon {
 }
 .titlebar .collection-search.open {
   display: flex;
+  flex-direction: column;
+  align-items: stretch;
+}
+/* The typed words where they show in the results (lib/searchHighlight.ts). */
+::highlight(search) {
+  background-color: color-mix(in srgb, var(--accent) 32%, transparent);
 }
 .titlebar .collection-search input,
 .titlebar .collection-search input:focus,
