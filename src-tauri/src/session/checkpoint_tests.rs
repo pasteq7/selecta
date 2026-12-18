@@ -278,9 +278,11 @@ fn a_pick_from_the_playing_album_keeps_the_queue() {
         pick(&[1, 5, 3, 6], 0, false, 3),
         (true, vec![1, 3, 5, 6], 1)
     );
+    // The album alone, shuffled: the pick plays now and the shuffle is kept.
+    assert_eq!(pick(&[4, 2, 3, 1], 0, true, 3), (true, vec![4, 3, 2, 1], 1));
     // A new queue when another album plays, or nothing else is still to come.
     assert!(!pick(&queue, 0, true, 2).0);
-    assert!(!pick(&[1, 2, 3, 4], 0, true, 3).0);
+    assert!(!pick(&[1, 2, 3, 4], 0, false, 3).0);
     assert!(!pick(&[5, 6, 1], 2, true, 3).0);
     assert!(!pick(&[], 0, true, 3).0);
     // Repeat all comes round to the rest; Liked only counts just what it will play.

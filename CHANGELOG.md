@@ -20,6 +20,10 @@ Leave out empty groups. One user-visible change per line, written for users; the
 
 - Album covers and track titles in the library show a tooltip only when their name is cut off.
 
+### Fixed
+
+- With Shuffle on, picking another track from the album that's playing plays it at once and keeps the shuffled order, instead of reshuffling the album each time.
+
 ## [0.5.3] - 2026-12-16
 
 ### Added

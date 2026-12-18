@@ -176,8 +176,9 @@ impl Session {
         self.play_ids(lib, ids, shuffle, start)
     }
     /// Makes `id` the queue's current track when it is picked from the album already playing and
-    /// other music is still to come, so a shuffle or playlist goes on after it. False leaves the
-    /// queue alone: the pick then plays its album as a new queue.
+    /// other music is still to come, so a shuffle or playlist goes on after it, or when the queue
+    /// is that album shuffled. False leaves the queue alone: the pick then plays its album as a
+    /// new queue.
     pub(super) fn pick_from_album(
         &mut self,
         lib: &library::Library,
@@ -210,7 +211,9 @@ impl Session {
         let goes_on = self.ids[to_come..]
             .iter()
             .any(|n| !album.contains(n) && allowed.as_ref().is_none_or(|liked| liked.contains(n)));
-        if !goes_on {
+        // A shuffled queue of just this album keeps its order too: replaying the album would
+        // reshuffle it on every pick.
+        if !goes_on && !(self.settings.shuffled && self.ids.iter().all(|n| album.contains(n))) {
             return Ok(false);
         }
         if id == playing {
