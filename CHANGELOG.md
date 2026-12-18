@@ -12,6 +12,8 @@ Leave out empty groups. One user-visible change per line, written for users; the
 
 ## [Unreleased]
 
+## [0.5.4] - 2026-12-18
+
 ### Added
 
 - Library search shows how many tracks it finds, highlights the matching words, and clears with × or Esc.
@@ -127,7 +129,8 @@ Leave out empty groups. One user-visible change per line, written for users; the
 - Scrolling just past an open album's title no longer shows its artist and year through the compact header.
 - Opening Theater shows the cover, backdrop and album colours from the first frame, with no placeholder record fading through.
 
-[Unreleased]: https://github.com/pasteq7/selecta/compare/v0.5.3...HEAD
+[Unreleased]: https://github.com/pasteq7/selecta/compare/v0.5.4...HEAD
+[0.5.4]: https://github.com/pasteq7/selecta/compare/v0.5.3...v0.5.4
 [0.5.3]: https://github.com/pasteq7/selecta/compare/v0.5.2...v0.5.3
 [0.5.2]: https://github.com/pasteq7/selecta/compare/v0.5.1...v0.5.2
 [0.5.1]: https://github.com/pasteq7/selecta/compare/v0.5.0...v0.5.1
