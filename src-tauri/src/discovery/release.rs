@@ -10,6 +10,12 @@ pub struct ReleaseTrack {
     pub disc: u32,
     pub number: u32,
     pub preview: Option<String>,
+    /// Deezer's score for the track, kept in the cache; Apple listings have none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rank: Option<u32>,
+    /// Where the track stands on its release, added as a page is served while Show popular tracks is on.
+    #[serde(skip_deserializing, skip_serializing_if = "Option::is_none")]
+    pub popularity: Option<library::popularity::Score>,
 }
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -33,6 +39,8 @@ pub struct ReleasePage {
     pub total: usize,
     pub truncated: bool,
     pub provider: String,
+    /// Some track of the release has a popularity score, so every row keeps room for one.
+    pub popular: bool,
 }
 impl Service {
     async fn containing_release(
@@ -139,7 +147,7 @@ impl Service {
             if let Some(cache) = raw
                 .and_then(|s| serde_json::from_str::<CachedRelease>(&s).ok())
                 .filter(|c| {
-                    c.version == 1
+                    c.version == 2
                         && c.country == country
                         && c.provider == provider
                         && c.catalog_id == catalog_id
@@ -173,6 +181,8 @@ impl Service {
                 disc: 1,
                 number: 1,
                 preview: catalog.preview.clone(),
+                rank: None,
+                popularity: None,
             });
         } else if provider == "Apple" {
             let result = self
@@ -227,6 +237,8 @@ impl Service {
                         .unwrap_or(tracks.len() as u64 + 1)
                         .min(9999) as u32,
                     preview: self.preview_url(value["previewUrl"].as_str()),
+                    rank: None,
+                    popularity: None,
                 });
                 if tracks.len() == 200 {
                     truncated = true;
@@ -287,6 +299,8 @@ impl Service {
                             .unwrap_or(tracks.len() as u64 + 1)
                             .min(9999) as u32,
                         preview: self.preview_url(value["preview"].as_str()),
+                        rank: value["rank"].as_u64().and_then(|n| u32::try_from(n).ok()),
+                        popularity: None,
                     });
                 }
                 if values.len() < 100 || !truncated {
@@ -301,7 +315,7 @@ impl Service {
         let mut seen = std::collections::HashSet::new();
         tracks.retain(|t| seen.insert(t.key.clone()));
         let cache = CachedRelease {
-            version: 1,
+            version: 2,
             release_title: related.map(|r| r.1),
             country,
             provider: provider.into(),
@@ -436,12 +450,34 @@ impl Service {
             next
         };
         let cache = self.release_cache(id, retry, &cancel).await?;
+        let mut tracks = cache.tracks;
+        // Ranked across the whole release, not the page, like an album in the library. Deezer was
+        // already asked for the listing, so the setting only decides whether the scores show.
+        let shown = self
+            .lib
+            .connect()
+            .and_then(|db| library::popularity::enabled(&db))
+            .unwrap_or(false);
+        let mut popular = false;
+        if shown {
+            let ranks: Vec<(i64, u32)> = tracks
+                .iter()
+                .enumerate()
+                .filter_map(|(i, t)| Some((i as i64, t.rank?)))
+                .collect();
+            for score in library::popularity::ranked(&ranks) {
+                popular = true;
+                let at = score.id as usize;
+                tracks[at].popularity = Some(score);
+            }
+        }
         Ok(ReleasePage {
             release_title: cache.release_title,
-            total: cache.tracks.len(),
-            tracks: cache.tracks.into_iter().skip(offset).take(50).collect(),
+            total: tracks.len(),
+            tracks: tracks.into_iter().skip(offset).take(50).collect(),
             truncated: cache.truncated,
             provider: cache.provider,
+            popular,
         })
     }
     pub async fn track_preview_file(

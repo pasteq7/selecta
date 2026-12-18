@@ -1,4 +1,5 @@
 import { invoke } from '@tauri-apps/api/core';
+import type { Score } from './popularity.svelte';
 
 /** Sends one `discovery_action` command to the native side; `kind` names the action, `data` is its payload. */
 export function discoveryAction<T = unknown>(kind: string, data: object = {}): Promise<T> {
@@ -86,6 +87,8 @@ export type ReleaseTrack = {
   disc: number;
   number: number;
   preview: string | null;
+  /** Where the track stands on its release on Deezer; only while Show popular tracks is on. */
+  popularity?: Score;
 };
 export type ReleasePage = {
   releaseTitle?: string | null;
@@ -93,6 +96,8 @@ export type ReleasePage = {
   total: number;
   truncated: boolean;
   provider: string;
+  /** Some track of the release has a popularity score. */
+  popular: boolean;
 };
 export type DiscoveryJob = {
   id: number;

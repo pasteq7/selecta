@@ -12,6 +12,8 @@
   import type { DiscoveryRecord, PreviewOption, ReleasePage, StoreLink } from './lib/discovery';
   import type { Program, RunDestination, TransferStatus } from './lib/transfers';
   import DestinationPicker from './DestinationPicker.svelte';
+  import TrackPopularity from './TrackPopularity.svelte';
+  import { popularTracks } from './lib/popularity.svelte';
   let {
     record,
     roots,
@@ -221,6 +223,14 @@
       });
     }
   });
+  // Show popular tracks switched in Settings: the listing is cached, so asking again is cheap.
+  let popularChanges = popularTracks.changes;
+  $effect(() => {
+    if (popularTracks.changes === popularChanges) return;
+    popularChanges = popularTracks.changes;
+    untrack(() => void loadTracks(false, offset));
+  });
+  const bars = $derived(popularTracks.style === 'bars');
   // Notices are brief confirmations; errors stay until the next action.
   $effect(() => {
     if (!notice) return;
@@ -526,8 +536,8 @@
           {trackError}
           <button class="text-button" disabled={trackLoading} onclick={() => loadTracks(true)}>Retry</button>
         </p>{/if}
-      {#if tracks}<ol>
-          {#each tracks.tracks as track (track.key)}{@const on =
+      {#if tracks}<ol class:flames={tracks.popular && !bars} class:bars={tracks.popular && bars}>
+          {#each tracks.tracks as track, i (track.key)}{@const on =
               previewId === record.id && previewTrackKey === track.key}
             <li>
               <button
@@ -549,7 +559,12 @@
                   {track.title}{#if track.artist && track.artist !== record.candidate.artist}<small>
                       {track.artist}
                     </small>{/if}
-                </span>
+                </span>{#if tracks.popular}<TrackPopularity
+                    score={track.popularity}
+                    {bars}
+                    arriving={false}
+                    order={i}
+                  />{/if}
               </button>
             </li>{/each}
         </ol>
@@ -1022,6 +1037,25 @@
     margin-left: 6px;
     font-size: 11.5px;
     color: var(--muted);
+  }
+  /* Track popularity in the album colours' place, at the end of every row so the titles stay lined up. */
+  .tracks ol {
+    --album-ink: var(--ink);
+    --album-muted: var(--muted);
+    --album-emphasis: var(--ink);
+  }
+  .track :global(:is(.popularity, .no-popularity)) {
+    flex: none;
+    align-self: center;
+  }
+  .flames :global(:is(.popularity, .no-popularity)) {
+    width: 15px;
+  }
+  .bars :global(:is(.popularity, .no-popularity)) {
+    width: 48px;
+  }
+  .track.playing :global(.popularity) {
+    color: var(--accent);
   }
   .pager {
     display: flex;

@@ -111,8 +111,8 @@
       <div>
         <strong>Show popular tracks</strong>
         <p>
-          Marks the tracks of an open album that are popular on Deezer (deezer.com). Opening an album sends its artist
-          and title.
+          Marks the tracks of an open album, and of a release in Discover, that are popular on Deezer (deezer.com).
+          Opening an album sends its artist and title.
         </p>
       </div>
       <input

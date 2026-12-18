@@ -88,7 +88,7 @@ fn unix() -> i64 {
 /// Every scored track in order. Up to three clearly above the album's middle score stand out, and
 /// never more than a third of them. Bars start well below the weakest track unless it really is far
 /// behind, so an album whose tracks are all about as popular does not look uneven.
-fn ranked(scores: &[(i64, u32)]) -> Vec<Score> {
+pub(crate) fn ranked(scores: &[(i64, u32)]) -> Vec<Score> {
     let mut sorted: Vec<(i64, f64)> = scores
         .iter()
         .filter(|s| s.1 > 0)

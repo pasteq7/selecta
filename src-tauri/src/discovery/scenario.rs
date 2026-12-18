@@ -240,7 +240,7 @@ fn respond(
     } else if path.starts_with("/deezer/track/9001") {
         response = json!({"id":9001,"title":"Real Track","artist":{"name":"Stub Ensemble"},"album":{"id":9000,"title":"Deezer Only"},"preview":format!("{base}/preview/9001")});
     } else if path.starts_with("/deezer/album/9000/tracks") {
-        response = json!({"data":[{"id":9001,"title":"Real Track","artist":{"name":"Stub Ensemble"},"preview":format!("{base}/preview/9000")},{"id":9002,"title":"Another Track","artist":{"name":"Stub Ensemble"},"preview":format!("{base}/preview/9002")}],"total":2});
+        response = json!({"data":[{"id":9001,"title":"Real Track","rank":400000,"artist":{"name":"Stub Ensemble"},"preview":format!("{base}/preview/9000")},{"id":9002,"title":"Another Track","rank":900000,"artist":{"name":"Stub Ensemble"},"preview":format!("{base}/preview/9002")}],"total":2});
     } else if path.starts_with("/deezer/album/9000") {
         response = json!({"id":9000,"title":"Deezer Only","artist":{"name":"Stub Ensemble"}});
     } else if path.starts_with("/deezer/search?") {

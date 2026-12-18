@@ -743,6 +743,25 @@ fn progressive_catalog_failure_fallback_and_early_save() {
         let dz_page = service.release_tracks(&ids[2], 0, false).await.unwrap();
         assert_eq!(dz_page.total, 2);
         assert_eq!(dz_page.tracks[1].key, "Deezer:9002");
+        // Deezer's ranks only show while Show popular tracks is on, and Apple listings have none.
+        assert!(!dz_page.popular && dz_page.tracks[1].popularity.is_none());
+        crate::library::collection::popular_tracks(&service.lib, true).unwrap();
+        let dz_page = service.release_tracks(&ids[2], 0, false).await.unwrap();
+        let places: Vec<_> = dz_page
+            .tracks
+            .iter()
+            .map(|t| t.popularity.as_ref().map(|s| s.place))
+            .collect();
+        assert!(dz_page.popular);
+        assert_eq!(places, [Some(2), Some(1)]);
+        assert!(
+            !service
+                .release_tracks(&ids[1], 0, false)
+                .await
+                .unwrap()
+                .popular
+        );
+        crate::library::collection::popular_tracks(&service.lib, false).unwrap();
 
         for (album, title, track_id, other_key) in [
             (&playable, "First Light", 1231, "Apple:1232"),
