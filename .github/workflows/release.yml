@@ -72,11 +72,7 @@ jobs:
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
           PUBKEY: ${{ vars.SELECTA_UPDATER_PUBKEY }}
           REPO: ${{ github.repository }}
-          # Selecta's Last.fm API account; without it the build offers no Last.fm scrobbling.
-          SELECTA_LASTFM_API_KEY: ${{ vars.SELECTA_LASTFM_API_KEY }}
-          SELECTA_LASTFM_SHARED_SECRET: ${{ secrets.SELECTA_LASTFM_SHARED_SECRET }}
         run: |
-          if (-not $env:SELECTA_LASTFM_API_KEY -or -not $env:SELECTA_LASTFM_SHARED_SECRET) { Write-Warning 'No Last.fm API account: this build offers no Last.fm scrobbling' }
           # Fill the committed template; only this build carries update settings.
           New-Item -ItemType Directory -Force .local | Out-Null
           $config = Get-Content src-tauri/tauri.release.conf.json -Raw | ConvertFrom-Json

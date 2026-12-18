@@ -33,8 +33,6 @@ Other builds:
 - `npm run desktop:installer`: the per-user NSIS installer.
 - `npm run desktop:portable`: the portable zip.
 
-Last.fm scrobbling needs Selecta's Last.fm API account, read when the Rust code is built: set `SELECTA_LASTFM_API_KEY` and `SELECTA_LASTFM_SHARED_SECRET` first (from [last.fm/api/account/create](https://www.last.fm/api/account/create)). Without them the build shows Last.fm as unavailable. The Release workflow reads the repository variable `SELECTA_LASTFM_API_KEY` and the secret `SELECTA_LASTFM_SHARED_SECRET`.
-
 ### Troubleshooting
 
 | Symptom | Fix |

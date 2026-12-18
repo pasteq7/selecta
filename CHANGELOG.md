@@ -14,7 +14,6 @@ Leave out empty groups. One user-visible change per line, written for users; the
 
 ### Added
 
-- Scrobbling to Last.fm, next to ListenBrainz, in Settings › Extras. Connect your account in the browser.
 - Library search shows how many tracks it finds, highlights the matching words, and clears with × or Esc.
 - In library search, Enter plays the results, Shift+Enter queues them, and ↓ moves to the first one.
 - A library search that finds nothing suggests a way out: search everything, leave a word out, or try the online catalog.

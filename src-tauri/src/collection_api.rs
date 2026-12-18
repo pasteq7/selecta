@@ -278,25 +278,14 @@ pub enum Action {
     HistoryPaused {
         paused: bool,
     },
-    ScrobbleStatus {
-        service: library::scrobble::Service,
-    },
-    /// Checks and saves a ListenBrainz user token.
+    ScrobbleStatus {},
     ScrobbleToken {
         token: String,
     },
-    ScrobbleForget {
-        service: library::scrobble::Service,
-    },
+    ScrobbleForget {},
     ScrobbleEnabled {
-        service: library::scrobble::Service,
         enabled: bool,
     },
-    /// Starts the Last.fm sign-in in the browser.
-    LastfmConnect {},
-    /// Checks whether the user has allowed Selecta on last.fm yet.
-    LastfmFinish {},
-    LastfmCancel {},
     ClearHistory {},
     /// Builds a mood mix (not saved; see `library::mixes`).
     MixBuild {
@@ -399,12 +388,6 @@ pub async fn collection_action(
         }
         Action::ScrobbleToken { token } => {
             return Ok(library::scrobble::set_token(lib, &token).await?);
-        }
-        Action::LastfmConnect {} => {
-            return Ok(library::scrobble::lastfm::connect(lib).await?);
-        }
-        Action::LastfmFinish {} => {
-            return Ok(library::scrobble::lastfm::finish(lib).await?);
         }
         action => action,
     };
@@ -531,16 +514,12 @@ pub async fn collection_action(
                 library::listens::set_paused(&lib, paused)?;
                 Ok(Value::Null)
             }),
-            Action::ScrobbleStatus { service } => library::scrobble::status(&lib, service),
-            Action::ScrobbleForget { service } => {
-                crate::sqlite::retry_busy(|| library::scrobble::remove(&lib, service))
+            Action::ScrobbleStatus {} => library::scrobble::status(&lib),
+            Action::ScrobbleForget {} => {
+                crate::sqlite::retry_busy(|| library::scrobble::remove_token(&lib))
             }
-            Action::ScrobbleEnabled { service, enabled } => {
-                crate::sqlite::retry_busy(|| library::scrobble::set_enabled(&lib, service, enabled))
-            }
-            Action::LastfmCancel {} => {
-                library::scrobble::lastfm::cancel();
-                library::scrobble::status(&lib, library::scrobble::Service::LastFm)
+            Action::ScrobbleEnabled { enabled } => {
+                crate::sqlite::retry_busy(|| library::scrobble::set_enabled(&lib, enabled))
             }
             Action::MixBuild { request } => library::mixes::build(&lib, &request),
             Action::MixSave { name, request } => library::mixes::save(&lib, &name, &request),
@@ -759,9 +738,7 @@ pub async fn collection_action(
             | Action::MatchRelease { .. }
             | Action::ArtworkSearch { .. }
             | Action::ArtworkSelect { .. }
-            | Action::ScrobbleToken { .. }
-            | Action::LastfmConnect {}
-            | Action::LastfmFinish {} => unreachable!("awaited before the blocking pool"),
+            | Action::ScrobbleToken { .. } => unreachable!("awaited before the blocking pool"),
         }
     })
     .await
