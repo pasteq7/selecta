@@ -424,6 +424,8 @@
     z-index: 70;
     display: grid;
     grid-template-rows: minmax(0, 1fr);
+    /* Not auto: a long title in the list would widen the column, and the window with it. */
+    grid-template-columns: minmax(0, 1fr);
     place-items: center;
     padding: 24px;
     background: color-mix(in srgb, var(--canvas) 45%, #000a);

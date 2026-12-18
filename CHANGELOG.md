@@ -18,6 +18,7 @@ Leave out empty groups. One user-visible change per line, written for users; the
 
 ### Fixed
 
+- The smart playlist window no longer moves or grows when the list has a track with a long title.
 - In Following, Save new releases to Wishlist is now a switch on the same line as Check now.
 - Show in library after an import no longer switches your library order to Recently added, reversed.
 
