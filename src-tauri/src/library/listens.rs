@@ -33,11 +33,12 @@ impl Active {
             ],
         }
     }
-    /// Adds the time since the last observation when playing forward normally; seeks and pauses add nothing.
-    pub fn observe(&mut self, position: f64, playing: bool) {
+    /// Adds the time since the last observation when playing forward normally and `audible`
+    /// (not muted, volume above 0); seeks, pauses and muted time add nothing.
+    pub fn observe(&mut self, position: f64, playing: bool, audible: bool) {
         if let Some(last) = self.last_position {
             let step = position - last;
-            if playing && step > 0. && step < 1.5 {
+            if playing && audible && step > 0. && step < 1.5 {
                 self.heard += step;
             }
         }
@@ -532,7 +533,7 @@ mod tests {
     fn play(a: &mut Active, from: f64, to: f64, playing: bool) {
         let mut p = from;
         while p <= to {
-            a.observe(p, playing);
+            a.observe(p, playing, true);
             p += 0.2;
         }
     }
@@ -541,7 +542,7 @@ mod tests {
         let mut a = Active::start(&track(1, 240.));
         play(&mut a, 0., 20., true);
         play(&mut a, 20., 60., false); // paused: position frozen in reality, but nothing counts
-        a.observe(200., true); // seek forward
+        a.observe(200., true, true); // seek forward
         play(&mut a, 200., 205., true);
         assert!((a.heard - 25.).abs() < 0.5, "heard {}", a.heard);
         let skip = a.clone().finish(true).unwrap();
@@ -557,6 +558,28 @@ mod tests {
         let mut blip = Active::start(&track(3, 200.));
         play(&mut blip, 0., 0.6, true);
         assert!(blip.finish(true).is_none());
+    }
+    #[test]
+    fn muted_time_is_not_heard() {
+        let silent = |a: &mut Active, from: f64, to: f64| {
+            let mut p = from;
+            while p <= to {
+                a.observe(p, true, false);
+                p += 0.2;
+            }
+        };
+        // A short mute inside a play leaves it counted, with only the audible time heard.
+        let mut call = Active::start(&track(1, 240.));
+        play(&mut call, 0., 40., true);
+        silent(&mut call, 40., 60.);
+        play(&mut call, 60., 100., true);
+        assert!((call.heard - 80.).abs() < 0.5, "heard {}", call.heard);
+        assert!(call.finish(false).unwrap().counted);
+        // A track that plays through muted is not a listen at all.
+        let mut forgotten = Active::start(&track(2, 240.));
+        silent(&mut forgotten, 0., 240.);
+        assert_eq!(forgotten.heard, 0.);
+        assert!(forgotten.finish(false).is_none());
     }
     #[test]
     fn streaks_count_runs_ending_today_or_yesterday() {

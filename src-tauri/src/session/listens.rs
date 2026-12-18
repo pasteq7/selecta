@@ -28,11 +28,13 @@ impl Session {
             self.pending_listens.clear();
         }
     }
-    /// Follows the playing library track and adds the time actually heard.
+    /// Follows the playing library track and adds the time actually heard: muted time, or
+    /// time at volume 0, is not heard, so a queue left muted makes no plays or scrobbles.
     pub(super) fn observe_listen(&mut self, position: f64, playing: bool) {
         if self.preview.is_some() {
             return;
         }
+        let audible = self.level() > 0.;
         let Some(id) = self.current.as_ref().map(|t| t.id) else {
             return;
         };
@@ -43,8 +45,8 @@ impl Session {
         let listen = self.listen.get_or_insert_with(|| {
             library::listens::Active::start(current.as_ref().expect("current track"))
         });
-        listen.observe(position, playing);
-        if playing {
+        listen.observe(position, playing, audible);
+        if playing && audible {
             if let Some(track) = current {
                 library::scrobble::playing(track, listen.started_at);
             }
