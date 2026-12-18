@@ -498,6 +498,7 @@
       aria-expanded={expanded === group.key}
       aria-controls={expanded === group.key ? 'album-tracks' : undefined}
       title={`${group.label}  /  ${group.detail}`}
+      data-tip-clipped="strong, small"
       aria-label={`Expand ${group.label}  /  ${group.detail}`}
       {disabled}
       onpointerdown={() => warm(group)}
@@ -505,7 +506,7 @@
       onclick={() => open(group)}
     >
       <Thumbnail artKey={group.artKey} label={group.label} /><span class="album-caption">
-        <strong>{group.label}</strong><small title={group.detail}>{group.artist ?? group.detail}</small>
+        <strong>{group.label}</strong><small>{group.artist ?? group.detail}</small>
       </span>
     </button>
     <div

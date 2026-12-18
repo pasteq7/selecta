@@ -129,7 +129,13 @@
                 </span>
               </span>
               <div>
-                <button class="track-title" {disabled} onclick={() => onplay(track.id)} title={`Play ${track.title}`}>
+                <button
+                  class="track-title"
+                  {disabled}
+                  onclick={() => onplay(track.id)}
+                  title={track.title}
+                  data-tip-clipped
+                >
                   {track.title}
                 </button><small class="by">{[by, track.album].filter(Boolean).join(' · ')}</small><small class="meta">
                   <span title={`${track.rootLabel} / ${track.relative}`}>

@@ -1,6 +1,8 @@
 // Styled tooltips for every `title` inside a node (delegated, so Svelte can keep updating titles).
 // The native title moves to data-tip on first hover so the browser's own tooltip never shows; when
 // Svelte sets a new title it is picked up on the next hover.
+// data-tip-clipped makes a tooltip that only stands in for cut-off text: it shows only while that text is truncated
+// or hidden. Its value is a selector for the text inside the element; left empty, the element itself is the text.
 let tip: HTMLDivElement | null = null;
 let timer: ReturnType<typeof setTimeout> | undefined;
 let current: HTMLElement | null = null;
@@ -27,9 +29,16 @@ function textOf(target: HTMLElement) {
   return target.dataset.tip ?? '';
 }
 
+function clipped(target: HTMLElement) {
+  const selector = target.dataset.tipClipped;
+  const parts = selector ? [...target.querySelectorAll<HTMLElement>(selector)] : [target];
+  return parts.some((part) => part.getClientRects().length === 0 || part.scrollWidth > part.clientWidth);
+}
+
 function show(target: HTMLElement) {
   const text = textOf(target);
   if (!text) return;
+  if (target.dataset.tipClipped !== undefined && !clipped(target)) return;
   const el = element();
   el.textContent = text;
   // Re-open so it lands above whatever entered the top layer since (a dialog opened meanwhile).
