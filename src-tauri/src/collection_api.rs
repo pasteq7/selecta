@@ -226,6 +226,10 @@ pub enum Action {
         playlist: i64,
         id: i64,
     },
+    /// The ids of the playlists that already hold track `id`.
+    TrackPlaylists {
+        id: i64,
+    },
     PlaylistMove {
         playlist: i64,
         id: i64,
@@ -483,6 +487,7 @@ pub async fn collection_action(
                 }
             }
             Action::Playlists {} => library::playlists::list(&lib),
+            Action::TrackPlaylists { id } => library::playlists::holding(&lib, id),
             Action::Stats { from, to, offset } => library::listens::stats(&lib, from, to, offset),
             Action::RecentListens {
                 before_at,

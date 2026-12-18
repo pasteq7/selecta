@@ -12,6 +12,10 @@ Leave out empty groups. One user-visible change per line, written for users; the
 
 ## [Unreleased]
 
+### Added
+
+- A track's Add to playlist menu ticks the playlists it is already in.
+
 ### Fixed
 
 - In Following, Save new releases to Wishlist is now a switch on the same line as Check now.

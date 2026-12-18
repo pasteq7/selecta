@@ -290,12 +290,33 @@ export async function freezeSmart(id: number) {
   }
 }
 
+let heldAsk = 0;
+
+/** Looks up which playlists already hold one track; the menu ticks them once the answer is in. */
+async function loadHeldIn(id: number) {
+  const ask = ++heldAsk;
+  lib.heldIn = null;
+  try {
+    const playlists = await invoke<number[]>('collection_action', { action: { kind: 'trackPlaylists', id } });
+    if (ask === heldAsk) lib.heldIn = { id, playlists };
+  } catch {
+    // Without the answer the menu simply shows no ticks.
+  }
+}
+
 export function playlistMenu(source: Source): MenuItem[] {
+  // For a single track, tick the playlists it is already in.
+  const one = !source.request && source.ids?.length === 1 ? source.ids[0] : null;
+  if (one !== null) void loadHeldIn(one);
   return [
     { label: 'New playlist…', run: () => (lib.playlistDialog = { mode: 'create', source }) },
     ...lib.playlists
       .filter((p) => !p.smart)
-      .map((p) => ({ label: p.name, run: () => void addToPlaylist(p.id, source) })),
+      .map((p) => ({
+        label: p.name,
+        run: () => void addToPlaylist(p.id, source),
+        ...(one === null ? {} : { checked: () => lib.heldIn?.id === one && lib.heldIn.playlists.includes(p.id) }),
+      })),
   ];
 }
 

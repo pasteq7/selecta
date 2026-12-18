@@ -374,6 +374,18 @@ pub fn export(lib: &Library, playlist: i64, path: &Path) -> Result<Value> {
         "This playlist has no tracks to export",
     )
 }
+/// The playlists that already hold a track, for the ticks in its "Add to playlist" menu.
+pub fn holding(lib: &Library, id: i64) -> Result<Value> {
+    let db = lib.connect()?;
+    let ids = db
+        .prepare("SELECT playlist_id FROM playlist_tracks WHERE track_id=?")
+        .map_err(err)?
+        .query_map([id], |r| r.get::<_, i64>(0))
+        .map_err(err)?
+        .collect::<std::result::Result<Vec<_>, _>>()
+        .map_err(err)?;
+    Ok(json!(ids))
+}
 pub fn remove(lib: &Library, playlist: i64, id: i64) -> Result<()> {
     let mut db = lib.connect()?;
     let tx = db

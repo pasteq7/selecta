@@ -32,7 +32,15 @@ import {
 import type { Draft, Key, Recipe } from './recipe';
 import type { Look } from '../playlistCover.svelte';
 
-export type MenuItem = { label: string; run?: () => void; submenu?: MenuItem[]; danger?: boolean; separated?: boolean };
+export type MenuItem = {
+  label: string;
+  run?: () => void;
+  submenu?: MenuItem[];
+  danger?: boolean;
+  separated?: boolean;
+  /** Shows a tick; read as the menu draws, so it can change while the menu is open. */
+  checked?: () => boolean;
+};
 
 export type Source = { ids?: number[]; request?: Request };
 
@@ -129,6 +137,8 @@ class LibraryStore {
   duplicatesOpen = $state(false);
   splitAlbumsOpen = $state(false);
   context = $state<{ x: number; y: number; title: string; actions: MenuItem[]; origin: HTMLElement } | null>(null);
+  /** The playlists already holding the track whose menu was opened last, for the ticks in "Add to playlist ▸". */
+  heldIn = $state<{ id: number; playlists: number[] } | null>(null);
   discoveryReference = $state<DiscoveryReference | null>(null);
   discoveryArtist = $state<string | null>(null);
   discoveryFollowNew = $state(0);

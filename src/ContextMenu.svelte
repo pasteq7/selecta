@@ -1,6 +1,13 @@
 <script lang="ts">
   import { onMount, tick } from 'svelte';
-  type Item = { label: string; run?: () => void; submenu?: Item[]; danger?: boolean; separated?: boolean };
+  type Item = {
+    label: string;
+    run?: () => void;
+    submenu?: Item[];
+    danger?: boolean;
+    separated?: boolean;
+    checked?: () => boolean;
+  };
   let {
     x,
     y,
@@ -95,14 +102,21 @@
 >
   <small>{heading}</small>{#if nested}<button role="menuitem" class="back" onclick={back}>
       <span aria-hidden="true">‹</span> Back
-    </button>{/if}{#each shown as item}<button
-      role="menuitem"
+    </button>{/if}{#each shown as item}{@const checked = item.checked?.()}<button
+      role={item.checked ? 'menuitemcheckbox' : 'menuitem'}
+      aria-checked={item.checked ? !!checked : undefined}
       class:danger={item.danger}
       class:separated={item.separated}
       aria-haspopup={item.submenu ? 'menu' : undefined}
+      title={checked ? 'Already in this playlist' : undefined}
       onclick={() => choose(item)}
     >
-      <span>{item.label}</span>{#if item.submenu}<span class="more" aria-hidden="true">›</span>{/if}
+      <span>{item.label}</span>{#if item.submenu}<span class="more" aria-hidden="true">›</span>{:else if checked}<span
+          class="check"
+          aria-hidden="true"
+        >
+          ✓
+        </span>{/if}
     </button>{/each}
 </div>
 
@@ -170,6 +184,11 @@
   }
   .context-menu .more {
     color: var(--muted);
+  }
+  .context-menu .check {
+    flex: none;
+    color: var(--accent);
+    font-weight: 600;
   }
   .context-menu button:hover,
   .context-menu button:focus {
