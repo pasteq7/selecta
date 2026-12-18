@@ -107,8 +107,15 @@ fn sources(f: &Filter) -> Vec<i64> {
         .collect()
 }
 
-/// What a playlist on its own draws from, or None when it is gone.
-fn drawn_from(db: &Connection, id: i64) -> Result<Option<Vec<i64>>> {
+/// Every playlist a filter depends on: those it draws from and those it leaves out.
+fn linked(f: &Filter) -> Vec<i64> {
+    let mut ids = sources(f);
+    ids.extend(&f.without_playlist_ids);
+    ids
+}
+
+/// What a playlist's own filter depends on, or None when it is gone.
+fn links_of(db: &Connection, id: i64) -> Result<Option<Vec<i64>>> {
     let filter: Option<Option<String>> = db
         .query_row(
             "SELECT (SELECT json_extract(json,'$.filter') FROM (SELECT json FROM smart_playlists WHERE playlist_id=p.id UNION ALL SELECT json FROM mix_playlists WHERE playlist_id=p.id)) FROM playlists p WHERE p.id=?",
@@ -119,24 +126,26 @@ fn drawn_from(db: &Connection, id: i64) -> Result<Option<Vec<i64>>> {
         .map_err(err)?;
     Ok(filter.map(|f| {
         f.and_then(|f| serde_json::from_str(&f).ok())
-            .map(|f| sources(&f))
+            .map(|f| linked(&f))
             .unwrap_or_default()
     }))
 }
 
-/// Refuses source playlists that are all gone, or one that itself draws from `playlist`: two living
-/// playlists feeding each other would only ever lose tracks.
+/// Refuses source playlists that are all gone, or a filter that leads back to `playlist`: two living
+/// playlists feeding each other would only ever lose tracks, and two leaving each other out would
+/// swap them at every refill. A playlist to leave out that is gone leaves nothing out.
 pub(super) fn check_source(db: &Connection, playlist: Option<i64>, r: &Filter) -> Result<()> {
-    let mut next = sources(r);
+    let from = sources(r);
+    let mut next = linked(r);
     let mut seen = std::collections::HashSet::new();
-    let mut found = next.is_empty();
+    let mut found = from.is_empty();
     while let Some(id) = next.pop() {
         if Some(id) == playlist {
-            return Err("A playlist cannot pick its tracks from itself".into());
+            return Err("A playlist cannot pick or leave out tracks by what is in itself".into());
         }
         if seen.insert(id) {
-            if let Some(more) = drawn_from(db, id)? {
-                found = true;
+            if let Some(more) = links_of(db, id)? {
+                found |= from.contains(&id);
                 next.extend(more);
             }
         }
@@ -465,12 +474,12 @@ pub fn refresh(lib: &Library, playlist: i64, reseed: bool) -> Result<Value> {
 }
 
 /// Refills smart playlists built before the last library change or over 5 minutes ago, those
-/// that draw from another playlist last.
+/// that depend on another playlist last.
 pub fn refresh_stale(lib: &Library) -> Result<()> {
     let mut db = lib.connect()?;
     let now: i64 = now().parse().unwrap_or(0);
     let stale: Vec<i64> = db
-        .prepare("SELECT playlist_id FROM smart_playlists WHERE revision<>(SELECT value FROM library_meta WHERE key='revision') OR built<? ORDER BY coalesce(json_extract(json,'$.filter.playlistId'),json_extract(json,'$.filter.playlistIds')) IS NOT NULL")
+        .prepare("SELECT playlist_id FROM smart_playlists WHERE revision<>(SELECT value FROM library_meta WHERE key='revision') OR built<? ORDER BY coalesce(json_extract(json,'$.filter.playlistId'),json_extract(json,'$.filter.playlistIds'),json_extract(json,'$.filter.withoutPlaylistIds')) IS NOT NULL")
         .map_err(err)?
         .query_map([now - STALE_SECONDS], |r| r.get(0))
         .map_err(err)?
@@ -739,6 +748,33 @@ mod tests {
             json!([3]),
             "every filter still has to match"
         );
+        // What is left out: none of them, also beside choices to match.
+        assert_eq!(
+            two(|f| f.without_genres = vec!["G1".into(), "g3".into()]),
+            json!([2, 4])
+        );
+        assert_eq!(
+            two(|f| f.without_artists = vec!["a2".into()]),
+            json!([1, 3, 4])
+        );
+        assert_eq!(
+            two(|f| {
+                f.genres = vec!["g1".into(), "g2".into()];
+                f.without_artists = vec!["A2".into()];
+            }),
+            json!([1])
+        );
+        assert_eq!(
+            two(|f| f.without_words = vec!["T1".into(), "t3".into(), "t".into()]),
+            json!([2, 4])
+        );
+        db.execute("UPDATE library_tracks SET genre_sort='' WHERE id=4", [])
+            .unwrap();
+        assert_eq!(
+            two(|f| f.without_genres = vec!["g1".into()]),
+            json!([2, 3, 4]),
+            "a track without a genre stays"
+        );
         for years in [vec![(None, None)], vec![(Some(2000), Some(1990))]] {
             assert!(any(Filter {
                 years,
@@ -777,6 +813,22 @@ mod tests {
         assert!(update(&lib, id, &sources(vec![999, inner])).is_err());
         update(&lib, inner, &sources(vec![999, id])).unwrap();
         assert!(update(&lib, id, &from(inner)).is_err());
+        // Leaving a playlist out: a loop is refused as well, one that is gone leaves nothing out.
+        let without = |ids: Vec<i64>| Rules {
+            filter: Filter {
+                without_playlist_ids: ids,
+                ..Default::default()
+            },
+            order: Order::Title,
+            ..Default::default()
+        };
+        assert_eq!(select(&db, &without(vec![999, id]), 0).unwrap(), [1, 4]);
+        assert_eq!(select(&db, &without(vec![999]), 0).unwrap(), [1, 2, 3, 4]);
+        assert!(update(&lib, id, &without(vec![id])).is_err());
+        assert!(update(&lib, id, &without(vec![inner])).is_err());
+        update(&lib, inner, &without(vec![id])).unwrap();
+        assert_eq!(tracks(&lib, inner), vec![1, 4]);
+        assert!(update(&lib, id, &without(vec![inner])).is_err());
         playlists::delete(&lib, inner).unwrap();
 
         freeze(&lib, id).unwrap();

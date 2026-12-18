@@ -15,6 +15,7 @@ Leave out empty groups. One user-visible change per line, written for users; the
 ### Added
 
 - A track's Add to playlist menu ticks the playlists it is already in.
+- Smart playlists can leave out genres, artists, playlists and words such as live or remix: open the filter and switch from ✓ to ⊘.
 
 ### Fixed
 

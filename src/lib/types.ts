@@ -44,6 +44,12 @@ export type Filter = {
   playlistIds?: number[];
   /** Exact numbers of stars; 0 is unrated. */
   ratings?: number[];
+  /** None of these; smart playlists only. */
+  withoutGenres?: string[];
+  withoutArtists?: string[];
+  withoutPlaylistIds?: number[];
+  /** Whole words or phrases in the title, artist or album. */
+  withoutWords?: string[];
 };
 export type Request = {
   requestId: number;

@@ -42,6 +42,16 @@ pub struct Filter {
     /// Exact numbers of stars; 0 is unrated.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub ratings: Vec<u8>,
+    /// None of these: what a smart playlist leaves out.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub without_genres: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub without_artists: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub without_playlist_ids: Vec<i64>,
+    /// Whole words or phrases in the title, artist or album.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub without_words: Vec<String>,
 }
 /// Most choices in one of the lists of a filter.
 const MAX_CHOICES: usize = 200;
@@ -212,6 +222,10 @@ fn plain(f: &Filter) -> bool {
         && f.artists.is_empty()
         && f.years.is_empty()
         && f.playlist_ids.is_empty()
+        && f.without_genres.is_empty()
+        && f.without_artists.is_empty()
+        && f.without_playlist_ids.is_empty()
+        && f.without_words.is_empty()
         && f.artist.is_none()
         && f.year_from.is_none()
         && f.year_to.is_none()
@@ -368,28 +382,51 @@ pub fn predicate(db: &Connection, f: &Filter) -> Result<Predicate> {
         f.artists.len(),
         f.years.len(),
         f.playlist_ids.len(),
+        f.without_genres.len(),
+        f.without_artists.len(),
+        f.without_playlist_ids.len(),
+        f.without_words.len(),
     ]
     .iter()
     .any(|n| *n > MAX_CHOICES)
     {
         return Err("Too many choices in one filter".into());
     }
-    for (column, choices) in [("t.genre_sort", &f.genres), ("t.artist_sort", &f.artists)] {
+    for (test, choices) in [
+        ("t.genre_sort IN", &f.genres),
+        ("t.artist_sort IN", &f.artists),
+        ("t.genre_sort NOT IN", &f.without_genres),
+        ("t.artist_sort NOT IN", &f.without_artists),
+    ] {
         if choices.is_empty() {
             continue;
         }
         if choices.iter().any(|c| c.chars().count() > 512) {
             return Err("Filter text is too long".into());
         }
-        clauses.push(format!("{column} IN({})", marks(choices.len())));
+        clauses.push(format!("{test}({})", marks(choices.len())));
         values.extend(choices.iter().map(|c| Value::from(fold(c))));
     }
-    if !f.playlist_ids.is_empty() {
+    for (test, ids) in [
+        ("t.id IN", &f.playlist_ids),
+        ("t.id NOT IN", &f.without_playlist_ids),
+    ] {
+        if ids.is_empty() {
+            continue;
+        }
         clauses.push(format!(
-            "t.id IN(SELECT track_id FROM playlist_tracks WHERE playlist_id IN({}))",
-            marks(f.playlist_ids.len())
+            "{test}(SELECT track_id FROM playlist_tracks WHERE playlist_id IN({}))",
+            marks(ids.len())
         ));
-        values.extend(f.playlist_ids.iter().map(|id| Value::from(*id)));
+        values.extend(ids.iter().map(|id| Value::from(*id)));
+    }
+    if !f.without_words.is_empty() {
+        if f.without_words.iter().any(|w| w.chars().count() > 256) {
+            return Err("Filter text is too long".into());
+        }
+        let ids = search::mentioning(db, &f.without_words)?;
+        clauses.push("t.id NOT IN(SELECT value FROM json_each(?))".into());
+        values.push(serde_json::to_string(&ids).map_err(err)?.into());
     }
     if !f.ratings.is_empty() {
         clauses.push(format!("t.rating IN({})", marks(f.ratings.len())));

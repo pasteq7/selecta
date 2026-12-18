@@ -83,6 +83,71 @@ pub(super) fn narrow(search: &str, clauses: &mut Vec<String>, values: &mut Vec<V
     }
 }
 
+/// Whether two letters side by side belong to one word. Scripts written without spaces, and
+/// Korean with its endings, do not show where a word stops.
+fn joined(a: char, b: char) -> bool {
+    let spaced = |c: char| {
+        c.is_alphanumeric()
+            && !matches!(u32::from(c),
+                0x0E00..=0x0EFF | 0x1000..=0x109F | 0x1100..=0x11FF | 0x1780..=0x17FF
+                | 0x2E80..=0x9FFF | 0xAC00..=0xD7AF | 0xF900..=0xFAFF | 0x20000..=0x3FFFF)
+    };
+    spaced(a) && spaced(b)
+}
+/// Whether the text has the phrase as whole words: "live" is not in "Oliver". Both normalized.
+fn mentions(text: &str, phrase: &str) -> bool {
+    text.match_indices(phrase).any(|(at, _)| {
+        let before = text[..at].chars().next_back().zip(phrase.chars().next());
+        let after = phrase
+            .chars()
+            .next_back()
+            .zip(text[at + phrase.len()..].chars().next());
+        ![before, after]
+            .into_iter()
+            .flatten()
+            .any(|(a, b)| joined(a, b))
+    })
+}
+/// The tracks with any of these words or phrases in their title, artist or album. Only there:
+/// nobody sees why a track is gone when its folder or its notes hold the word.
+pub(super) fn mentioning(db: &Connection, phrases: &[String]) -> Result<Vec<i64>> {
+    let line = |s: &str| {
+        normalize(s)
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ")
+    };
+    let mut ids = std::collections::BTreeSet::new();
+    for phrase in phrases {
+        let phrase = line(phrase);
+        if phrase.is_empty() {
+            continue;
+        }
+        let mut clauses = vec!["t.removed=0".to_owned()];
+        let mut values = Vec::new();
+        narrow(&phrase, &mut clauses, &mut values);
+        let mut read = db
+            .prepare(&format!(
+                "SELECT t.id,t.title,t.artist,t.album FROM library_tracks t WHERE {}",
+                clauses.join(" AND ")
+            ))
+            .map_err(err)?;
+        let mut rows = read
+            .query(rusqlite::params_from_iter(values))
+            .map_err(err)?;
+        while let Some(row) = rows.next().map_err(err)? {
+            for field in 1..4 {
+                let text: String = row.get(field).map_err(err)?;
+                if mentions(&line(&text), &phrase) {
+                    ids.insert(row.get(0).map_err(err)?);
+                    break;
+                }
+            }
+        }
+    }
+    Ok(ids.into_iter().collect())
+}
+
 /// Brings every stored `search_text` up to what [`normalize`] returns now. Normalizing the old
 /// text gives the same result as normalizing its source again, tags and notes included.
 pub(super) fn rebuild(db: &Connection) -> Result<()> {
@@ -198,6 +263,35 @@ mod tests {
         ] {
             assert_eq!(find(&lib, search), [id], "{search:?}");
         }
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn words_to_leave_out_are_whole_and_in_the_names() {
+        let (lib, dir) = library("without");
+        let db = lib.connect().unwrap();
+        let found = |phrases: &[&str]| {
+            let phrases: Vec<String> = phrases.iter().map(|p| (*p).to_owned()).collect();
+            mentioning(&db, &phrases).unwrap()
+        };
+        assert_eq!(found(&["real"]), [1, 3], "title or album");
+        assert!(found(&["rea"]).is_empty(), "part of a word");
+        assert!(found(&["eal"]).is_empty());
+        assert_eq!(found(&["MARIAS", "bowie"]), [1, 10], "any of them");
+        assert_eq!(found(&["real  life"]), [1], "a phrase in its order");
+        assert!(found(&["life real"]).is_empty());
+        assert!(found(&["life the"]).is_empty(), "not across fields");
+        assert_eq!(found(&["up"]), [8], "short words");
+        assert_eq!(found(&["heroes"]), [10], "punctuation ends a word");
+        assert_eq!(found(&["事変"]), [4], "no spaces to go by");
+        assert!(found(&["", "  "]).is_empty());
+        db.execute(
+            "UPDATE library_tracks SET search_text=search_text||' live/x.flac' WHERE id=1",
+            [],
+        )
+        .unwrap();
+        assert!(found(&["live"]).is_empty(), "not the folder");
+        drop(db);
         let _ = std::fs::remove_dir_all(dir);
     }
 

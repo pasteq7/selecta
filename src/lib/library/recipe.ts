@@ -26,6 +26,12 @@ export type Draft = {
   years: Span[];
   words: string;
   playlistIds: number[];
+  /** Left out: a track matches none of them. Never also in the lists above. */
+  noGenres: string[];
+  noArtists: string[];
+  noPlaylistIds: number[];
+  /** Words or phrases; unlike `words`, any one of them is enough and only whole words count. */
+  noWords: string[];
   liked: boolean;
   /** Not liked; never set together with `liked`. */
   unliked: boolean;
@@ -138,6 +144,10 @@ export const emptyDraft = (): Draft => ({
   years: [],
   words: '',
   playlistIds: [],
+  noGenres: [],
+  noArtists: [],
+  noPlaylistIds: [],
+  noWords: [],
   liked: false,
   unliked: false,
   ratings: [],
@@ -262,6 +272,8 @@ export type Chip = {
   shape?: boolean;
   /** One of several choices that can each match: how the automatic name lists it. */
   among?: string;
+  /** It leaves tracks out. */
+  out?: boolean;
 };
 /** `names` puts words to the ids in a draft: the track a mood is built around, the source playlists. */
 export function chips(d: Draft, names: { track: string; playlist: (id: number) => string }): Chip[] {
@@ -302,6 +314,41 @@ export function chips(d: Draft, names: { track: string; playlist: (id: number) =
         text: `From ${name}`,
         among: name,
         clear: { playlistIds: d.playlistIds.filter((x) => x !== id) },
+      };
+    }),
+    ...d.noGenres.map((g): Chip => ({
+      id: `no-genre:${g}`,
+      key: 'genre',
+      text: `Without ${g}`,
+      among: g,
+      out: true,
+      clear: { noGenres: d.noGenres.filter((x) => x !== g) },
+    })),
+    ...d.noArtists.map((a): Chip => ({
+      id: `no-artist:${a}`,
+      key: 'artist',
+      text: `Without ${a}`,
+      among: a,
+      out: true,
+      clear: { noArtists: d.noArtists.filter((x) => x !== a) },
+    })),
+    ...d.noWords.map((w): Chip => ({
+      id: `no-words:${w}`,
+      key: 'words',
+      text: `Without “${w}”`,
+      among: `“${w}”`,
+      out: true,
+      clear: { noWords: d.noWords.filter((x) => x !== w) },
+    })),
+    ...d.noPlaylistIds.map((id): Chip => {
+      const name = names.playlist(id) || 'a deleted playlist';
+      return {
+        id: `no-playlist:${id}`,
+        key: 'playlist',
+        text: `Not in ${name}`,
+        among: name,
+        out: true,
+        clear: { noPlaylistIds: d.noPlaylistIds.filter((x) => x !== id) },
       };
     }),
     !!d.more.composer && {
@@ -380,18 +427,20 @@ export function autoName(d: Draft, set: Chip[]): string {
   const idea = ideaOf(d);
   if (idea) return idea.name;
   const what: string[] = [];
-  const said = new Set<Key>();
+  const said = new Set<string>();
   for (const chip of set.filter((c) => !c.shape)) {
     if (!chip.key || chip.among === undefined) {
       what.push(chip.text);
       continue;
     }
     // Several choices of one filter are said once, the first two by name.
-    if (said.has(chip.key)) continue;
-    said.add(chip.key);
-    const all = set.filter((c) => c.key === chip.key).map((c) => c.among);
+    const group = `${chip.key}${chip.out ? ' out' : ''}`;
+    if (said.has(group)) continue;
+    said.add(group);
+    const all = set.filter((c) => c.key === chip.key && !c.out === !chip.out).map((c) => c.among);
     const few = all.slice(0, 2).join(', ') + (all.length > 2 ? ` +${all.length - 2}` : '');
-    what.push(chip.key === 'playlist' ? `From ${few}` : few);
+    if (chip.key === 'playlist') what.push(`${chip.out ? 'Not in' : 'From'} ${few}`);
+    else what.push(chip.out ? `Without ${few}` : few);
   }
   return what.length === 1 && d.mood && d.mood.track === undefined
     ? `${what[0]} mix`
@@ -419,6 +468,10 @@ export function toRecipe(d: Draft, seed: number): Recipe {
     ...(d.artists.length > 1 && { artists: d.artists }),
     ...(d.years.length > 1 && { years: d.years }),
     ...(d.playlistIds.length > 1 && { playlistIds: d.playlistIds }),
+    ...(d.noGenres.length > 0 && { withoutGenres: d.noGenres }),
+    ...(d.noArtists.length > 0 && { withoutArtists: d.noArtists }),
+    ...(d.noPlaylistIds.length > 0 && { withoutPlaylistIds: d.noPlaylistIds }),
+    ...(d.noWords.length > 0 && { withoutWords: d.noWords }),
     ...(d.unliked && { unlikedOnly: true }),
     ...(d.ratings.length > 0 && least === null && { ratings: d.ratings }),
   };
@@ -462,7 +515,8 @@ export function fromRecipe(recipe: Recipe): Draft {
   const rules = recipe.kind === 'smart' ? recipe.rules : mix?.rules;
   const f = recipe.kind === 'smart' ? recipe.rules.filter : recipe.request.filter;
   const { search, genre, artist, yearFrom, yearTo, favoritesOnly, minRating, playlistId, quality, ...others } = f;
-  const { genres, artists, years: spans, playlistIds, unlikedOnly, ratings, ...more } = others;
+  const { genres, artists, years: spans, playlistIds, unlikedOnly, ratings, ...rest } = others;
+  const { withoutGenres, withoutArtists, withoutPlaylistIds, withoutWords, ...more } = rest;
   d.words = search ?? '';
   d.genres = genres ?? (genre ? [genre] : []);
   d.artists = artists ?? (artist ? [artist] : []);
@@ -471,6 +525,10 @@ export function fromRecipe(recipe: Recipe): Draft {
   d.unliked = !!unlikedOnly;
   d.ratings = ratings ?? (minRating ? starsFrom(minRating) : []);
   d.playlistIds = playlistIds ?? (playlistId ? [playlistId] : []);
+  d.noGenres = withoutGenres ?? [];
+  d.noArtists = withoutArtists ?? [];
+  d.noPlaylistIds = withoutPlaylistIds ?? [];
+  d.noWords = withoutWords ?? [];
   d.quality = quality ?? '';
   d.more = Object.fromEntries(Object.entries(more).filter(([, v]) => v !== null && v !== undefined && v !== false));
   if (rules) {

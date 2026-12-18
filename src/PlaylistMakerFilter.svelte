@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount, untrack } from 'svelte';
   import { invoke } from '@tauri-apps/api/core';
+  import Icon from './Icon.svelte';
   import SmartPopularity from './SmartPopularity.svelte';
   import { lib } from './lib/library/store.svelte';
   import {
@@ -23,7 +24,8 @@
     type Span,
   } from './lib/library/recipe';
   // The choices under one word of the playlist maker's menu. Picking a set choice again unsets it. Genres, artists,
-  // years and playlists take several: a track has to match one of them.
+  // years and playlists take several: a track has to match one of them. Genres, artists, playlists and words can also be
+  // left out: a track then matches none of them.
   let {
     open,
     draft,
@@ -45,11 +47,42 @@
   } = $props();
 
   /** `off` unsets just this choice; without it, picking it again clears the whole filter. */
-  type Option = { label: string; hint?: string; on: boolean; set: Partial<Draft>; off?: Partial<Draft> };
+  type Option = {
+    label: string;
+    hint?: string;
+    on: boolean;
+    set: Partial<Draft>;
+    off?: Partial<Draft>;
+    /** For what can be left out: where it stands now, whichever way is being chosen. */
+    side?: 'in' | 'out' | null;
+  };
+
+  /** The choices to match and the ones to leave out. */
+  type Sides<T> = { yes: T[]; no: T[] };
+  const sides = $derived.by((): Sides<unknown> | null => {
+    if (open === 'genre') return { yes: draft.genres, no: draft.noGenres };
+    if (open === 'artist') return { yes: draft.artists, no: draft.noArtists };
+    if (open === 'playlist') return { yes: draft.playlistIds, no: draft.noPlaylistIds };
+    if (open === 'words') return { yes: draft.words.trim() ? [draft.words] : [], no: draft.noWords };
+    return null;
+  });
+  /** Whether picking leaves out. It opens the way the filter is already used. */
+  let leaving = $state(untrack(() => !!sides?.no.length && !sides.yes.length));
+  /** One choice that can go either way; it is never on both sides. */
+  function either<T>({ yes, no }: Sides<T>, value: T, is: (v: T) => boolean, set: (s: Sides<T>) => Partial<Draft>) {
+    const free = { yes: yes.filter((v) => !is(v)), no: no.filter((v) => !is(v)) };
+    const side = no.some(is) ? ('out' as const) : yes.some(is) ? ('in' as const) : null;
+    return {
+      side,
+      on: side === (leaving ? 'out' : 'in'),
+      set: set(leaving ? { ...free, no: [...free.no, value] } : { ...free, yes: [...free.yes, value] }),
+      off: set(free),
+    };
+  }
 
   // Genres and artists come from the library, 50 at a time, as you type.
   const FACETS = 50;
-  let find = $state(untrack(() => (open === 'words' ? draft.words : '')));
+  let find = $state(untrack(() => (open === 'words' && !leaving ? draft.words : '')));
   let found = $state<string[]>([]);
   let more = $state(false);
   let answered = $state(false);
@@ -72,23 +105,26 @@
   }
   function typed(value: string) {
     find = value;
-    if (open === 'words') return onset({ words: value });
+    if (open === 'words') return leaving ? undefined : onset({ words: value });
     offset = 0;
     void search();
   }
   onMount(() => void search());
+  function way(out: boolean) {
+    if (leaving === out) return;
+    leaving = out;
+    // The words to match are one text; the ones to leave out are added one at a time.
+    if (open === 'words') find = out ? '' : draft.words;
+  }
+  /** What people most often leave out of a playlist. */
+  const unwanted = ['Live', 'Remix', 'Acoustic', 'Instrumental', 'Karaoke', 'Demo', 'Radio edit', 'Commentary'];
 
   const alike = (a: string) => (b: string) => a.toLowerCase() === b.toLowerCase();
   /** The names found, after the chosen ones that are not among them. */
-  const named = (chosen: string[], set: (names: string[]) => Partial<Draft>): Option[] =>
-    [...(find.trim() ? [] : chosen.filter((c) => !found.some(alike(c)))), ...found]
+  const named = (chosen: Sides<string>, set: (names: Sides<string>) => Partial<Draft>): Option[] =>
+    [...(find.trim() ? [] : [...chosen.yes, ...chosen.no].filter((c) => !found.some(alike(c)))), ...found]
       .filter((n) => n.trim())
-      .map((n) => ({
-        label: n,
-        on: chosen.some(alike(n)),
-        set: set([...chosen, n]),
-        off: set(chosen.filter((c) => !alike(n)(c))),
-      }));
+      .map((n) => ({ label: n, ...either(chosen, n, alike(n), set) }));
   const ordered = (spans: Span[]) => [...spans].sort((a, b) => (a[0] ?? 0) - (b[0] ?? 0));
 
   const trackMood = $derived(draft.mood?.track ?? playing);
@@ -115,12 +151,12 @@
       case 'genre':
         return {
           off: { genres: [] },
-          options: named(d.genres, (genres) => ({ genres })),
+          options: named({ yes: d.genres, no: d.noGenres }, (s) => ({ genres: s.yes, noGenres: s.no })),
         };
       case 'artist':
         return {
           off: { artists: [] },
-          options: named(d.artists, (artists) => ({ artists })),
+          options: named({ yes: d.artists, no: d.noArtists }, (s) => ({ artists: s.yes, noArtists: s.no })),
         };
       case 'years': {
         const now = Math.floor(new Date().getFullYear() / 10) * 10;
@@ -134,6 +170,20 @@
           })),
         };
       }
+      case 'words': {
+        // What is typed comes first, ready for Enter; then your own words and the usual ones it is part of.
+        const text = find.trim().replace(/\s+/g, ' ');
+        const known = [...d.noWords.filter((w) => !unwanted.some(alike(w))), ...unwanted];
+        const shown = known.filter((w) => w.toLowerCase().includes(text.toLowerCase()) && !alike(text)(w));
+        const own = text ? [known.find(alike(text)) ?? text] : [];
+        return {
+          off: { noWords: [] },
+          options: [...own, ...shown].map((w) => ({
+            label: w,
+            ...either({ yes: [], no: d.noWords }, w, alike(w), (s) => ({ noWords: s.no })),
+          })),
+        };
+      }
       case 'playlist':
         return {
           off: { playlistIds: [] },
@@ -142,9 +192,12 @@
             .map((p) => ({
               label: p.name,
               hint: `${p.count.toLocaleString()} ${p.count === 1 ? 'track' : 'tracks'}`,
-              on: d.playlistIds.includes(p.id),
-              set: { playlistIds: [...d.playlistIds, p.id] },
-              off: { playlistIds: d.playlistIds.filter((id) => id !== p.id) },
+              ...either(
+                { yes: d.playlistIds, no: d.noPlaylistIds },
+                p.id,
+                (id) => id === p.id,
+                (s) => ({ playlistIds: s.yes, noPlaylistIds: s.no })
+              ),
             })),
         };
       case 'added':
@@ -312,18 +365,13 @@
     onset({ years: ordered(own ? [...others, own] : others) });
   }
   const choose = (o: Option) => onset(o.on ? (o.off ?? choices.off) : o.set);
-  const several = $derived(
-    (open === 'genre' && draft.genres.length > 1) ||
-      (open === 'artist' && draft.artists.length > 1) ||
-      (open === 'years' && draft.years.length > 1) ||
-      (open === 'playlist' && draft.playlistIds.length > 1)
-  );
+  const several = $derived((open === 'years' ? draft.years : (sides?.yes ?? [])).length > 1);
   const tracks = $derived(draft.tracks !== null && ![50, 100].includes(draft.tracks) ? String(draft.tracks) : '');
   /** Enter takes the first genre or artist that starts like what was typed, and is ready for the next. */
   async function entered(e: KeyboardEvent) {
     if (e.key !== 'Enter') return;
     e.preventDefault();
-    if ((open === 'genre' || open === 'artist') && find.trim()) {
+    if ((open === 'genre' || open === 'artist' || (open === 'words' && leaving)) && find.trim()) {
       offset = 0;
       await search();
       const first = choices.options[0];
@@ -333,18 +381,25 @@
     }
     ondone();
   }
-  const labels: Partial<Record<Key | 'ideas', string>> = {
-    genre: 'Find a genre',
-    artist: 'Find an artist',
-    words: 'In the title, artist or album',
-  };
-  const wide = $derived(['genre', 'years', 'order'].includes(open));
+  const labels: Partial<Record<Key | 'ideas', string>> = $derived({
+    genre: leaving ? 'Find a genre to leave out' : 'Find a genre',
+    artist: leaving ? 'Find an artist to leave out' : 'Find an artist',
+    words: leaving ? 'A word to leave out' : 'In the title, artist or album',
+  });
+  const wide = $derived(['genre', 'years', 'words', 'order'].includes(open));
 </script>
 
-{#snippet option(label: string, hint: string, on: boolean, run: () => void)}<button
+{#snippet option(
+  label: string,
+  hint: string,
+  on: boolean,
+  run: () => void,
+  side: Option['side'] = on ? 'in' : null
+)}<button
     type="button"
     class="option"
-    class:on
+    class:on={side === 'in'}
+    class:out={side === 'out'}
     aria-pressed={on}
     onclick={run}
   >
@@ -353,7 +408,6 @@
 
 {#if labels[open]}<input
     class="find"
-    class:alone={open === 'words'}
     value={find}
     placeholder={labels[open]}
     aria-label={labels[open]}
@@ -364,6 +418,21 @@
     oninput={(e) => typed(e.currentTarget.value)}
     onkeydown={entered}
   />{/if}
+
+{#if sides}
+  <div class="tune ways" role="group" aria-label="What to do with the ones you choose">
+    {#each [false, true] as out (out)}<button
+        type="button"
+        class:on={leaving === out}
+        aria-pressed={leaving === out}
+        aria-label={out ? 'Leave out' : 'Pick'}
+        title={out ? 'Leave out' : 'Pick'}
+        onclick={() => way(out)}
+      >
+        <Icon name={out ? 'ban' : 'check'} size={16} />
+      </button>{/each}
+  </div>
+{/if}
 
 {#if open === 'ideas'}
   {#each ideas as idea (idea.name)}
@@ -420,9 +489,9 @@
       </div>
     {/if}
   {/each}
-{:else if open !== 'words'}
+{:else if open !== 'words' || leaving}
   <div class="options" class:wide>
-    {#each choices.options as o (o.label)}{@render option(o.label, o.hint ?? '', o.on, () => choose(o))}{/each}
+    {#each choices.options as o (o.label)}{@render option(o.label, o.hint ?? '', o.on, () => choose(o), o.side)}{/each}
   </div>
   {#if !choices.options.length && (open === 'playlist' || answered)}<p class="none">
       {open === 'playlist' ? 'No playlists yet.' : find.trim() ? `No ${open} matches that.` : `No ${open}s yet.`}
@@ -439,7 +508,8 @@
     </button>{/if}
 {/if}
 
-{#if several}<p class="none">Tracks match any of these.</p>{/if}
+{#if open === 'words' && leaving}<p class="none">Whole words in the title, artist or album.</p>{/if}
+{#if several}<p class="none">Tracks match any of the ones you pick.</p>{/if}
 
 {#if open === 'years'}
   <div class="typed">
@@ -500,9 +570,6 @@
     border-radius: 8px;
     font-size: 14px;
   }
-  .find.alone {
-    margin: 0;
-  }
   input:focus-visible {
     outline: none !important;
     border-color: var(--accent);
@@ -533,6 +600,13 @@
   }
   .option.on {
     background: color-mix(in srgb, var(--accent) 20%, var(--field));
+  }
+  .option.out {
+    color: var(--muted);
+    background: color-mix(in srgb, var(--ink) 7%, transparent);
+  }
+  .option.out .label {
+    text-decoration: line-through;
   }
   button:focus-visible {
     outline-offset: -2px;
@@ -570,6 +644,16 @@
   .tune button.on {
     background: var(--accent);
     color: var(--on-accent);
+  }
+  .ways {
+    padding: 0 4px 8px;
+  }
+  .ways button {
+    display: grid;
+    place-items: center;
+    width: 36px;
+    height: 30px;
+    padding: 0;
   }
   /* One line each, with the numbers under each other. */
   .stars {
