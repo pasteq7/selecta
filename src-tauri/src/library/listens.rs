@@ -160,6 +160,38 @@ pub fn recent(lib: &Library, before: Option<(i64, i64)>, limit: i64) -> Result<s
     Ok(serde_json::json!({"listens": rows, "more": more, "paused": paused(&db)}))
 }
 
+/// A list on the Recent screen that plays as a queue.
+#[derive(Clone, Copy, Debug, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum RecentList {
+    Played,
+    Liked,
+}
+/// The tracks of a Recent list, newest first and still in the library: each played track once,
+/// by its latest counted play, or the liked tracks by when they were liked (as the screen shows).
+pub fn recent_ids(lib: &Library, list: RecentList) -> Result<Vec<i64>> {
+    let sql = match list {
+        RecentList::Played => {
+            "SELECT l.track_id FROM listens l JOIN library_tracks t ON t.id=l.track_id
+             WHERE l.counted=1 AND t.removed=0
+             GROUP BY l.track_id ORDER BY max(l.started_at) DESC,max(l.id) DESC LIMIT 100000"
+        }
+        RecentList::Liked => {
+            "SELECT id FROM library_tracks WHERE removed=0 AND favorite=1
+             ORDER BY liked_at DESC,id DESC LIMIT 100000"
+        }
+    };
+    let db = lib.connect()?;
+    let ids = db
+        .prepare(sql)
+        .map_err(err)?
+        .query_map([], |r| r.get(0))
+        .map_err(err)?
+        .collect::<std::result::Result<Vec<i64>, _>>()
+        .map_err(err)?;
+    Ok(ids)
+}
+
 const DAY: i64 = 86_400;
 /// Days away that make a track "back again" or "gone quiet" in Stats.
 const QUIET_DAYS: i64 = 90;
@@ -813,6 +845,18 @@ mod tests {
             field(&likes["tracks"], "artist", "Lead; Guest", "albumArtist"),
             "Lead"
         );
+        // The Recent lists as queues: each played track once by its latest counted play, and
+        // only tracks still in the library (9 never was); a skip does not count.
+        let db = lib.connect().unwrap();
+        for (id, later, counted) in [(1, 10, 1), (2, 20, 0)] {
+            db.execute("INSERT INTO listens(track_id,started_at,heard_ms,duration_ms,counted,skipped,title,artist,album,genre) VALUES(?1,?2,1,1,?3,0,'t','a','b','')",
+                rusqlite::params![id, at + later, counted]).unwrap();
+        }
+        db.execute("UPDATE library_tracks SET liked_at=5 WHERE id=2", [])
+            .unwrap();
+        drop(db);
+        assert_eq!(recent_ids(&lib, RecentList::Played).unwrap(), [1, 3, 2]);
+        assert_eq!(recent_ids(&lib, RecentList::Liked).unwrap(), [2, 3, 1]);
         let _ = std::fs::remove_dir_all(profile);
     }
     #[test]

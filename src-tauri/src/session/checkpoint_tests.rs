@@ -225,6 +225,27 @@ fn neighbour_art_is_what_previous_and_next_would_play() {
     assert_eq!(art(&s), ["art3", "art3"]);
 }
 #[test]
+fn a_pick_from_the_shuffled_list_keeps_the_shuffle() {
+    let mut s = Session::new(PathBuf::from("unused-generated-test-player"));
+    let mut pick = |shuffled: bool, list: &[i64], id: i64| {
+        s.ids = vec![4, 1, 3, 2, 5];
+        s.index = 1;
+        s.settings.shuffled = shuffled;
+        let kept = s.pick_from_shuffle(list, id);
+        (kept, s.ids.clone(), s.index)
+    };
+    // The same tracks in another order: the pick plays now, from wherever it was.
+    let list = [1, 2, 3, 4, 5];
+    assert_eq!(pick(true, &list, 2), (true, vec![4, 1, 2, 3, 5], 2));
+    assert_eq!(pick(true, &list, 4), (true, vec![1, 4, 3, 2, 5], 1));
+    assert_eq!(pick(true, &list, 1), (true, vec![4, 1, 3, 2, 5], 1));
+    // In order, another list, or a track outside it: a new queue.
+    assert!(!pick(false, &list, 2).0);
+    assert!(!pick(true, &[1, 2, 3, 4, 6], 2).0);
+    assert!(!pick(true, &[1, 2, 3, 4], 2).0);
+    assert!(!pick(true, &list, 9).0);
+}
+#[test]
 fn a_pick_from_the_playing_album_keeps_the_queue() {
     let profile = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(format!(
         "../.local/tests/album-pick-{}-{}",

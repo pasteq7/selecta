@@ -20,7 +20,7 @@
     onplay,
     onlike,
     onrecap,
-    onplaytrack,
+    onplaylist,
     onplayalbum,
     playingAlbum = null,
     ontheater,
@@ -34,7 +34,8 @@
     onplay: (g: Group, id?: number) => void;
     onlike: (id: number, liked: boolean) => void;
     onrecap?: (period: RecapPeriod) => void;
-    onplaytrack: (t: { id: number; title: string; albumKey: string | null }) => void;
+    /** Plays the Recently played or Recently liked list from the picked track. */
+    onplaylist: (list: 'played' | 'liked', id: number) => void;
     onplayalbum: (key: string, label: string) => void;
     playingAlbum?: string | null;
     ontheater?: (from: HTMLElement | null) => void;
@@ -319,7 +320,7 @@
   {#if mode === 'played'}<RecentPlayed
       {disabled}
       {currentId}
-      {onplaytrack}
+      onplay={(id) => onplaylist('played', id)}
       {onplayalbum}
       bind:summary={playedSummary}
       onadded={() => pickMode('added')}
@@ -327,7 +328,7 @@
       {disabled}
       {currentId}
       {revision}
-      {onplaytrack}
+      onplay={(id) => onplaylist('liked', id)}
       {onlike}
       bind:summary={likedSummary}
       onadded={() => pickMode('added')}

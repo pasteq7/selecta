@@ -91,7 +91,7 @@
   import { heldAnchor, restoreAnchor, spaces, type Anchor } from './lib/collectionSpace';
   import { glide } from './lib/collectionScroll';
   import { dragScroll } from './lib/dragScroll';
-  import { enqueue, like, play, playFilter, revealFolder } from './lib/library/playback';
+  import { enqueue, like, play, playFilter, playRecent, revealFolder } from './lib/library/playback';
   import { otherFilters, searchEverywhere, setSearch } from './lib/library/searchHelp';
   import { highlightSearch } from './lib/searchHighlight';
   import { LIBRARY_CHANGED, onPush, watchVisibility } from './lib/push';
@@ -726,7 +726,7 @@
             void playFilter({ group: { kind: 'album', key: g.key } }, g.label, { startId: id ?? null })}
           onlike={like}
           onrecap={(p) => (recap = p)}
-          onplaytrack={playTopTrack}
+          onplaylist={(list, id) => void playRecent(list, id)}
           onplayalbum={(key, label) => void playFilter({ group: { kind: 'album', key } }, label)}
         />
       </div>

@@ -21,7 +21,17 @@ import { followItems, isArtistName } from '../follow.svelte';
 import { exportPlaylist, moveItems, playlistMenu, removeFromPlaylist } from './playlists';
 import { likeTrack, type Draft } from './recipe';
 import { expand, libRequest, request, reveal, scope } from './browse';
-import { enqueue, enqueueFilter, like, play, rate, playFilter, revealFolder, revealGroupFolder } from './playback';
+import {
+  enqueue,
+  enqueueFilter,
+  like,
+  play,
+  rate,
+  playFilter,
+  playRecent,
+  revealFolder,
+  revealGroupFolder,
+} from './playback';
 
 /** The playlist maker with this already chosen, open at the moods. */
 const openMix = (start: Partial<Draft>) => (lib.maker = { start, menu: 'mood' });
@@ -271,15 +281,19 @@ export function openContext(event: MouseEvent) {
     // Rows outside the library (Recent, Stats, Queue) say what they know in data-* attributes.
     const liked = track?.favorite ?? (origin.dataset.liked === undefined ? undefined : origin.dataset.liked === 'true');
     const queued = origin.dataset.origin === 'queue';
-    // A library row plays within the library's current selection; any other row plays its album from it.
+    // A library row plays within the library's current selection, a Recent row within its list; any other row plays
+    // its album from it.
+    const recent =
+      origin.dataset.recent === 'played' || origin.dataset.recent === 'liked' ? origin.dataset.recent : null;
+    const playAlbum = () =>
+      albumKey && void playFilter({ group: { kind: 'album', key: albumKey } }, albumName || title, { startId: id });
     const playTrack = () =>
-      track || !albumKey
-        ? void play(false, id)
-        : void playFilter({ group: { kind: 'album', key: albumKey } }, albumName || title, { startId: id });
+      recent ? void playRecent(recent, id) : track || !albumKey ? void play(false, id) : playAlbum();
     const inCollection = lib.screen === 'library' && !!lib.page?.tracks.some((t) => t.id === id);
     actions = [
       // A queue row plays with a click; playing it from the library here would replace the queue.
       ...(queued ? [] : [{ label: 'Play track', run: playTrack }]),
+      ...(recent && albumKey ? [{ label: 'Play album from here', run: playAlbum }] : []),
       { label: 'Add to queue', run: () => void enqueue(id) },
       { label: 'Add to playlist', submenu: playlistMenu({ ids: [id] }) },
       // Like / Unlike only when the row knows whether the track is liked.

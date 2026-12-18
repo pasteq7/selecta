@@ -26,14 +26,15 @@
   let {
     disabled = false,
     currentId = null,
-    onplaytrack,
+    onplay,
     onplayalbum,
     onadded,
     summary = $bindable(''),
   }: {
     disabled?: boolean;
     currentId?: number | null;
-    onplaytrack: (t: { id: number; title: string; albumKey: string | null }) => void;
+    /** Plays the history as a queue from this track. */
+    onplay: (id: number) => void;
     onplayalbum: (key: string, label: string) => void;
     onadded: () => void;
     summary?: string;
@@ -176,11 +177,12 @@
     disabled={disabled || !row.albumKey}
     title={row.albumKey ? `Play ${row.title}` : 'No longer in your library'}
     data-track-id={row.albumKey ? row.trackId : undefined}
+    data-recent="played"
     data-title={row.title}
     data-artist={row.artist}
     data-album={row.album}
     data-album-key={row.albumKey ?? undefined}
-    onclick={() => onplaytrack({ id: row.trackId, title: row.title, albumKey: row.albumKey })}
+    onclick={() => onplay(row.trackId)}
   >
     {#if thumb}<span class="thumb">
         <Thumbnail artKey={row.artKey} label={row.album} small /><span class="glyph" aria-hidden="true">▶</span>

@@ -541,6 +541,7 @@ pub async fn play_library(
     shuffle: bool,
     start_id: Option<i64>,
     ids: Option<Vec<i64>>,
+    recent: Option<library::listens::RecentList>,
 ) -> Result<session::Snapshot, Fault> {
     caller(&window)?;
     let gate = state.gate.clone();
@@ -551,10 +552,12 @@ pub async fn play_library(
         let mut s = session
             .lock()
             .map_err(|_| "Player unavailable".to_string())?;
-        match ids {
+        match (ids, recent) {
             // A fixed list (a mood mix) plays in its own order.
-            Some(ids) => s.play_mix(&lib, ids, start_id),
-            None => s.play(&lib, &request, shuffle, start_id),
+            (Some(ids), _) => s.play_mix(&lib, ids, start_id),
+            // A Recent list plays as the screen shows it.
+            (None, Some(list)) => s.play_recent(&lib, list, start_id),
+            (None, None) => s.play(&lib, &request, shuffle, start_id),
         }
     })
     .await

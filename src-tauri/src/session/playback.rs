@@ -154,19 +154,7 @@ impl Session {
             (start, shuffle, &r.filter.group)
         {
             if ids.contains(&id) && self.pick_from_album(lib, key, id)? {
-                if self.preview.is_none() {
-                    self.end_listen(false);
-                }
-                self.preview = None;
-                self.settings.position = 0.;
-                self.selection += 1;
-                self.errors.clear();
-                let result = self.load_current(lib, true);
-                self.persist(lib)?;
-                result?;
-                let mut snapshot = self.snapshot()?;
-                snapshot.queue_kept = true;
-                return Ok(snapshot);
+                return self.play_picked(lib);
             }
         }
         // A playlist is a deliberate pick, so it plays whole: Liked only is turned off.
@@ -234,13 +222,7 @@ impl Session {
                 self.index = at;
             }
             // Otherwise it moves up to play now, so it is not heard twice.
-            Some(at) => {
-                self.ids.remove(at);
-                if at > self.index {
-                    self.index += 1;
-                }
-                self.ids.insert(self.index, id);
-            }
+            Some(at) => self.move_up(at),
             None => {
                 if self.ids.len() >= 100000 {
                     return Ok(false);
@@ -253,6 +235,70 @@ impl Session {
             }
         }
         Ok(true)
+    }
+    /// With Shuffle on, a pick from the list already playing (the same tracks, in any order)
+    /// plays now inside that shuffle, instead of shuffling the list again on every pick.
+    pub(super) fn pick_from_shuffle(&mut self, ids: &[i64], id: i64) -> bool {
+        if !self.settings.shuffled || ids.len() != self.ids.len() || !ids.contains(&id) {
+            return false;
+        }
+        let Some(&playing) = self.ids.get(self.index) else {
+            return false;
+        };
+        let (mut queued, mut picked) = (self.ids.clone(), ids.to_vec());
+        queued.sort_unstable();
+        picked.sort_unstable();
+        if queued != picked {
+            return false;
+        }
+        if id != playing {
+            // The copy still to come, if any, else one already played.
+            let Some(at) = (self.index + 1..self.ids.len())
+                .chain((0..self.index).rev())
+                .find(|&at| self.ids[at] == id)
+            else {
+                return false;
+            };
+            self.move_up(at);
+        }
+        true
+    }
+    /// Moves the track at `at` to play now, right after the one playing.
+    fn move_up(&mut self, at: usize) {
+        let id = self.ids.remove(at);
+        if at > self.index {
+            self.index += 1;
+        }
+        self.ids.insert(self.index, id);
+    }
+    /// Plays the queue's current track after a pick kept the queue.
+    fn play_picked(&mut self, lib: &library::Library) -> Result<Snapshot> {
+        if self.preview.is_none() {
+            self.end_listen(false);
+        }
+        self.preview = None;
+        self.settings.position = 0.;
+        self.selection += 1;
+        self.errors.clear();
+        let result = self.load_current(lib, true);
+        self.persist(lib)?;
+        result?;
+        let mut snapshot = self.snapshot()?;
+        snapshot.queue_kept = true;
+        Ok(snapshot)
+    }
+    /// Plays a Recent list from `start`, newest first: each played track once, by its latest
+    /// play, or the liked tracks by when they were liked.
+    pub fn play_recent(
+        &mut self,
+        lib: &library::Library,
+        list: library::listens::RecentList,
+        start: Option<i64>,
+    ) -> Result<Snapshot> {
+        let ids = library::listens::recent_ids(lib, list)?;
+        // The list is a deliberate pick, so it plays whole, as a playlist does.
+        self.settings.liked_only = false;
+        self.play_ids(lib, ids, false, start)
     }
     /// Plays a mood mix in its built order: shuffle and Liked only are turned off, since the
     /// built list is the point.
@@ -285,6 +331,11 @@ impl Session {
         }
         if start.is_some_and(|id| !ids.contains(&id)) {
             return Err("Selected track no longer matches".into());
+        }
+        if let Some(id) = start.filter(|_| !shuffle) {
+            if self.pick_from_shuffle(&ids, id) {
+                return self.play_picked(lib);
+            }
         }
         let liked = if self.settings.liked_only {
             Some(liked_ids(lib)?)

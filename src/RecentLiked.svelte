@@ -24,7 +24,7 @@
     disabled = false,
     currentId = null,
     revision = null,
-    onplaytrack,
+    onplay,
     onlike,
     onadded,
     summary = $bindable(''),
@@ -32,7 +32,8 @@
     disabled?: boolean;
     currentId?: number | null;
     revision?: number | null;
-    onplaytrack: (t: { id: number; title: string; albumKey: string | null }) => void;
+    /** Plays the liked tracks as a queue from this one. */
+    onplay: (id: number) => void;
     onlike: (id: number, liked: boolean) => void;
     onadded: () => void;
     summary?: string;
@@ -149,12 +150,13 @@
             {disabled}
             title={`Play ${like.title}`}
             data-track-id={like.id}
+            data-recent="liked"
             data-title={like.title}
             data-liked="true"
             data-artist={like.artist}
             data-album={like.album}
             data-album-key={like.albumKey ?? undefined}
-            onclick={() => onplaytrack({ id: like.id, title: like.title, albumKey: like.albumKey })}
+            onclick={() => onplay(like.id)}
           >
             <span class="thumb">
               <Thumbnail artKey={like.artKey} label={like.album} small /><span class="glyph" aria-hidden="true">▶</span>

@@ -51,23 +51,34 @@ async function setPersonal(id: number, action: Record<string, unknown>): Promise
 let playRequest = 0;
 
 /** Like `play`, this doesn't lock the UI: a clicked track becomes current at once and the newest request wins. */
-export async function playFilter(
+export function playFilter(
   patch: Partial<Filter>,
   label: string,
   options: { shuffle?: boolean; startId?: number | null } = {}
 ) {
+  return playLabelled(label, options.startId ?? null, {
+    request: libRequest(patch),
+    shuffle: options.shuffle ?? false,
+  });
+}
+
+/** Plays a Recent list as the screen shows it, from `startId`. */
+export function playRecent(list: 'played' | 'liked', startId: number) {
+  return playLabelled(list === 'played' ? 'Recently played' : 'Recently liked', startId, {
+    request: libRequest({}),
+    shuffle: false,
+    recent: list,
+  });
+}
+
+async function playLabelled(label: string, startId: number | null, args: Record<string, unknown>) {
   if (lib.busy) return;
   const mine = ++playRequest;
   const previous = lib.currentId;
-  const startId = options.startId ?? null;
   lib.error = '';
   if (startId !== null) lib.currentId = startId;
   try {
-    const result = await invoke<Session>('play_library', {
-      request: libRequest(patch),
-      shuffle: options.shuffle ?? false,
-      startId,
-    });
+    const result = await invoke<Session>('play_library', { ...args, startId });
     if (mine !== playRequest) return;
     lib.currentId = result.current?.id ?? null;
     lib.playerModes = { shuffled: result.shuffled, repeat: result.repeat };
