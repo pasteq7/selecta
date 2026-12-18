@@ -101,8 +101,8 @@
       </span>
       <button disabled={checking || busy} onclick={oncheck}><Icon name="refresh" size={13} />Check now</button>
       <label class="auto-wish" title="New albums and EPs you do not own go straight to your Wishlist when found">
-        <input type="checkbox" checked={autoWish} onchange={(e) => onautowish(e.currentTarget.checked)} />Save new
-        releases to Wishlist
+        Save new releases to Wishlist
+        <input type="checkbox" role="switch" checked={autoWish} onchange={(e) => onautowish(e.currentTarget.checked)} />
       </label>
     </div>
     <div class="artist-chips" aria-label="Followed artists">
@@ -205,8 +205,11 @@
   }
   .auto-wish {
     display: inline-flex;
+    flex-direction: row;
     align-items: center;
-    gap: 6px;
+    gap: 10px;
+    margin-left: auto;
+    white-space: nowrap;
     font-size: 12px;
     color: var(--muted);
     cursor: pointer;

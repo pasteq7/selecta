@@ -14,6 +14,7 @@ Leave out empty groups. One user-visible change per line, written for users; the
 
 ### Fixed
 
+- In Following, Save new releases to Wishlist is now a switch on the same line as Check now.
 - Show in library after an import no longer switches your library order to Recently added, reversed.
 
 ## [0.5.4] - 2026-12-18
