@@ -13,6 +13,10 @@ Leave out empty groups. One user-visible change per line, written for users; the
 
 ## [Unreleased]
 
+### Changed
+
+- The Phone page shows how much space is free, what Selecta and other files take, and the average size of a song.
+
 ### Fixed
 
 - Tooltips no longer keep showing old text, such as the last copied song on the Phone page after a sync is done.

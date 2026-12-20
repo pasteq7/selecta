@@ -11,9 +11,9 @@ Keeps chosen music on an Android phone (or another MTP device) connected by USB.
 
 ## The page
 
-- The phone is drawn in the middle, with a cable to the player. Its ring shows how full the storage will be after the sync: other files, Selecta's music, and what is added. During a sync it shows how far it is, and the cable moves. Without a phone its outline is dashed and the cable is out.
+- The phone is drawn in the middle, with a cable to the player. Its ring shows how full the storage will be after the sync: other files, Selecta's music, and what is added. Below it are the sizes of the other files and Selecta's music, and the space left free. During a sync it shows how far it is, and the cable moves. Without a phone its outline is dashed and the cable is out.
 - The button at the bottom of the phone syncs, stops a sync, or is a check mark when everything is up to date. It is hidden when the music does not fit.
-- On the left are the storage (with when it was last synced, and Refresh), the format and the folder. Each opens when clicked.
+- On the left are the storage (with when it was last synced, and Refresh), the format (with the average size of a song) and the folder. Each opens when clicked.
 - On the right is the music: liked tracks and playlists to tick, the ones already ticked first. Genre, artist or album opens a search over all three, or lists one of them, liked and most played first. What is ticked there joins the list. Unticked again, it stays there until the page is opened anew.
 - See changes lists the songs a sync adds, moves, updates and removes. After a sync, See which songs lists the ones that could not be copied, and why.
 

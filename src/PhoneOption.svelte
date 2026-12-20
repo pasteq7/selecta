@@ -1,7 +1,12 @@
 <script lang="ts">
   import type { Snippet } from 'svelte';
   // One quiet line beside the phone, such as its format. It opens a small panel to change it.
-  let { text, label, children }: { text: string; label: string; children: Snippet<[() => void]> } = $props();
+  let {
+    text,
+    note = '',
+    label,
+    children,
+  }: { text: string; note?: string; label: string; children: Snippet<[() => void]> } = $props();
 
   let open = $state(false);
   let box = $state<HTMLElement>();
@@ -40,10 +45,10 @@
     class="line"
     aria-haspopup="dialog"
     aria-expanded={open}
-    aria-label={`${label}: ${text}`}
+    aria-label={`${label}: ${text}${note ? `, ${note}` : ''}`}
     onclick={() => (open = !open)}
   >
-    {text}
+    {text}{#if note}<small>{note}</small>{/if}
   </button>
   {#if open}<div class="panel" role="dialog" aria-label={label}>{@render children(close)}</div>{/if}
 </div>
@@ -65,6 +70,12 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+  }
+  small {
+    display: block;
+    margin: 1px 0 3px;
+    font-size: 12px;
+    text-align: right;
   }
   .line:hover,
   .line[aria-expanded='true'] {

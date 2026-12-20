@@ -100,7 +100,23 @@
     }
     return parts;
   });
-  const after = (c: Changes) => Math.max(0, c.free + c.freed - c.needed);
+  // What the ring's colours stand for, in its order. Like the ring, it is how the storage will be after a sync.
+  const taken = (c: Changes) => c.used - c.freed + c.needed;
+  const legend = $derived.by(() => {
+    const s = place?.storage;
+    if (busy || !s?.capacity || !changes) return [];
+    return [
+      { part: 'other', name: 'Other', bytes: s.capacity - changes.free - changes.used },
+      { part: changes.short ? 'over' : 'kept', name: 'Selecta', bytes: taken(changes) },
+      { part: 'free', name: waiting ? 'Free after' : 'Free', bytes: changes.free + changes.freed - changes.needed },
+    ];
+  });
+  // Follows the format, so it is shown there. Without the phone it is what the songs should come to.
+  const average = $derived.by(() => {
+    if (!review?.tracks) return '';
+    const bytes = changes && !changes.unavailable ? taken(changes) : review.bytes;
+    return bytes > 0 ? `${(bytes / review.tracks / 1024 ** 2).toFixed(1)} MB per song` : '';
+  });
 
   // A job's result stays until it is put away when something was left undone.
   const result = $derived(
@@ -151,14 +167,12 @@
       return waiting
         ? { text: 'No music is ticked, so a sync removes everything Selecta copied here.', bad: true }
         : { text: 'Tick the music you want on the phone.' };
-    if (waiting) return { text: `${plan(changes)}. ${size(after(changes))} stay free.` };
+    if (waiting) return { text: `${plan(changes)}.` };
     if (changes.unavailable)
       return {
         text: `${plural(changes.unavailable, 'song')} can't be copied now: the music folder is not available on this PC.`,
       };
-    return review.tracks
-      ? { text: `Up to date. ${plural(review.tracks, 'song')}, ${size(changes.used)}.` }
-      : { text: 'The ticked music has no songs yet.' };
+    return review.tracks ? { text: 'Up to date.' } : { text: 'The ticked music has no songs yet.' };
   });
   const syncedAt = $derived(
     place?.synced
@@ -254,7 +268,7 @@
             </button>
           {/snippet}
         </PhoneOption>
-        <PhoneOption text={formatLine} label="Format">
+        <PhoneOption text={formatLine} note={average} label="Format">
           {#snippet children()}
             <label class="field">
               Format<select
@@ -328,18 +342,26 @@
                 </span>{:else}<Icon name="library" size={64} />{/if}
             </div>
           </div>
-          <div class="told">
-            <p role={told.bad ? 'alert' : 'status'} class:bad={told.bad} title={busy ? job?.last : undefined}>
-              {told.text}
-            </p>
-            {#if !busy && here}<div class="links">
-                {#if result?.failed.length}<button onclick={() => (details = 'failed')}>
-                    See which songs
-                  </button>{:else if waiting && !result}<button onclick={() => (details = 'changes')}>
-                    See changes
-                  </button>{/if}
-                {#if result}<button onclick={() => void attempt('dismiss')}>Dismiss</button>{/if}
-              </div>{/if}
+          <div class="below">
+            {#if legend.length}<dl>
+                {#each legend as { part, name, bytes } (name)}<div>
+                    <dt><i class={part} aria-hidden="true"></i>{name}</dt>
+                    <dd>{bytes > 0 ? size(bytes) : '0 GB'}</dd>
+                  </div>{/each}
+              </dl>{/if}
+            <div class="told">
+              <p role={told.bad ? 'alert' : 'status'} class:bad={told.bad} title={busy ? job?.last : undefined}>
+                {told.text}
+              </p>
+              {#if !busy && here}<div class="links">
+                  {#if result?.failed.length}<button onclick={() => (details = 'failed')}>
+                      See which songs
+                    </button>{:else if waiting && !result}<button onclick={() => (details = 'changes')}>
+                      See changes
+                    </button>{/if}
+                  {#if result}<button onclick={() => void attempt('dismiss')}>Dismiss</button>{/if}
+                </div>{/if}
+            </div>
           </div>
         </div>
         <div class="action">
@@ -386,7 +408,7 @@
   }
   .page {
     --tall: clamp(340px, calc(100cqh - 66px), 540px);
-    --ring: clamp(160px, calc(var(--tall) - 180px), 224px);
+    --ring: clamp(120px, calc(var(--tall) - 222px), 224px);
     --edge: color-mix(in srgb, var(--ink) 50%, var(--canvas));
     display: grid;
     grid-template-columns: minmax(0, 1fr) 284px minmax(0, 1fr);
@@ -612,14 +634,69 @@
     letter-spacing: -2px;
     line-height: 1;
   }
-  /* Three lines, so the circle stays where it is whatever is said. */
-  .told {
+  /* The legend and three lines, so the circle stays where it is whatever is said. */
+  .below {
     flex: none;
+    width: 236px;
+    height: 104px;
+  }
+  dl {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    margin: 0 0 2px;
+    text-align: center;
+  }
+  @container (height >= 560px) {
+    .below {
+      height: 114px;
+    }
+    dl {
+      margin-bottom: 12px;
+    }
+  }
+  dl div {
+    display: flex;
+    flex-direction: column-reverse;
+    gap: 2px;
+  }
+  dt {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+    color: var(--muted);
+    font-size: 12px;
+    line-height: 16px;
+    white-space: nowrap;
+  }
+  dt i {
+    --tone: var(--accent);
+    box-sizing: border-box;
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--tone);
+  }
+  dt .other {
+    --tone: color-mix(in srgb, var(--muted) 50%, var(--canvas));
+  }
+  dt .over {
+    --tone: var(--error);
+  }
+  dt .free {
+    border: 1.5px solid var(--edge);
+    background: none;
+  }
+  dd {
+    margin: 0;
+    font-size: 14px;
+    font-variant-numeric: tabular-nums;
+    line-height: 20px;
+  }
+  .told {
     display: flex;
     flex-direction: column;
     align-items: center;
-    width: 236px;
-    height: 64px;
     font-size: 13.5px;
     line-height: 1.5;
     text-align: center;
