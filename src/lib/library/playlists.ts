@@ -315,7 +315,12 @@ export function playlistMenu(source: Source): MenuItem[] {
       .map((p) => ({
         label: p.name,
         run: () => void addToPlaylist(p.id, source),
-        ...(one === null ? {} : { checked: () => lib.heldIn?.id === one && lib.heldIn.playlists.includes(p.id) }),
+        ...(one === null
+          ? {}
+          : {
+              checked: () => lib.heldIn?.id === one && lib.heldIn.playlists.includes(p.id),
+              checkedTitle: 'Already in this playlist',
+            }),
       })),
   ];
 }

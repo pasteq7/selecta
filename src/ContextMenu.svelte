@@ -7,6 +7,14 @@
     danger?: boolean;
     separated?: boolean;
     checked?: () => boolean;
+    /** Tooltip while checked. */
+    checkedTitle?: string;
+    /** One of several choices, of which one is checked. */
+    radio?: boolean;
+    /** Stays open when chosen, for choices made a few at a time. */
+    keep?: boolean;
+    /** Small title above this item, where a new group starts. */
+    heading?: string;
   };
   let {
     x,
@@ -51,7 +59,7 @@
       });
       return;
     }
-    onclose(true);
+    if (!item.keep) onclose(true);
     item.run?.();
   }
   function back() {
@@ -102,13 +110,15 @@
 >
   <small>{heading}</small>{#if nested}<button role="menuitem" class="back" onclick={back}>
       <span aria-hidden="true">‹</span> Back
-    </button>{/if}{#each shown as item}{@const checked = item.checked?.()}<button
-      role={item.checked ? 'menuitemcheckbox' : 'menuitem'}
+    </button>{/if}{#each shown as item}{@const checked = item.checked?.()}{#if item.heading}<small class="separated">
+        {item.heading}
+      </small>{/if}<button
+      role={item.checked ? (item.radio ? 'menuitemradio' : 'menuitemcheckbox') : 'menuitem'}
       aria-checked={item.checked ? !!checked : undefined}
       class:danger={item.danger}
       class:separated={item.separated}
       aria-haspopup={item.submenu ? 'menu' : undefined}
-      title={checked ? 'Already in this playlist' : undefined}
+      title={checked ? item.checkedTitle : undefined}
       onclick={() => choose(item)}
     >
       <span>{item.label}</span>{#if item.submenu}<span class="more" aria-hidden="true">›</span>{:else if checked}<span
@@ -163,11 +173,11 @@
     text-overflow: ellipsis;
     white-space: nowrap;
   }
-  .context-menu button.separated {
+  .context-menu .separated {
     margin-top: 5px;
     position: relative;
   }
-  .context-menu button.separated:before {
+  .context-menu .separated:before {
     content: '';
     position: absolute;
     left: 8px;
@@ -175,6 +185,10 @@
     top: -3px;
     height: 1px;
     background: var(--line);
+  }
+  /* Room for its line, which the clipped heading would otherwise cut off. */
+  .context-menu small.separated {
+    overflow: visible;
   }
   .context-menu button.back {
     color: var(--muted);

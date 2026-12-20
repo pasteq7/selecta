@@ -4,7 +4,7 @@ Keeps chosen music on an Android phone (or another MTP device) connected by USB.
 
 ## The Phone tab
 
-- The tab appears once a phone was connected with File transfer on, so people without one never see it. Its badge counts the changes waiting, or says how far a sync is.
+- The tab shows while a phone is connected or its page is open. Once a phone was connected with File transfer on, the title bar's right-click menu can also keep the tab while unplugged, or hide it. People without a phone never see any of this. Its badge counts the changes waiting, or says how far a sync is.
 - Plugging in is noticed from a Windows notification, without polling. Only a phone that shows no storage (locked, or just charging) is looked at again every 3 seconds, because unlocking it sends no notification.
 - Every storage (internal, SD card) has its own music, format, folder and record of what was copied. The page shows the one used last, unless only another one is connected.
 - Music and format can be chosen without the phone. The page then says how much music that is; what changes on the phone is worked out when it is back.

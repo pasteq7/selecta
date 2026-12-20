@@ -29,7 +29,7 @@
   import Toasts from './Toasts.svelte';
   import { showToast } from './lib/toast.svelte';
   import { announceUpdates } from './lib/updates';
-  import { badge, phone, watchPhone } from './lib/phone.svelte';
+  import { badge, connected, phone, watchPhone } from './lib/phone.svelte';
   import PlaylistHeader from './PlaylistHeader.svelte';
   import CoverPicker from './CoverPicker.svelte';
   import { coverChoices, isSmart } from './lib/playlistCover.svelte';
@@ -434,6 +434,7 @@
   bind:discoveryTab={lib.discoveryTab}
   followNew={lib.discoveryFollowNew}
   phone={!!(phone.status?.targets.length || phone.status?.locked.length)}
+  phoneHere={connected()}
   phoneBadge={badge()}
   bind:search={lib.search}
   bind:activityOpen={lib.activityOpen}

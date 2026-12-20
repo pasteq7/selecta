@@ -16,7 +16,8 @@ Leave out empty groups. One user-visible change per line, written for users; the
 
 - Connect an Android phone by USB and a Phone page opens up, to keep chosen playlists, liked tracks, genres and artists on it.
 - A phone sync converts lossless music to a smaller format, copies what is new and removes what you no longer chose.
-- Playlists synced to the phone show up in music apps that read M3U8 files, such as Poweramp.
+- Playlists synced to the phone show up in music apps that read M3U8 files.
+- Right-click the title bar to choose which tabs show, and whether they are text, icons or both (also in Settings > Appearance).
 
 ## [0.5.5] - 2026-12-19
 

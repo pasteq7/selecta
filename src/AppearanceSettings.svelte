@@ -12,6 +12,16 @@
     TEXT_SIZES,
   } from './lib/appearance.svelte';
   import { COVER_STYLES, coverDefaults, setCoverDefault, type CoverStyle } from './lib/playlistCover.svelte';
+  import { phone } from './lib/phone.svelte';
+  import {
+    HIDEABLE_TABS,
+    setKeepPhone,
+    setTabStyle,
+    showTab,
+    tabs,
+    TAB_STYLES,
+    type TabStyle,
+  } from './lib/tabs.svelte';
   import ThemeBrowser from './ThemeBrowser.svelte';
   import ThemePreview from './ThemePreview.svelte';
 
@@ -34,6 +44,8 @@
     void save();
   }
 
+  // As in the title bar: no Phone tab to choose before a phone was connected.
+  const phoneKnown = $derived(!!(phone.status?.targets.length || phone.status?.locked.length));
   let browsing = $state(false);
   const current = $derived(themeInfo(appearance.theme, appearance.custom));
   const fontNote = $derived(FONT_CHOICES.find((f) => f[0] === appearance.font)?.[2] ?? 'Your imported font');
@@ -142,6 +154,48 @@
         <option value="theme">Theme colours</option>
       </select>
     </label>
+  </div>
+
+  <div class="group">
+    <h3>Tabs</h3>
+    <label class="row">
+      <span class="text">
+        <b>Tab style</b><small>
+          {tabs.style === 'both'
+            ? 'Shows text only while the window is too small for both.'
+            : 'How the tabs in the title bar look.'}
+        </small>
+      </span>
+      <select
+        aria-label="Tab style"
+        value={tabs.style}
+        onchange={(e) => setTabStyle(e.currentTarget.value as TabStyle)}
+      >
+        {#each TAB_STYLES as [value, label]}<option {value}>
+            {label}{value === 'text' ? ' · Default' : ''}
+          </option>{/each}
+      </select>
+    </label>
+    <div class="row">
+      <span class="text">
+        <b>Show tabs</b><small>Library always shows. Right-clicking the tabs offers the same choices.</small>
+      </span>
+      <span class="checks" role="group" aria-label="Show tabs">
+        {#each HIDEABLE_TABS as [key, label]}{#if key !== 'phone' || phoneKnown}<label>
+              <input
+                type="checkbox"
+                checked={!tabs.hidden.includes(key)}
+                onchange={(e) => showTab(key, e.currentTarget.checked)}
+              />{label}
+            </label>{/if}{/each}
+      </span>
+    </div>
+    {#if phoneKnown && !tabs.hidden.includes('phone')}<label class="row">
+        <span class="text">
+          <b>Keep Phone when unplugged</b><small>Otherwise the Phone tab shows only while a phone is connected.</small>
+        </span>
+        <input type="checkbox" checked={tabs.keepPhone} onchange={(e) => setKeepPhone(e.currentTarget.checked)} />
+      </label>{/if}
   </div>
 
   <div class="group">
@@ -331,6 +385,19 @@
   :is(select, input, button):focus-visible {
     outline: 2px solid var(--accent);
     outline-offset: 2px;
+  }
+  .checks {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px 16px;
+    width: 240px;
+    max-width: 100%;
+    font-size: 13px;
+  }
+  .checks label {
+    display: flex;
+    align-items: center;
+    gap: 7px;
   }
   /* Swatch plus hex field, together as wide as a select so the right edge lines up. */
   .color-pick {

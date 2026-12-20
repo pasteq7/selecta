@@ -82,6 +82,11 @@ export const act = <T = null>(kind: string, data: object = {}) =>
 export const attempt = (kind: string, data: object = {}) =>
   act(kind, data).catch((e) => void showToast(message(e), 'warning'));
 
+/** Whether a phone is plugged in, also while it is locked, or a sync is still winding down. */
+export const connected = () =>
+  !!phone.status &&
+  (phone.status.targets.some((t) => t.storage) || phone.status.locked.length > 0 || syncing(phone.status.job));
+
 /** What the tab shows beside its name: how far a sync is, or how many changes wait. */
 export function badge(): string {
   const status = phone.status;

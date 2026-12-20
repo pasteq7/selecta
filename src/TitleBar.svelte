@@ -1,6 +1,16 @@
 <script lang="ts">
   import { tick, type Snippet } from 'svelte';
+  import ContextMenu from './ContextMenu.svelte';
   import Icon from './Icon.svelte';
+  import {
+    HIDEABLE_TABS,
+    setKeepPhone,
+    setTabStyle,
+    showTab,
+    tabs,
+    TAB_STYLES,
+    type HideableTab,
+  } from './lib/tabs.svelte';
   import type { DiscoveryTab, Screen } from './lib/types';
 
   let {
@@ -13,6 +23,7 @@
     activities,
     followNew = 0,
     phone = false,
+    phoneHere = false,
     phoneBadge = '',
     found = '',
     actionable = false,
@@ -37,6 +48,8 @@
     followNew?: number;
     /** Whether a phone was ever connected; without one there is no Phone tab. */
     phone?: boolean;
+    /** Whether one is connected now. */
+    phoneHere?: boolean;
     /** Changes waiting for the phone, or how far its sync is. */
     phoneBadge?: string;
     /** What the search finds, said short ("42 tracks · 6 albums"); empty while it looks. */
@@ -56,6 +69,138 @@
     /** The current page's own options icon, first among the tools on the right. */
     tools?: Snippet;
   } = $props();
+
+  type Tab = {
+    key: 'library' | HideableTab;
+    label: string;
+    icon: string;
+    title?: string;
+    on: boolean;
+    go: () => void;
+    count?: string;
+    countTitle?: string;
+  };
+  const discovery = (tab: DiscoveryTab) => () => {
+    screen = 'discovery';
+    discoveryTab = tab;
+  };
+  const all = $derived<Tab[]>([
+    { key: 'library', label: 'Library', icon: 'library', on: screen === 'library' && !playlistOpen, go: onlibrary },
+    {
+      key: 'playlists',
+      label: 'Playlists',
+      icon: 'playlists',
+      on: screen === 'playlists' || (screen === 'library' && playlistOpen),
+      go: onplaylists,
+    },
+    {
+      key: 'recent',
+      label: 'Recent',
+      icon: 'clock',
+      title: 'Recently added and recently played music',
+      on: screen === 'recent',
+      go: () => (screen = 'recent'),
+    },
+    {
+      key: 'stats',
+      label: 'Stats',
+      icon: 'stats',
+      title: 'Listening stats',
+      on: screen === 'stats',
+      go: () => (screen = 'stats'),
+    },
+    {
+      key: 'discover',
+      label: 'Discover',
+      icon: 'compass',
+      on: screen === 'discovery' && discoveryTab === 'discover',
+      go: discovery('discover'),
+      count: followNew ? (followNew > 99 ? '99+' : String(followNew)) : '',
+      countTitle: `new ${followNew === 1 ? 'release' : 'releases'} from artists you follow`,
+    },
+    {
+      key: 'wishlist',
+      label: 'Wishlist',
+      icon: 'bookmark',
+      on: screen === 'discovery' && discoveryTab === 'wishlist',
+      go: discovery('wishlist'),
+    },
+    {
+      key: 'phone',
+      label: 'Phone',
+      icon: 'phone',
+      title: 'Keep music on your phone',
+      on: screen === 'phone',
+      go: () => (screen = 'phone'),
+      count: phoneBadge,
+      countTitle: phoneBadge.endsWith('%') ? 'synced' : 'changes to sync',
+    },
+  ]);
+  // The open page always has its tab, also when a link led to a hidden one.
+  const shown = $derived(
+    all.filter(
+      (tab) =>
+        tab.on ||
+        tab.key === 'library' ||
+        (!tabs.hidden.includes(tab.key) && (tab.key !== 'phone' || (phone && (phoneHere || tabs.keepPhone))))
+    )
+  );
+
+  // Icons and text together can be wider than a small window, which would push the window's buttons aside or onto a second line.
+  let header = $state<HTMLElement>();
+  let width = $state(0);
+  let crowded = $state(false);
+  const style = $derived(tabs.style === 'both' && crowded ? 'text' : tabs.style);
+  $effect(() => {
+    void width;
+    void shown;
+    void tools;
+    crowded = false;
+    if (tabs.style !== 'both') return;
+    void tick().then(
+      () =>
+        (crowded = !!header && (header.scrollWidth > header.clientWidth || header.scrollHeight > header.clientHeight))
+    );
+  });
+
+  let menu = $state<{ x: number; y: number; origin: HTMLElement | null } | null>(null);
+  const choices = $derived([
+    ...HIDEABLE_TABS.filter(([key]) => key !== 'phone' || phone).map(([key, label]) => ({
+      label,
+      keep: true,
+      checked: () => !tabs.hidden.includes(key),
+      run: () => {
+        const hide = !tabs.hidden.includes(key);
+        showTab(key, !hide);
+        if (hide && all.find((tab) => tab.key === key)?.on) onlibrary();
+      },
+    })),
+    ...(phone && !tabs.hidden.includes('phone')
+      ? [
+          {
+            label: 'Keep Phone when unplugged',
+            keep: true,
+            checked: () => tabs.keepPhone,
+            run: () => setKeepPhone(!tabs.keepPhone),
+          },
+        ]
+      : []),
+    ...TAB_STYLES.map(([key, label], i) => ({
+      label,
+      heading: i ? undefined : 'Tab style',
+      keep: true,
+      radio: true,
+      checked: () => tabs.style === key,
+      run: () => setTabStyle(key),
+    })),
+  ]);
+  function openMenu(e: MouseEvent) {
+    if (!(e.target instanceof Element) || e.target.closest('.collection-search,.title-tools,.window-controls')) return;
+    e.preventDefault();
+    // Below the bar, so the tabs stay in view while they change.
+    const y = header?.getBoundingClientRect().bottom ?? e.clientY;
+    menu = { x: e.clientX, y: y + 4, origin: e.target.closest('button') };
+  }
 
   let searchOpen = $state(false);
   const toggleSearch = async () => {
@@ -94,7 +239,8 @@
   }
 </script>
 
-<header class="titlebar">
+<!-- svelte-ignore a11y_no_static_element_interactions -->
+<header class="titlebar" bind:this={header} bind:clientWidth={width} oncontextmenu={openMenu}>
   <span class="title-brand" data-tauri-drag-region>
     <svg class="brand-mark" width="24" height="24" viewBox="0 0 256 256" aria-hidden="true">
       <defs>
@@ -119,41 +265,24 @@
   </span>
 
   <nav aria-label="Discovery tools">
-    <button class:selected={screen === 'library' && !playlistOpen} onclick={onlibrary}>Library</button><button
-      class:selected={screen === 'playlists' || (screen === 'library' && playlistOpen)}
-      onclick={onplaylists}
-    >
-      Playlists
-    </button><button
-      class:selected={screen === 'recent'}
-      title="Recently added and recently played music"
-      onclick={() => (screen = 'recent')}
-    >
-      Recent
-    </button><button class:selected={screen === 'stats'} title="Listening stats" onclick={() => (screen = 'stats')}>
-      Stats
-    </button>{#each [['discover', 'Discover'], ['wishlist', 'Wishlist']] as [key, label]}<button
-        class:selected={screen === 'discovery' && discoveryTab === key}
-        onclick={() => {
-          screen = 'discovery';
-          discoveryTab = key as DiscoveryTab;
-        }}
+    {#each shown as tab (tab.key)}{@const named =
+        style === 'text' || style === 'both' || (style === 'compact' && tab.on)}<button
+        class:selected={tab.on}
+        class:icon-only={!named}
+        aria-current={tab.on ? 'page' : undefined}
+        aria-label={named
+          ? undefined
+          : [tab.label, tab.count && `${tab.count} ${tab.countTitle}`].filter(Boolean).join(', ')}
+        title={named ? tab.title : tab.label}
+        onclick={tab.go}
       >
-        {label}{#if key === 'discover' && followNew}<span
+        {#if style !== 'text'}<Icon name={tab.icon} size={17} />{/if}{#if named}{tab.label}{/if}{#if tab.count}<span
             class="tab-count"
-            title={`${followNew} new ${followNew === 1 ? 'release' : 'releases'} from artists you follow`}
+            title={tab.countTitle}
           >
-            {followNew > 99 ? '99+' : followNew}
+            {tab.count}
           </span>{/if}
-      </button>{/each}{#if phone}<button
-        class:selected={screen === 'phone'}
-        title="Keep music on your phone"
-        onclick={() => (screen = 'phone')}
-      >
-        Phone{#if phoneBadge}<span class="tab-count" title={phoneBadge.endsWith('%') ? 'Syncing' : 'Changes to sync'}>
-            {phoneBadge}
-          </span>{/if}
-      </button>{/if}
+      </button>{/each}
   </nav>
 
   <div class="drag-space" data-tauri-drag-region></div>
@@ -228,6 +357,17 @@
     </button><button aria-label="Close window" onclick={() => onwindow('close')}>×</button>
   </div>
 </header>
+{#if menu}<ContextMenu
+    x={menu.x}
+    y={menu.y}
+    title="Show tabs"
+    actions={choices}
+    onclose={(restore) => {
+      const origin = menu?.origin;
+      menu = null;
+      if (restore) origin?.focus();
+    }}
+  />{/if}
 
 <style>
   header {
@@ -243,7 +383,7 @@
   nav button {
     display: flex;
     align-items: center;
-    gap: 12px;
+    gap: 6px;
     text-align: left;
     background: transparent;
     color: var(--muted);
@@ -252,7 +392,6 @@
     padding: 11px;
   }
   .tab-count {
-    margin-left: -6px;
     min-width: 16px;
     padding: 1px 5px;
     border-radius: 999px;
@@ -262,6 +401,13 @@
     text-align: center;
     color: var(--on-accent);
     background: var(--accent);
+  }
+  .icon-only .tab-count {
+    position: absolute;
+    top: 3px;
+    right: 0;
+    padding: 0 4px;
+    line-height: 13px;
   }
   .search-row {
     display: flex;

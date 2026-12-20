@@ -1163,6 +1163,9 @@ details[open] > .title-icon {
   padding: 0 6px !important;
   font-size: 12px !important;
 }
+:root .titlebar nav button.icon-only {
+  padding: 0 9px !important;
+}
 :root .titlebar .collection-search {
   flex: 1;
   width: auto;
@@ -1171,11 +1174,6 @@ details[open] > .title-icon {
 }
 :root .titlebar .window-controls button {
   min-width: 32px;
-}
-@media (max-width: 600px) {
-  :root .titlebar nav button:nth-child(2) {
-    display: none;
-  }
 }
 /* Never let the title bar overflow: window controls stay pinned, the search field gives way first. */
 .titlebar nav,
