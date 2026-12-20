@@ -833,6 +833,22 @@ mod tests {
 #[cfg(test)]
 mod segment_tests {
     use super::*;
+    /// mpv answers a seek before carrying it out, and can report the end of a track before its
+    /// last position. On a busy PC a single read can land in between, so wait for the position.
+    fn reaches(p: &mut Player, range: std::ops::Range<f64>) {
+        let until = Instant::now() + Duration::from_secs(10);
+        loop {
+            let position = p.snapshot().unwrap().position;
+            if range.contains(&position) {
+                return;
+            }
+            assert!(
+                Instant::now() < until,
+                "position stayed at {position}, not in {range:?}"
+            );
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    }
     /// A CUE track plays a slice of its file: the player must report time and length from the
     /// slice's own start, seek inside it, and run off its end.
     #[test]
@@ -871,8 +887,7 @@ mod segment_tests {
             s.position
         );
         p.seek(1.).unwrap();
-        let s = p.snapshot().unwrap();
-        assert!((s.position - 1.).abs() < 0.2, "position {}", s.position);
+        reaches(&mut p, 0.8..1.2);
         assert!(p.seek(3.5).is_err(), "seeking past the segment is refused");
         // Playing to the end of the slice ends the track although the file goes on.
         p.seek(2.5).unwrap();
@@ -882,12 +897,7 @@ mod segment_tests {
             assert!(Instant::now() < until, "the segment never ended");
             std::thread::sleep(Duration::from_millis(50));
         }
-        let s = p.snapshot().unwrap();
-        assert!(
-            s.position <= 3.0 + 1e-9 && s.position > 2.8,
-            "ended at {}",
-            s.position
-        );
+        reaches(&mut p, 2.8..3.0 + 1e-9);
         // Consecutive CUE tracks join: once mpv moves to the queued slice, it becomes the current one.
         p.load_with_rate(&path, Some((0., 2.)), None, None).unwrap();
         p.pause(false).unwrap();
