@@ -2,7 +2,7 @@
 
 What Selecta can do and where to find it. To install it, see the [README](../../README.md#install). For every rule and edge case, see the detailed notes in [FEATURES](FEATURES.md).
 
-[Rediscover your library](#rediscover-your-library) · [Playlists](#playlists) · [Discover](#discover) · [Make it yours](#make-it-yours) · [Queue and playback](#queue-and-playback) · [Sound](#sound) · [Theater and lyrics](#theater-and-lyrics) · [Stats](#stats) · [Looking after your files](#looking-after-your-files) · [What goes online](#what-goes-online)
+[Rediscover your library](#rediscover-your-library) · [Playlists](#playlists) · [Discover](#discover) · [Your phone](#your-phone) · [Make it yours](#make-it-yours) · [Queue and playback](#queue-and-playback) · [Sound](#sound) · [Theater and lyrics](#theater-and-lyrics) · [Stats](#stats) · [Looking after your files](#looking-after-your-files) · [What goes online](#what-goes-online)
 
 ## Rediscover your library
 
@@ -62,6 +62,23 @@ Ready-made ideas: Recently added, Forgotten favourites, On repeat, Never played,
 - **Wishlist** keeps finds for later, and each release opens in the store you choose.
 
 AI needs a provider, set in **Settings › AI providers**: Gemini, OpenAI, Anthropic, OpenRouter, Mistral, Groq, DeepSeek or xAI with your own key, or Ollama and LM Studio on your own PC.
+
+## Your phone
+
+Keep the music you choose on an Android phone, over its USB cable. Nothing to install on the phone.
+
+1. Plug the phone in, unlock it and choose **File transfer** in its USB notification. A **Phone** tab appears.
+2. Tick **Liked tracks** and playlists. **Genre, artist or album** adds anything else.
+3. Click **Sync**.
+
+Next time, Selecta works out what changed. **See changes** lists the songs to add, update and remove before you sync.
+
+- **Format**: lossless music becomes Opus at 128 kbps unless you pick Ogg Vorbis, MP3, AAC or the original files. MP3s and other compressed files are copied as they are.
+- **Storage and folder**: internal storage or SD card, in `Music/Selecta` or a folder you choose. Other files there are never touched.
+- **Playlists** go along as M3U8 files, for music apps that read them.
+- **Stop or unplug** whenever you like. The next sync continues where it left off.
+
+Some phones take a few minutes over the first removal after being plugged in. Every detail is in the [phone notes](features/phone.md).
 
 ## Make it yours
 

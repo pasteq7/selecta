@@ -49,6 +49,12 @@ Pick a genre, playlist or folder you own and get albums in the same spirit, from
 
 <sub>AI suggestions use your own provider, or a local model with Ollama or LM Studio. The page shows what will be sent before you ask.</sub>
 
+## Take it with you
+
+Plug in an Android phone and tick what you want on it: liked tracks, playlists, or any genre, artist or album. One click copies it, and the next sync only adds what's new and removes what you no longer want.
+
+Lossless files can be converted on the way to take less space, and your playlists show up in music apps that read M3U8 files. Selecta only ever changes or removes files it copied itself. [More about phone sync](docs/product/TOUR.md#your-phone)
+
 ## Make it yours
 
 The same library, four ways. Move the sidebar to any side or hide it, choose how titles show, and set the size, spacing and corners of the covers.
