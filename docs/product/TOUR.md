@@ -67,6 +67,8 @@ AI needs a provider, set in **Settings › AI providers**: Gemini, OpenAI, Anthr
 
 Keep the music you choose on an Android phone, over its USB cable. Nothing to install on the phone.
 
+![The Phone page: a connected phone with 47 songs chosen, 4 of them to add, and the liked tracks and playlists to tick beside it](../images/phone.jpg)
+
 1. Plug the phone in, unlock it and choose **File transfer** in its USB notification. A **Phone** tab appears.
 2. Tick **Liked tracks** and playlists. **Genre, artist or album** adds anything else.
 3. Click **Sync**.
