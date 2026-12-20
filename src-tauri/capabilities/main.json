@@ -47,6 +47,8 @@
     "allow-enqueue-track",
     "allow-transfer-status",
     "allow-transfer-action",
+    "allow-device-status",
+    "allow-device-action",
     "core:window:allow-minimize",
     "core:window:allow-toggle-maximize",
     "core:window:allow-close",

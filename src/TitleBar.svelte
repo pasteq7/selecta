@@ -12,6 +12,8 @@
     playlistOpen,
     activities,
     followNew = 0,
+    phone = false,
+    phoneBadge = '',
     found = '',
     actionable = false,
     onsearch,
@@ -33,6 +35,10 @@
     activities: number;
     /** New releases from followed artists, shown on the Discover tab. */
     followNew?: number;
+    /** Whether a phone was ever connected; without one there is no Phone tab. */
+    phone?: boolean;
+    /** Changes waiting for the phone, or how far its sync is. */
+    phoneBadge?: string;
     /** What the search finds, said short ("42 tracks · 6 albums"); empty while it looks. */
     found?: string;
     /** Whether there are results for Enter to play. */
@@ -139,7 +145,15 @@
           >
             {followNew > 99 ? '99+' : followNew}
           </span>{/if}
-      </button>{/each}
+      </button>{/each}{#if phone}<button
+        class:selected={screen === 'phone'}
+        title="Keep music on your phone"
+        onclick={() => (screen = 'phone')}
+      >
+        Phone{#if phoneBadge}<span class="tab-count" title={phoneBadge.endsWith('%') ? 'Syncing' : 'Changes to sync'}>
+            {phoneBadge}
+          </span>{/if}
+      </button>{/if}
   </nav>
 
   <div class="drag-space" data-tauri-drag-region></div>

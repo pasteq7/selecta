@@ -21,6 +21,8 @@ use std::{
 pub const PLAYER_STATUS: &str = "player-status";
 pub const LIBRARY_CHANGED: &str = "library-changed";
 pub const TRANSFERS_CHANGED: &str = "transfers-changed";
+/// Sent by `device::service` itself.
+pub const DEVICES_CHANGED: &str = "devices-changed";
 /// How often the worker compares the watched state while a window is visible.
 const TICK: Duration = Duration::from_millis(250);
 
@@ -102,6 +104,7 @@ impl Push {
                 if push.resend_changes.swap(false, Ordering::Relaxed) {
                     push.emit(LIBRARY_CHANGED, ());
                     push.emit(TRANSFERS_CHANGED, ());
+                    push.emit(DEVICES_CHANGED, ());
                 }
                 if db.is_none() {
                     db = lib.connect().ok();

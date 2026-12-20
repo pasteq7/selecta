@@ -5,6 +5,7 @@ import { listen } from '@tauri-apps/api/event';
 export const PLAYER_STATUS = 'player-status';
 export const LIBRARY_CHANGED = 'library-changed';
 export const TRANSFERS_CHANGED = 'transfers-changed';
+export const DEVICES_CHANGED = 'devices-changed';
 
 /** Tells Rust whether this window is visible, now and on every change; Rust pushes nothing while hidden. */
 export function watchVisibility(): () => void {

@@ -9,6 +9,8 @@ const COMMANDS: &[&str] = &[
     "discovery_action",
     "transfer_status",
     "transfer_action",
+    "device_status",
+    "device_action",
     "enqueue_track",
     "library_roots",
     "choose_music_root",

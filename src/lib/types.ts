@@ -368,5 +368,5 @@ export type Playlist = {
 };
 
 export type ViewMode = 'full' | 'theater';
-export type Screen = 'library' | 'playlists' | 'recent' | 'stats' | 'discovery';
+export type Screen = 'library' | 'playlists' | 'recent' | 'stats' | 'discovery' | 'phone';
 export type DiscoveryTab = 'discover' | 'wishlist';

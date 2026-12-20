@@ -22,12 +22,14 @@
   import PlaylistMaker from './PlaylistMaker.svelte';
   import Recent from './Recent.svelte';
   import Stats from './Stats.svelte';
+  import Phone from './Phone.svelte';
   import Recap, { type RecapPeriod } from './Recap.svelte';
   import TitleBar from './TitleBar.svelte';
   import StatusBanners from './StatusBanners.svelte';
   import Toasts from './Toasts.svelte';
   import { showToast } from './lib/toast.svelte';
   import { announceUpdates } from './lib/updates';
+  import { badge, phone, watchPhone } from './lib/phone.svelte';
   import PlaylistHeader from './PlaylistHeader.svelte';
   import CoverPicker from './CoverPicker.svelte';
   import { coverChoices, isSmart } from './lib/playlistCover.svelte';
@@ -211,6 +213,7 @@
     const unicon = followThemeIcon();
     const unupdates = announceUpdates();
     const unpush = onPush(LIBRARY_CHANGED, () => void poll());
+    const unphone = watchPhone();
     const shown = () => !document.hidden && void poll();
     document.addEventListener('visibilitychange', shown);
     // Closing the window: keep exactly where the open playlist is for the next launch.
@@ -233,6 +236,7 @@
       unicon();
       unupdates();
       unpush();
+      unphone();
       document.removeEventListener('visibilitychange', shown);
       window.removeEventListener('pagehide', leaving);
       leaving();
@@ -429,6 +433,8 @@
   bind:screen={lib.screen}
   bind:discoveryTab={lib.discoveryTab}
   followNew={lib.discoveryFollowNew}
+  phone={!!(phone.status?.targets.length || phone.status?.locked.length)}
+  phoneBadge={badge()}
   bind:search={lib.search}
   bind:activityOpen={lib.activityOpen}
   bind:librarySearch={lib.librarySearch}
@@ -744,6 +750,10 @@
           onsave={saveTop}
           onrecap={(p) => (recap = p)}
         />
+      </div>
+    {:else if lib.screen === 'phone'}
+      <div class="screen">
+        <Phone />
       </div>
     {/if}
     <div class="discovery-host" class:inactive={lib.screen != 'discovery'}>

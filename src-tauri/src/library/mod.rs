@@ -201,6 +201,7 @@ impl Library {
         loudness::initialize(&db)?;
         mixes::initialize(&db)?;
         smart::initialize(&db)?;
+        crate::device::store::initialize(&db)?;
         let mut db = db;
         schema::migrate(&mut db)?;
         let now = std::time::SystemTime::now()

@@ -53,6 +53,13 @@ Settings › Storage (`storage.rs`) measures the profile, keeps the rebuildable 
 - Indexing after an import visits only verified publications and never prunes unvisited tracks.
 - External commands launch directly, never through a shell: the command line is parsed with `CommandLineToArgvW`, executables are resolved to validated paths when saved, and runs are FIFO with bounded sanitized output, no stdin and process-tree cancellation.
 
+## Phone sync (`device/`)
+
+- `service` owns one worker that does everything touching a phone, so looking, comparing and syncing never overlap. The commands (`device_status`, `device_action`) only read or change its state; it emits `devices-changed` itself.
+- `select` turns the sources into one track list, `compare` plans without side effects, `convert` makes files in `<profile>/device-staging`, `sync` copies from several conversions at once through one device thread. `device_files` records each file before its copy starts, so a half-written file is known to be Selecta's. Its paths start at the storage, so files stay known after another folder is chosen. `lists` makes the playlist files, recorded in the same table under an id of 0 (liked tracks) or minus the playlist's.
+- `wpd` holds the Windows portable device calls; `phone` runs them on their own thread with time limits and reconnects after any error. `watch` uses `CM_Register_Notification`.
+- `Target` and `Ports` are the seams for tests, which sync to a plain folder. Checks with a real phone are the ignored tests in `phone_tests.rs`.
+
 ## Discover and privacy (`discovery/`)
 
 - Network use is explicit and limited to fixed, allowlisted endpoints (catalog, lyrics and popularity lookups, updates, ListenBrainz, the user's chosen AI provider, loopback-only Ollama and LM Studio). Redirects and proxies are not followed.

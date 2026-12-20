@@ -130,6 +130,18 @@ fn write_one(lib: &Library, db: &Connection, id: i64, e: &Edits) -> Result<()> {
     write_file(&lib.profile.join("tag-backups"), id, &path, e)
 }
 
+/// Writes a track's edits that only Selecta holds into a copy of its file.
+pub(crate) fn edit_copy(db: &Connection, id: i64, copy: &Path) -> Result<()> {
+    let e = personal::edits(db, id)?;
+    if !has_fields(&e) {
+        return Ok(());
+    }
+    let backups = copy.with_extension("tag-backup");
+    let written = write_file(&backups, id, copy, &e);
+    let _ = std::fs::remove_dir_all(backups);
+    written
+}
+
 /// Writes the edits into one file, with a backup in `folder` until they have been read back.
 fn write_file(folder: &Path, id: i64, path: &Path, e: &Edits) -> Result<()> {
     let mut tag = Native::read(path).map_err(|m| friendly(&m))?;

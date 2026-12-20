@@ -5,6 +5,7 @@ mod artwork_scenario;
 mod collection_api;
 #[cfg(all(windows, debug_assertions))]
 mod crash_trace;
+mod device;
 mod discovery;
 mod equalizer;
 #[cfg(test)]
@@ -159,6 +160,8 @@ fn handler() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static {
         library_api::locate_track,
         transfer::api::transfer_status,
         transfer::api::transfer_action,
+        device::api::device_status,
+        device::api::device_action,
         discovery::api::discovery_status,
         discovery::api::discovery_action,
         updates::update_status,
@@ -244,6 +247,8 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     let discoveries = discovery::Service::new(runtime.lib.clone())?;
     let storage = storage::Service::new(&profile.root, storage_layout, runtime.lib.clone());
     discoveries.watch_followed();
+    let devices =
+        device::service::Service::start(runtime.lib.clone(), binary, runtime.push.clone());
     let shared = Arc::new(Mutex::new(Backend { profile }));
     let window_store = Arc::new(window_state::Store::open(&profile_root));
     let (track_store, setup_store, exit_store) =
@@ -284,6 +289,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         .manage(hotkeys)
         .manage(runtime)
         .manage(transfers)
+        .manage(devices)
         .manage(discoveries)
         .manage(updates)
         .manage(storage);
@@ -367,6 +373,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             app.state::<Arc<hotkeys::Service>>().shutdown();
             app.state::<library_api::Runtime>().shutdown();
             app.state::<Arc<transfer::Service>>().shutdown();
+            app.state::<Arc<device::service::Service>>().shutdown();
             app.state::<Arc<discovery::Service>>().shutdown();
             // Last, with playback stopped: a downloaded update installs now.
             app.state::<Arc<updates::Service>>().install_pending();
