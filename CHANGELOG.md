@@ -13,6 +13,10 @@ Leave out empty groups. One user-visible change per line, written for users; the
 
 ## [Unreleased]
 
+### Fixed
+
+- Tooltips no longer keep showing old text, such as the last copied song on the Phone page after a sync is done.
+
 ## [0.6.0] - 2026-12-20
 
 ### Added

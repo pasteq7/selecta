@@ -1,6 +1,6 @@
 // Styled tooltips for every `title` inside a node (delegated, so Svelte can keep updating titles).
-// The native title moves to data-tip on first hover so the browser's own tooltip never shows; when
-// Svelte sets a new title it is picked up on the next hover.
+// The native title moves to data-tip on first hover so the browser's own tooltip never shows. An empty title stays
+// behind: once Svelte sets or removes it, the text in data-tip is out of date and goes.
 // data-tip-clipped makes a tooltip that only stands in for cut-off text: it shows only while that text is truncated
 // or hidden. Its value is a selector for the text inside the element; left empty, the element itself is the text.
 let tip: HTMLDivElement | null = null;
@@ -20,11 +20,24 @@ function element() {
   return tip;
 }
 
+const changes = new MutationObserver(forget);
+function forget(records: MutationRecord[]) {
+  for (const { target } of records) {
+    if (!(target instanceof HTMLElement)) continue;
+    delete target.dataset.tip;
+    if (target === current && !target.title) hide();
+  }
+}
+
 function textOf(target: HTMLElement) {
   const title = target.getAttribute('title');
   if (title) {
+    forget(changes.takeRecords());
     target.dataset.tip = title;
-    target.removeAttribute('title');
+    target.title = '';
+    // Only changes made by others count.
+    changes.takeRecords();
+    changes.observe(target, { attributeFilter: ['title'] });
   }
   return target.dataset.tip ?? '';
 }
