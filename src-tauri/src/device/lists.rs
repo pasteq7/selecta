@@ -1,6 +1,6 @@
 //! The playlist files that go with the music: one M3U8 for each chosen playlist and for the liked
-//! tracks, in a `Playlists` folder beside the artists' folders. Genres and artists need none,
-//! since players find those in the tags.
+//! tracks, in a `Playlists` folder beside the artists' folders. The rest needs none,
+//! since players find it in the tags.
 use super::{
     compare::key,
     select::{component, stamp, Tags, Wanted},
@@ -37,7 +37,10 @@ pub fn chosen(db: &Connection, settings: &Settings) -> Result<Vec<List>> {
                 let Some(name) = name else { continue };
                 (-id, name, "SELECT t.id FROM playlist_tracks p JOIN library_tracks t ON t.id=p.track_id WHERE p.playlist_id=-?1 AND t.removed=0 ORDER BY p.position")
             }
-            Source::Genre { .. } | Source::Artist { .. } | Source::Album { .. } => continue,
+            Source::Library
+            | Source::Genre { .. }
+            | Source::Artist { .. }
+            | Source::Album { .. } => continue,
         };
         if lists.iter().any(|l| l.id == id) {
             continue;

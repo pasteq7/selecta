@@ -70,7 +70,7 @@ Keep the music you choose on an Android phone, over its USB cable. Nothing to in
 ![The Phone page: a connected phone with 2,206 songs chosen, 75 of them to add, and the liked tracks and playlists to tick beside it](../images/phone.jpg)
 
 1. Plug the phone in, unlock it and choose **File transfer** in its USB notification. A **Phone** tab appears.
-2. Tick **Liked tracks** and playlists. **Genre, artist or album** adds anything else.
+2. Tick **Liked tracks** and playlists. **Genre, artist or album** adds anything else, up to the entire library.
 3. Click **Sync**.
 
 Next time, Selecta works out what changed. **See changes** lists the songs to add, update and remove before you sync.

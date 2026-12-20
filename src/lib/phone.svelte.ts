@@ -8,20 +8,23 @@ import { showToast } from './toast.svelte';
 import { message } from './types';
 
 export type Source =
+  | { kind: 'library' }
   | { kind: 'liked' }
   | { kind: 'playlist'; id: number }
   | { kind: 'genre' | 'artist'; name: string }
   | { kind: 'album'; key: string; name: string; artist: string };
 export const sourceKey = (s: Source) =>
-  s.kind === 'liked'
-    ? 'liked'
+  s.kind === 'library' || s.kind === 'liked'
+    ? s.kind
     : `${s.kind}:${s.kind === 'playlist' ? s.id : s.kind === 'album' ? s.key : s.name.toLowerCase()}`;
 export const sourceName = (s: Source) =>
-  s.kind === 'liked'
-    ? 'Liked tracks'
-    : s.kind === 'playlist'
-      ? (lib.playlists.find((p) => p.id === s.id)?.name ?? 'Deleted playlist')
-      : s.name || `Unknown ${s.kind}`;
+  s.kind === 'library'
+    ? 'Entire library'
+    : s.kind === 'liked'
+      ? 'Liked tracks'
+      : s.kind === 'playlist'
+        ? (lib.playlists.find((p) => p.id === s.id)?.name ?? 'Deleted playlist')
+        : s.name || `Unknown ${s.kind}`;
 /** What tells a genre, artist or album apart from a playlist of the same name. */
 export const sourceTag = (s: Source) =>
   s.kind === 'genre' ? 'Genre' : s.kind === 'artist' ? 'Artist' : s.kind === 'album' ? `Album by ${s.artist}` : '';

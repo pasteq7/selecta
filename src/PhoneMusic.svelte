@@ -22,7 +22,8 @@
   // What was ticked when the page opened comes first, so rows never move under the pointer.
   const first = untrack(() => new Set(sources.map(sourceKey)));
   const playlists = $derived<Source[]>(lib.playlists.map((p) => ({ kind: 'playlist', id: p.id })));
-  // Genres, artists and albums, and playlists that are gone. Unticked ones stay until the page is opened again.
+  // The entire library, genres, artists and albums, and playlists that are gone. Unticked ones stay until the page is
+  // opened again.
   let others = $state<Source[]>([]);
   $effect.pre(() => {
     const listed = new Set(lib.playlists.map((p) => `playlist:${p.id}`));
@@ -40,10 +41,11 @@
     ...playlists.filter((p) => !first.has(sourceKey(p))),
   ]);
 
+  const library: Source = { kind: 'library' };
   // Playlists know how many songs they have; the rest is counted.
   let counts = $state<Record<string, number>>({});
   async function count() {
-    const rows = [{ kind: 'liked' } as Source, ...$state.snapshot(others)];
+    const rows: Source[] = [{ kind: 'liked' }, library, ...$state.snapshot(others).filter((s) => s.kind !== 'library')];
     try {
       const found = await act<number[]>('count', { sources: rows });
       counts = Object.fromEntries(rows.map((s, i) => [sourceKey(s), found[i]]));
@@ -169,7 +171,10 @@
         />
       </div>
       <div class="rows">
-        {#if picking}{#each kinds as [key, name] (key)}<button class="row kind" onclick={() => open(key)}>
+        {#if picking}{@render row(library, songs(library))}{#each kinds as [key, name] (key)}<button
+              class="row kind"
+              onclick={() => open(key)}
+            >
               {name}<Icon name="forward" size={16} />
             </button>{/each}{:else}
           {#each found as { source, count } (sourceKey(source))}{@render row(source, count)}{/each}

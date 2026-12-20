@@ -80,6 +80,7 @@ pub fn refresh(lib: &Library, settings: &Settings) -> Result<()> {
 fn filters(db: &Connection, source: &Source) -> Result<Vec<query::Filter>> {
     let mut filter = query::Filter::default();
     match source {
+        Source::Library => {}
         Source::Liked => filter.favorites_only = true,
         Source::Playlist { id } => filter.playlist_id = Some(*id),
         Source::Genre { name } => filter.genres = vec![name.clone()],

@@ -14,12 +14,12 @@ Keeps chosen music on an Android phone (or another MTP device) connected by USB.
 - The phone is drawn in the middle, with a cable to the player. Its ring shows how full the storage will be after the sync: other files, Selecta's music, and what is added. Below it are the sizes of the other files and Selecta's music, and the space left free. During a sync it shows how far it is, and the cable moves. Without a phone its outline is dashed and the cable is out.
 - The button at the bottom of the phone syncs, stops a sync, or is a check mark when everything is up to date. It is hidden when the music does not fit.
 - On the left are the storage (with when it was last synced, and Refresh), the format (with the average size of a song) and the folder. Each opens when clicked.
-- On the right is the music: liked tracks and playlists to tick, the ones already ticked first. Genre, artist or album opens a search over all three, or lists one of them, liked and most played first. What is ticked there joins the list. Unticked again, it stays there until the page is opened anew.
+- On the right is the music: liked tracks and playlists to tick, the ones already ticked first. Genre, artist or album opens a search over all three, or lists one of them, liked and most played first. Entire library is there too, above them. What is ticked there joins the list. Unticked again, it stays there until the page is opened anew.
 - See changes lists the songs a sync adds, moves, updates and removes. After a sync, See which songs lists the ones that could not be copied, and why.
 
 ## What is kept on the phone
 
-- Sources are liked tracks, playlists (smart ones and mood mixes too, refreshed as when opened), genres, artists and albums. A track in several sources is copied once and stays while any source has it.
+- Sources are the entire library, liked tracks, playlists (smart ones and mood mixes too, refreshed as when opened), genres, artists and albums. A track in several sources is copied once and stays while any source has it.
 - An album is remembered as one release. When its folder, year or edition changes, the albums with the same title and artist take its place, so it does not leave the phone.
 - Lossless music is converted with the bundled mpv: Opus (default, 128 kbps), Ogg Vorbis, MP3 or AAC. Compressed files are copied as they are unless Convert compressed files too is on. Original files copies everything unchanged.
 - Files go to `Artist/Album/01 - Title` in the chosen folder, with tags and cover from the library, including edits only Selecta has. The folder is made with the first copy, so looking writes nothing.
@@ -36,7 +36,7 @@ Keeps chosen music on an Android phone (or another MTP device) connected by USB.
 - Each ticked playlist, and Liked tracks, also gets a playlist file in a `Playlists` folder beside the artists' folders. Music apps that read M3U8 files show it as a playlist. The songs themselves are copied once, however many playlists they are in.
 - A file lists its songs in playlist order, with paths relative to itself. Songs that are not on the phone are left out until they are.
 - Changing, renaming or unticking a playlist updates or removes only its file. A playlist changed on the phone gets Selecta's version back with the next sync.
-- Genres, artists and albums get no file: music apps find those in the tags.
+- The entire library, genres, artists and albums get no file: music apps find those in the tags.
 - The music app must be allowed to look in the chosen folder.
 
 ## Syncing

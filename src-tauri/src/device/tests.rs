@@ -686,6 +686,14 @@ fn a_track_stays_while_any_source_has_it() {
         name: "AC/DC".into(),
     };
     assert_eq!(titles(vec![artist]), "Song 1,Song 2,Song 3,Song 4");
+    // The entire library has each song once, whatever else is chosen, and only what is still there.
+    assert_eq!(
+        titles(vec![Source::Library, Source::Liked]),
+        "Song 1,Song 2,Song 3,Song 4"
+    );
+    setup.sql("UPDATE library_tracks SET removed=1 WHERE title='Song 4'");
+    assert_eq!(titles(vec![Source::Library]), "Song 1,Song 2,Song 3");
+    assert_eq!(select::count(&db, &[Source::Library]).unwrap(), [3]);
 }
 
 #[test]

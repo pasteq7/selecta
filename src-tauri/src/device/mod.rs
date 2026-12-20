@@ -33,6 +33,8 @@ use std::path::Path;
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
 #[serde(tag = "kind", rename_all = "camelCase", deny_unknown_fields)]
 pub enum Source {
+    /// Every track, also those added later.
+    Library,
     Liked,
     Playlist {
         id: i64,

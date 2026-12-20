@@ -13,6 +13,10 @@ Leave out empty groups. One user-visible change per line, written for users; the
 
 ## [Unreleased]
 
+### Added
+
+- Keep the entire library on a phone: tick it on the Phone page under Genre, artist or album.
+
 ### Changed
 
 - The Phone page shows how much space is free, what Selecta and other files take, and the average size of a song.
