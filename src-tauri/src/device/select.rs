@@ -1,6 +1,6 @@
 //! The tracks a device should hold, with the name and content each file should have.
 use super::*;
-use crate::library::{mixes, query, smart, Library};
+use crate::library::{choices, mixes, query, smart, Library};
 use rusqlite::{params_from_iter, Connection};
 use sha2::{Digest, Sha256};
 use std::collections::HashMap;
@@ -76,15 +76,44 @@ pub fn refresh(lib: &Library, settings: &Settings) -> Result<()> {
     Ok(())
 }
 
-fn filter(source: &Source) -> query::Filter {
+/// What a source stands for in the library now. Only a deleted album is nothing at all.
+fn filters(db: &Connection, source: &Source) -> Result<Vec<query::Filter>> {
     let mut filter = query::Filter::default();
     match source {
         Source::Liked => filter.favorites_only = true,
         Source::Playlist { id } => filter.playlist_id = Some(*id),
         Source::Genre { name } => filter.genres = vec![name.clone()],
         Source::Artist { name } => filter.artists = vec![name.clone()],
+        Source::Album { key, .. } => {
+            let album = |key| query::Filter {
+                group: Some(query::GroupFilter::Album { key }),
+                ..query::Filter::default()
+            };
+            return Ok(choices::album_keys(db, key)?
+                .into_iter()
+                .map(album)
+                .collect());
+        }
     }
-    filter
+    Ok(vec![filter])
+}
+
+/// How many tracks each of the sources has.
+pub fn count(db: &Connection, sources: &[Source]) -> Result<Vec<i64>> {
+    let count = |source: &Source| {
+        filters(db, source)?.iter().try_fold(0, |sum, filter| {
+            let predicate = query::predicate(db, filter)?;
+            let sql = format!(
+                "SELECT count(*) FROM library_tracks t WHERE {}",
+                predicate.sql
+            );
+            let tracks: i64 = db
+                .query_row(&sql, params_from_iter(&predicate.values), |r| r.get(0))
+                .map_err(err)?;
+            Ok(sum + tracks)
+        })
+    };
+    sources.iter().map(count).collect()
 }
 
 /// Every track the sources contain, once, by id.
@@ -92,9 +121,11 @@ pub fn wanted(db: &Connection, settings: &Settings) -> Result<Vec<Wanted>> {
     settings.check()?;
     let (mut clauses, mut values) = (Vec::new(), Vec::new());
     for source in &settings.sources {
-        let predicate = query::predicate(db, &filter(source))?;
-        clauses.push(format!("({})", predicate.sql));
-        values.extend(predicate.values);
+        for filter in filters(db, source)? {
+            let predicate = query::predicate(db, &filter)?;
+            clauses.push(format!("({})", predicate.sql));
+            values.extend(predicate.values);
+        }
     }
     if clauses.is_empty() {
         return Ok(Vec::new());

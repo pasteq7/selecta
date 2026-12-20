@@ -687,3 +687,60 @@ fn a_track_stays_while_any_source_has_it() {
     };
     assert_eq!(titles(vec![artist]), "Song 1,Song 2,Song 3,Song 4");
 }
+
+#[test]
+fn an_album_is_found_chosen_and_kept_when_its_key_changes() {
+    use crate::library::choices::{find, Kind};
+    let setup = Setup::new("album", songs);
+    let names = |of, text: &str| -> Vec<(Kind, String, i64)> {
+        let found = find(&setup.lib, of, text, 0).unwrap();
+        found
+            .into_iter()
+            .map(|c| (c.kind, c.name, c.tracks))
+            .collect()
+    };
+    let album = (Kind::Album, "Été".to_owned(), 4);
+    let artist = (Kind::Artist, "AC/DC".to_owned(), 4);
+    let genre = (Kind::Genre, "Rock".to_owned(), 4);
+    assert_eq!(
+        names(None, ""),
+        [genre.clone(), artist.clone(), album.clone()]
+    );
+    assert_eq!(names(Some(Kind::Album), ""), std::slice::from_ref(&album));
+    assert_eq!(names(None, "ete"), std::slice::from_ref(&album));
+    assert_eq!(names(None, "roc"), [genre]);
+    // The artist's albums come after the artist.
+    assert_eq!(names(None, "dc"), [artist, album]);
+    assert!(names(None, "nobody").is_empty());
+    assert!(find(&setup.lib, None, "", 3).unwrap().is_empty());
+
+    let found = find(&setup.lib, Some(Kind::Album), "", 0)
+        .unwrap()
+        .remove(0);
+    assert_eq!(found.artist, "AC/DC");
+    let db = setup.lib.connect().unwrap();
+    let count = |key: &str| {
+        let source = Source::Album {
+            key: key.into(),
+            name: found.name.clone(),
+            artist: found.artist.clone(),
+        };
+        let settings = Settings {
+            sources: vec![source.clone()],
+            ..Settings::default()
+        };
+        let wanted = select::wanted(&db, &settings).unwrap().len();
+        assert_eq!(
+            select::count(&db, &[source, Source::Liked]).unwrap(),
+            [wanted as i64, 4]
+        );
+        wanted
+    };
+    assert_eq!(count(&found.key), 4);
+    // Another folder and year make another key for the same album.
+    setup.sql("UPDATE library_tracks SET album_key=json_set(album_key,'$[1]','moved','$[4]',1999)");
+    assert_eq!(count(&found.key), 4);
+    setup.sql("UPDATE library_tracks SET album_key=json_set(album_key,'$[3]','another')");
+    assert_eq!(count(&found.key), 0);
+    assert_eq!(count("not a key"), 0);
+}

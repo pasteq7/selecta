@@ -6,6 +6,7 @@ pub mod artwork_search;
 mod artwork_tests;
 #[cfg(test)]
 mod bench_tests;
+pub mod choices;
 pub mod collection;
 pub(crate) mod cue;
 pub mod dsd;

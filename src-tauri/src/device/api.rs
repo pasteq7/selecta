@@ -1,10 +1,10 @@
-//! The two commands of the Phone page. Neither waits for the phone: the service's worker does, and
+//! The commands of the Phone page. None waits for the phone: the service's worker does, and
 //! `devices-changed` says when to read the status again.
 use super::{
     service::{Change, Service, Status},
     *,
 };
-use crate::{main_caller, Fault};
+use crate::{library::choices, main_caller, Fault};
 use std::{sync::Arc, time::Duration};
 
 #[derive(Deserialize)]
@@ -36,6 +36,16 @@ pub enum Action {
         target: i64,
         change: Change,
         offset: usize,
+    },
+    /// Genres, artists and albums of the library to choose from.
+    Find {
+        of: Option<choices::Kind>,
+        text: String,
+        offset: usize,
+    },
+    /// How many songs each of these has.
+    Count {
+        sources: Vec<Source>,
     },
 }
 
@@ -73,6 +83,12 @@ pub async fn device_action(
                 offset,
             } => {
                 return serde_json::to_value(service.changes(target, change, offset)?).map_err(err)
+            }
+            Action::Find { of, text, offset } => {
+                return serde_json::to_value(service.choices(of, &text, offset)?).map_err(err)
+            }
+            Action::Count { sources } => {
+                return serde_json::to_value(service.count(&sources)?).map_err(err)
             }
         }
         Ok(serde_json::Value::Null)

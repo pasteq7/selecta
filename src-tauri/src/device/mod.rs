@@ -34,9 +34,21 @@ use std::path::Path;
 #[serde(tag = "kind", rename_all = "camelCase", deny_unknown_fields)]
 pub enum Source {
     Liked,
-    Playlist { id: i64 },
-    Genre { name: String },
-    Artist { name: String },
+    Playlist {
+        id: i64,
+    },
+    Genre {
+        name: String,
+    },
+    Artist {
+        name: String,
+    },
+    /// Named by its key; `name` and `artist` are for showing it once it is gone.
+    Album {
+        key: String,
+        name: String,
+        artist: String,
+    },
 }
 
 #[derive(Clone, Copy, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]

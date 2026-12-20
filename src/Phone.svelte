@@ -1,10 +1,11 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import Icon from './Icon.svelte';
+  import PhoneChanges from './PhoneChanges.svelte';
   import PhoneFolder from './PhoneFolder.svelte';
-  import PhoneSources from './PhoneSources.svelte';
+  import PhoneMusic from './PhoneMusic.svelte';
+  import PhoneOption from './PhoneOption.svelte';
   import {
-    act,
     attempt,
     outcome,
     pending,
@@ -12,21 +13,23 @@
     progress,
     savePhone,
     syncing,
+    type Changes,
     type Format,
     type Place,
     type Settings,
+    type SyncJob,
   } from './lib/phone.svelte';
   import { LIBRARY_CHANGED, onPush } from './lib/push';
   import { plural, size } from './lib/statsFormat';
-  import { message } from './lib/types';
-  // Keeps chosen music on a phone connected by USB: what to keep, in which format, and one button to bring it up to date.
+  // Keeps chosen music on a phone connected by USB. The phone in the middle shows how full it gets and has the one
+  // button; its settings are on its left, the music to keep is on its right.
 
-  const formats: [Format, string, number][] = [
-    ['opus', 'Opus · smallest', 128],
-    ['vorbis', 'Ogg Vorbis', 160],
-    ['mp3', 'MP3 · plays everywhere', 192],
-    ['aac', 'AAC (M4A)', 192],
-    ['original', 'Original files', 128],
+  const formats: [Format, string, string, number][] = [
+    ['opus', 'Opus', 'Opus · smallest', 128],
+    ['vorbis', 'Ogg Vorbis', 'Ogg Vorbis', 160],
+    ['mp3', 'MP3', 'MP3 · plays everywhere', 192],
+    ['aac', 'AAC', 'AAC (M4A)', 192],
+    ['original', 'Original files', 'Original files', 128],
   ];
   const bitrates = [96, 128, 160, 192, 256, 320];
 
@@ -60,66 +63,120 @@
   const change = (patch: Partial<Settings>) => {
     if (place && settings) savePhone(place.id, { ...$state.snapshot(settings), ...patch });
   };
+  const formatLine = $derived.by(() => {
+    const name = formats.find(([f]) => f === settings?.format)?.[1] ?? '';
+    return settings?.format === 'original' ? name : `${name} ${settings?.kbps} kbps`;
+  });
 
+  const here = $derived(!!place?.storage);
+  const locked = $derived(!here && !!status?.locked.length);
   const review = $derived(place?.review ?? null);
-  const changes = $derived(place?.storage ? (review?.changes ?? null) : null);
-  const checking = $derived(!!phone.unsaved || !review || review.checking);
+  const changes = $derived(here ? (review?.changes ?? null) : null);
+  const checking = $derived(here && (!!phone.unsaved || !review || review.checking));
   const waiting = $derived(pending(changes));
-  const onlyRemoves = $derived(!!changes && !changes.add && !changes.move && !changes.replace && !!changes.remove);
+  const onlyRemoves = $derived(!!changes && waiting === changes.remove);
+  const upToDate = $derived(!!changes && !busy && !checking && !waiting && !!review?.tracks && !changes.unavailable);
 
-  // How the storage will be filled after the sync, in shares of its size.
-  const space = $derived.by(() => {
+  // The ring, in hundredths of a turn from the top: the phone's storage after a sync, or how far the sync is.
+  const ring = $derived.by(() => {
     const s = place?.storage;
-    if (!s?.capacity || !changes) return null;
-    const share = (bytes: number) => Math.max(0, Math.min(100, (bytes / s.capacity) * 100));
-    return {
-      other: share(s.capacity - changes.free - changes.used),
-      kept: share(changes.used - changes.freed),
-      added: share(changes.needed),
-      after: Math.max(0, changes.free + changes.freed - changes.needed),
-      capacity: s.capacity,
-    };
+    if (busy && job) return [{ part: 'kept', from: 0, length: progress(job) * 100 }];
+    if (!s?.capacity || !changes) return [];
+    const share = (bytes: number) => Math.max(0, (bytes / s.capacity) * 100);
+    const GAP = 0.8;
+    let from = 0;
+    const parts: { part: string; from: number; length: number }[] = [];
+    for (const [part, bytes] of [
+      ['other', s.capacity - changes.free - changes.used],
+      ['kept', changes.used - changes.freed],
+      [changes.short ? 'over' : 'added', changes.needed],
+    ] as const) {
+      if (bytes <= 0) continue;
+      // However little it is, it can be seen.
+      const length = Math.min(Math.max(share(bytes), 0.7), 100 - from - GAP);
+      if (length <= 0) break;
+      parts.push({ part, from, length });
+      from += length + GAP;
+    }
+    return parts;
+  });
+  const after = (c: Changes) => Math.max(0, c.free + c.freed - c.needed);
+
+  // A job's result stays until it is put away when something was left undone.
+  const result = $derived(
+    !busy && job && job.target === place?.id && (job.state !== 'done' || job.failed.length) ? job : null
+  );
+  const left = $derived.by(() => {
+    if (!job || job.phase !== 'copying' || job.copied < 5 || !job.bytes) return '';
+    const spent = Date.now() - job.started;
+    if (spent < 8000) return '';
+    const minutes = Math.ceil(((spent / job.bytes) * Math.max(0, job.total - job.bytes)) / 60000);
+    return minutes > 1 ? `, about ${minutes} min left` : ', less than a minute left';
+  });
+  function doing(job: SyncJob): string {
+    const of = (n: number, all: number) => `${Math.min(n + 1, all).toLocaleString()} of ${all.toLocaleString()}`;
+    if (job.state === 'stopping') return 'Stopping…';
+    if (job.phase === 'comparing') return 'Reading the phone…';
+    if (job.phase === 'lists') return 'Updating playlists…';
+    if (job.phase === 'removing')
+      return `Removing ${of(job.removed, job.toRemove)}. Some phones take a few minutes for this.`;
+    return `Copying ${of(job.copied + job.failed.length, job.toCopy)}${left}`;
+  }
+  function plan(c: Changes): string {
+    const updated = c.move + c.replace;
+    const parts = (
+      [
+        [c.add, 'to add'],
+        [updated, 'to update'],
+        [c.remove, 'to remove'],
+      ] as const
+    )
+      .filter(([n]) => n)
+      .map(([n, what], i) => `${i ? n.toLocaleString() : plural(n, 'song')} ${what}`);
+    return parts.length ? parts.join(', ') : `${plural(c.lists, 'playlist')} to update`;
+  }
+  /** The one sentence on the phone. */
+  const told = $derived.by((): { text: string; bad?: boolean } => {
+    if (busy && job) return { text: doing(job) };
+    if (locked) return { text: `Unlock ${status!.locked[0]} and choose File transfer in its USB notification.` };
+    if (!place) return { text: 'Plug your phone in with its USB cable, unlock it and choose File transfer.' };
+    if (!here)
+      return { text: 'Plug the phone in, unlock it and choose File transfer. You can choose music meanwhile.' };
+    if (result) return { text: outcome(result), bad: result.state === 'failed' };
+    if (review?.error) return { text: review.error, bad: true };
+    if (!changes || !review) return { text: 'Working out what changes…' };
+    if (changes.short)
+      return { text: `${size(changes.short)} too much. Choose less music or a lower quality.`, bad: true };
+    if (!settings?.sources.length)
+      return waiting
+        ? { text: 'No music is ticked, so a sync removes everything Selecta copied here.', bad: true }
+        : { text: 'Tick the music you want on the phone.' };
+    if (waiting) return { text: `${plan(changes)}. ${size(after(changes))} stay free.` };
+    if (changes.unavailable)
+      return {
+        text: `${plural(changes.unavailable, 'song')} can't be copied now: the music folder is not available on this PC.`,
+      };
+    return review.tracks
+      ? { text: `Up to date. ${plural(review.tracks, 'song')}, ${size(changes.used)}.` }
+      : { text: 'The ticked music has no songs yet.' };
+  });
+  const syncedAt = $derived(
+    place?.synced
+      ? new Date(place.synced * 1000).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })
+      : ''
+  );
+
+  let choosing = $state(false);
+  let details = $state<'changes' | 'failed' | null>(null);
+  $effect(() => {
+    if (busy) choosing = false;
+    if (busy || (details === 'failed' && !result)) details = null;
   });
 
-  // The tracks behind a count, read when it is opened and again when the count changes.
-  type Change = 'add' | 'move' | 'replace' | 'remove' | 'lists';
-  const PAGE = 200;
-  let choosing = $state(false);
-  let open = $state<Change | null>(null);
-  let rows = $state<{ title: string; detail: string }[]>([]);
-  let listError = $state('');
-  let asked = 0;
-  async function list(next = false) {
-    const mine = ++asked;
-    if (!place || !open) return;
-    listError = '';
-    try {
-      const found = await act<typeof rows>('changes', {
-        target: place.id,
-        change: open,
-        offset: next ? rows.length : 0,
-      });
-      if (mine === asked) rows = next ? [...rows, ...found] : found;
-    } catch (e) {
-      if (mine === asked) listError = message(e);
-    }
+  function stop() {
+    // Not for the second click of a double click on Sync, which is in the same place.
+    if (job && Date.now() - job.started > 700) void attempt('cancel');
   }
-  $effect(() => {
-    void [open, place?.id, changes?.add, changes?.move, changes?.replace, changes?.remove, changes?.lists];
-    if (open && !changes?.[open]) open = null;
-    else if (open && !checking) void list();
-  });
-  const counts = $derived<[Change, number, string][]>(
-    changes
-      ? [
-          ['add', changes.add, 'to add'],
-          ['move', changes.move, 'to move'],
-          ['replace', changes.replace, 'to update'],
-          ['remove', changes.remove, 'to remove'],
-          ['lists', changes.lists, changes.lists === 1 ? 'playlist' : 'playlists'],
-        ]
-      : []
-  );
 
   // A storage not looked at since Selecta started has no count yet.
   $effect(() => {
@@ -139,19 +196,6 @@
       unpush();
     };
   });
-
-  const left = $derived.by(() => {
-    if (!job || job.phase !== 'copying' || job.copied < 5 || !job.bytes) return '';
-    const spent = Date.now() - job.started;
-    if (spent < 8000) return '';
-    const minutes = Math.ceil(((spent / job.bytes) * Math.max(0, job.total - job.bytes)) / 60000);
-    return minutes > 1 ? `about ${minutes} min left` : 'less than a minute left';
-  });
-  const syncedAt = $derived(
-    place?.synced
-      ? new Date(place.synced * 1000).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })
-      : ''
-  );
 </script>
 
 {#if choosing && place && settings && !busy}<PhoneFolder
@@ -160,75 +204,82 @@
     onchoose={(folder) => change({ folder })}
     onclose={() => (choosing = false)}
   />{/if}
+{#if details === 'changes' && place && changes}<PhoneChanges
+    target={place.id}
+    {changes}
+    onclose={() => (details = null)}
+  />{:else if details === 'failed' && result}<PhoneChanges
+    failed={result.failed}
+    onclose={() => (details = null)}
+  />{/if}
+
 <section class="phone">
   <div class="page">
-    <header class="heading">
-      <div>
-        <h1>{place?.phone ?? status?.locked[0] ?? 'Phone'}</h1>
-        <p class="state" role="status">
-          <span class="dot" class:on={!!place?.storage} aria-hidden="true"></span>
-          {#if place?.storage}Connected{:else if status?.locked.length}Connected, but locked{:else}Not connected{/if}
-          {#if syncedAt}<span class="muted">· Last synced {syncedAt}</span>{/if}
-        </p>
-      </div>
-      <div class="tools">
-        {#if places.length > 1}<div class="places" role="group" aria-label="Storage">
-            {#each places as p (p.id)}<button
-                aria-pressed={p.id === place?.id}
-                disabled={busy}
-                title={p.storage ? `${size(p.storage.free)} free` : 'Not connected'}
-                onclick={() => pick(p.id)}
-              >
-                {phones > 1 ? `${p.phone} · ${p.label}` : p.label}
-              </button>{/each}
-          </div>{/if}
-        <button
-          class="secondary again"
-          disabled={busy || status?.looking}
-          title="Look for the phone and read its files again"
-          onclick={() => void attempt('look')}
-        >
-          <Icon name="refresh" size={14} />{status?.looking ? 'Looking…' : 'Refresh'}
-        </button>
-      </div>
-    </header>
-
-    {#if !place?.storage}<p class="hint">
-        {#if status?.locked.length}Unlock {status.locked[0]} and choose <strong>File transfer</strong> in its USB notification.{:else}Plug
-          the phone in with its USB cable, unlock it and choose <strong>File transfer</strong>.{/if}
-        {#if place}You can choose music meanwhile.{/if}
-      </p>{/if}
-
-    {#if place && settings}<div class="columns">
-        <PhoneSources sources={settings.sources} disabled={busy} onchange={(sources) => change({ sources })} />
-
-        <div class="side">
-          <section class="card" aria-labelledby="phone-format">
-            <h2 id="phone-format">Format</h2>
-            <div class="fields">
-              <select
-                aria-label="Format"
+    <section class="about" aria-label="Phone">
+      {#if place || locked}<h1>
+          <span
+            class="dot"
+            class:on={here}
+            role="img"
+            aria-label={here ? 'Connected' : locked ? 'Connected, but locked' : 'Not connected'}
+            title={here ? 'Connected' : locked ? 'Connected, but locked' : 'Not connected'}
+          ></span><span class="device">{place?.phone ?? status?.locked[0]}</span>
+        </h1>{/if}
+      {#if place && settings}
+        <PhoneOption text={place.label} label="Storage">
+          {#snippet children(close)}
+            {#if places.length > 1}<div class="places" role="radiogroup" aria-label="Storage">
+                {#each places as p (p.id)}<button
+                    role="radio"
+                    aria-checked={p.id === place.id}
+                    disabled={busy}
+                    onclick={() => {
+                      pick(p.id);
+                      close();
+                    }}
+                  >
+                    <span>{phones > 1 ? `${p.phone} · ${p.label}` : p.label}</span><small>
+                      {p.storage ? `${size(p.storage.free)} free` : 'Not connected'}
+                    </small>
+                  </button>{/each}
+              </div>{/if}
+            <p class="note">{syncedAt ? `Last synced ${syncedAt}` : 'Not synced yet'}</p>
+            <button
+              class="secondary again"
+              disabled={busy || status?.looking}
+              title="Look for the phone and read its files again"
+              onclick={() => void attempt('look')}
+            >
+              <Icon name="refresh" size={14} />{status?.looking ? 'Looking…' : 'Refresh'}
+            </button>
+          {/snippet}
+        </PhoneOption>
+        <PhoneOption text={formatLine} label="Format">
+          {#snippet children()}
+            <label class="field">
+              Format<select
                 disabled={busy}
                 value={settings.format}
                 onchange={(e) => {
                   const format = e.currentTarget.value as Format;
-                  change({ format, kbps: formats.find(([f]) => f === format)![2] });
+                  change({ format, kbps: formats.find(([f]) => f === format)![3] });
                 }}
               >
-                {#each formats as [value, label] (value)}<option {value}>{label}</option>{/each}
+                {#each formats as [value, , name] (value)}<option {value}>{name}</option>{/each}
               </select>
-              {#if settings.format !== 'original'}<select
-                  aria-label="Bitrate"
+            </label>
+            {#if settings.format === 'original'}<p class="note">Files are copied as they are.</p>{:else}<label
+                class="field"
+              >
+                Quality<select
                   disabled={busy}
                   value={settings.kbps}
                   onchange={(e) => change({ kbps: Number(e.currentTarget.value) })}
                 >
                   {#each bitrates as b (b)}<option value={b}>{b} kbps</option>{/each}
-                </select>{/if}
-            </div>
-            {#if settings.format === 'original'}<p class="note">Files are copied as they are.</p>{:else}<label
-                class="check"
-              >
+                </select>
+              </label>
+              <label class="check">
                 <input
                   type="checkbox"
                   disabled={busy}
@@ -239,178 +290,141 @@
                   <small>Off, MP3s and other small files are copied as they are and keep their quality.</small>
                 </span>
               </label>{/if}
-          </section>
+          {/snippet}
+        </PhoneOption>
+        <button
+          class="folder"
+          disabled={busy}
+          aria-label={`Folder: ${settings.folder}`}
+          title={settings.folder}
+          onclick={() => (choosing = true)}
+        >
+          {settings.folder}
+        </button>
+      {/if}
+    </section>
 
-          <section class="card" aria-labelledby="phone-sync" aria-busy={checking}>
-            <h2 id="phone-sync">On the phone</h2>
-            {#if review && !review.error}<p class="total">
-                <strong>{plural(review.tracks, 'song')}</strong>{#if review.tracks}&nbsp;· about {size(
-                    review.bytes
-                  )}{/if}
-              </p>{/if}
-            {#if space}<div
-                class="space"
-                role="img"
-                aria-label={`${size(space.after)} free of ${size(space.capacity)} after the sync`}
-              >
-                <i class="other" style:width={`${space.other}%`}></i><i class="kept" style:width={`${space.kept}%`}
-                ></i><i class="added" class:over={!!changes?.short} style:width={`${space.added}%`}></i>
-              </div>
-              <p class="legend">
-                <span class="other">Other files</span><span class="kept">Selecta</span>{#if changes?.needed}<span
-                    class="added"
-                  >
-                    To copy
-                  </span>{/if}<span class="after">{size(space.after)} free after</span>
-              </p>{/if}
-
-            <div class="folder">
-              <Icon name="folder" size={16} /><span title={settings.folder}>{settings.folder}</span><button
-                class="secondary"
-                disabled={busy}
-                onclick={() => (choosing = true)}
-              >
-                Change folder
-              </button>
+    <section class="middle" aria-label="Sync" aria-busy={checking}>
+      <div class="body" class:away={!here && !busy}>
+        <i class="ear" aria-hidden="true"></i>
+        <div class="screen-of">
+          <div class="ring">
+            <svg viewBox="0 0 224 224" aria-hidden="true">
+              <circle class="track" cx="112" cy="112" r="107" />
+              {#each ring as { part, from, length } (part)}<circle
+                  class="arc {part}"
+                  cx="112"
+                  cy="112"
+                  r="107"
+                  pathLength="100"
+                  stroke-dasharray="{length} 100"
+                  stroke-dashoffset={-from}
+                />{/each}
+            </svg>
+            <div class="number">
+              {#if busy && job}<strong>{Math.floor(progress(job) * 100)}%</strong><span>done</span>
+              {:else if place}<strong>{review ? review.tracks.toLocaleString() : '…'}</strong><span>
+                  {review?.tracks === 1 ? 'song' : 'songs'}
+                </span>{:else}<Icon name="library" size={64} />{/if}
             </div>
-
-            {#if busy && job}<div class="running">
-                <progress value={progress(job)} aria-label="Sync progress"></progress>
-                <p>
-                  {#if job.state === 'stopping'}<strong>Stopping…</strong>{:else if job.phase === 'comparing'}<strong>
-                      Reading the phone…
-                    </strong>{:else if job.phase === 'lists'}<strong>
-                      Updating playlists…
-                    </strong>{:else if job.phase === 'removing'}<strong>
-                      Removing {Math.min(job.removed + 1, job.toRemove).toLocaleString()} of {job.toRemove.toLocaleString()}
-                    </strong>{:else}<strong>
-                      Copying {Math.min(job.copied + job.failed.length + 1, job.toCopy).toLocaleString()} of {job.toCopy.toLocaleString()}
-                    </strong>{#if left}<span class="muted">· {left}</span>{/if}{/if}
-                </p>
-                <p class="muted last" title={job.last}>
-                  {job.phase === 'removing' || job.phase === 'lists'
-                    ? 'A phone that was just plugged in can take a few minutes for this. Leave it connected.'
-                    : job.last}
-                </p>
-                <button class="secondary" disabled={job.state === 'stopping'} onclick={() => void attempt('cancel')}>
-                  Stop
-                </button>
-              </div>{:else}
-              {#if job && job.target === place.id}<div
-                  class="result"
-                  class:bad={job.state === 'failed'}
-                  role={job.state === 'failed' ? 'alert' : 'status'}
-                >
-                  <div>
-                    <p>{outcome(job)}</p>
-                    {#if job.failed.length}<details>
-                        <summary>Songs that could not be copied</summary>
-                        <ul>
-                          {#each job.failed as [name, why], i (i)}<li>{name}<small>{why}</small></li>{/each}
-                        </ul>
-                      </details>{/if}
-                  </div>
-                  <button class="icon" aria-label="Dismiss" onclick={() => void attempt('dismiss')}>
-                    <Icon name="close" size={14} />
-                  </button>
-                </div>{/if}
-              {#if review?.error}<p class="problem" role="alert">{review.error}</p>{:else if changes}
-                {#if waiting}<div class="counts" role="group" aria-label="What a sync changes">
-                    {#each counts.filter((c) => c[1]) as [key, n, text] (key)}<button
-                        aria-expanded={open === key}
-                        onclick={() => (open = open === key ? null : key)}
-                      >
-                        <strong>{n.toLocaleString()}</strong>
-                        {text}
-                      </button>{/each}
-                  </div>
-                  {#if open}<ul class="rows">
-                      {#each rows as r, i (i)}<li>
-                          <span>{r.title}</span><small>{r.detail}</small>
-                        </li>{/each}
-                      {#if listError}<li role="alert">
-                          {listError}
-                        </li>{:else if rows.length && rows.length % PAGE === 0 && rows.length < (changes[open] ?? 0)}<li>
-                          <button class="quiet" onclick={() => void list(true)}>Show more</button>
-                        </li>{/if}
-                    </ul>{/if}{:else if !settings.sources.length}<p class="muted">
-                    Tick the music you want on the phone.
-                  </p>{:else if !checking}<p class="uptodate">
-                    <Icon name="check" size={16} />{changes.unavailable ? 'Nothing to copy now' : 'Up to date'}
-                  </p>{/if}
-                {#if changes.unavailable}<p class="note">
-                    {plural(changes.unavailable, 'song')} can't be copied now: the music folder is not available on this PC.
-                  </p>{/if}
-                {#if !settings.sources.length && changes.remove}<p class="problem">
-                    No music is ticked, so a sync removes everything Selecta copied here.
-                  </p>{/if}
-                {#if changes.short}<p class="problem" role="alert">
-                    This does not fit. Free up {size(changes.short)} on the phone, or choose less music or a lower bitrate.
-                  </p>{/if}
-              {/if}
-              {#if checking && place.storage}<p class="muted">Working out what changes…</p>{/if}
-              <button
-                class="primary sync"
-                disabled={!place.storage || checking || !waiting || !!changes?.short}
-                onclick={() => void attempt('sync', { target: place.id })}
-              >
-                {onlyRemoves ? `Remove ${plural(changes!.remove, 'song')}` : 'Sync'}
-              </button>
-            {/if}
-          </section>
+          </div>
+          <div class="told">
+            <p role={told.bad ? 'alert' : 'status'} class:bad={told.bad} title={busy ? job?.last : undefined}>
+              {told.text}
+            </p>
+            {#if !busy && here}<div class="links">
+                {#if result?.failed.length}<button onclick={() => (details = 'failed')}>
+                    See which songs
+                  </button>{:else if waiting && !result}<button onclick={() => (details = 'changes')}>
+                    See changes
+                  </button>{/if}
+                {#if result}<button onclick={() => void attempt('dismiss')}>Dismiss</button>{/if}
+              </div>{/if}
+          </div>
         </div>
-      </div>{/if}
+        <div class="action">
+          {#if busy && job}<button class="wide stop" disabled={job.state === 'stopping'} onclick={stop}>Stop</button>
+          {:else if !place && !locked}<button
+              class="wide stop"
+              disabled={status?.looking}
+              onclick={() => void attempt('look')}
+            >
+              {status?.looking ? 'Looking…' : 'Look again'}
+            </button>
+          {:else if place && waiting && !changes?.short}<button
+              class="wide go"
+              disabled={checking}
+              onclick={() => void attempt('sync', { target: place.id })}
+            >
+              {onlyRemoves ? `Remove ${plural(changes!.remove, 'song')}` : 'Sync'}
+            </button>
+          {:else if upToDate}<span class="whole"><Icon name="check" size={30} /></span>{/if}
+        </div>
+      </div>
+      <div class="cable" class:flows={busy} class:out={!here && !busy && !locked} aria-hidden="true">
+        <i class="plug"></i><i class="wire"></i>
+      </div>
+    </section>
+
+    <div class="choice">
+      {#if place && settings}{#key place.id}<PhoneMusic
+            sources={settings.sources}
+            disabled={busy}
+            onchange={(sources) => change({ sources })}
+          />{/key}{/if}
+    </div>
   </div>
 </section>
 
 <style>
+  /* Reaches down to the player bar, where the cable comes from. */
   .phone {
     flex: 1;
     min-height: 0;
     overflow: auto;
-    padding: 0 2px 20px;
+    container-type: size;
   }
   .page {
-    display: flex;
-    flex-direction: column;
-    max-width: 1180px;
+    --tall: clamp(340px, calc(100cqh - 66px), 540px);
+    --ring: clamp(160px, calc(var(--tall) - 180px), 224px);
+    --edge: color-mix(in srgb, var(--ink) 50%, var(--canvas));
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 284px minmax(0, 1fr);
+    gap: clamp(26px, calc(10cqw - 62px), 60px);
+    box-sizing: border-box;
+    max-width: 1240px;
     min-height: 100%;
     margin: 0 auto;
-    padding: 0 20px;
-  }
-  .heading {
-    display: flex;
-    align-items: flex-end;
-    justify-content: space-between;
-    flex-wrap: wrap;
-    gap: 10px 20px;
-    padding: 16px 0 14px;
-    border-bottom: 1px solid var(--line);
-  }
-  h1 {
-    margin: 0;
-    font-size: 22px;
-    font-weight: 600;
-    letter-spacing: -0.4px;
-  }
-  h2 {
-    margin: 0 0 12px;
-    font-size: 14px;
-    font-weight: 600;
+    padding: max(16px, calc((100cqh - 540px) * 0.22)) clamp(20px, calc(10cqw - 68px), 40px) 0;
   }
   p {
     margin: 0;
-    font-size: 13px;
-    line-height: 1.5;
   }
-  .state {
+  .about {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    justify-content: center;
+    gap: 2px;
+    height: var(--tall);
+    min-width: 0;
+  }
+  h1 {
     display: flex;
     align-items: center;
-    gap: 6px;
-    margin-top: 4px;
-    font-size: 12px;
+    gap: 10px;
+    max-width: 100%;
+    margin: 0 0 8px;
+    font-size: 18px;
+    font-weight: 600;
+  }
+  .device {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
   .dot {
+    flex: none;
     width: 8px;
     height: 8px;
     border-radius: 50%;
@@ -419,284 +433,321 @@
   .dot.on {
     background: var(--accent);
   }
-  .tools {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 10px;
+  .folder {
+    max-width: calc(100% + 10px);
+    min-height: 36px;
+    margin-right: -10px;
+    padding: 0 10px;
+    border-radius: 8px;
+    background: transparent;
+    color: var(--muted);
+    font-size: 14px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .folder:hover:enabled {
+    background: color-mix(in srgb, var(--ink) 6%, transparent);
+    color: var(--ink);
+    filter: none;
   }
   .places {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 2px;
-    padding: 2px;
-    border-radius: 8px;
-    background: var(--field);
+    display: grid;
+    margin: -8px -8px 0;
   }
   .places button {
-    padding: 5px 12px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    min-height: 40px;
+    padding: 6px 10px;
+    border-radius: 8px;
     background: transparent;
+    font-size: 13.5px;
+    text-align: left;
+  }
+  .places button:hover:enabled {
+    background: color-mix(in srgb, var(--ink) 6%, transparent);
+    filter: none;
+  }
+  .places button[aria-checked='true'] span {
+    color: var(--accent);
+    font-weight: 600;
+  }
+  .places small {
+    flex: none;
     color: var(--muted);
     font-size: 12px;
   }
-  .places button[aria-pressed='true'] {
-    background: var(--panel);
-    color: var(--ink);
+  .note,
+  .check small {
+    color: var(--muted);
+    font-size: 12px;
+    line-height: 1.45;
   }
   .again {
     display: inline-flex;
     align-items: center;
+    justify-content: center;
     gap: 6px;
-    padding: 6px 11px;
   }
-  .hint {
-    margin-top: 16px;
-    padding: 12px 16px;
-    border-radius: 10px;
-    background: color-mix(in srgb, var(--accent) 12%, transparent);
-  }
-  .columns {
-    flex: 1;
+  .field {
     display: grid;
-    grid-template-columns: minmax(0, 1.2fr) minmax(300px, 1fr);
-    gap: 20px;
-    min-height: 420px;
-    margin-top: 18px;
+    gap: 6px;
+    color: var(--muted);
+    font-size: 12px;
   }
-  .columns > :global(.phone-music) {
-    /* As tall as the page leaves it; its own list scrolls. */
-    height: 0;
-    min-height: 100%;
-  }
-  .side {
-    display: flex;
-    flex-direction: column;
-    gap: 16px;
-    min-width: 0;
-  }
-  .card {
-    padding: 16px 18px 18px;
-    border: 1px solid var(--line);
-    border-radius: 12px;
+  .field select {
+    width: 100%;
     background: var(--field);
-  }
-  .fields {
-    display: flex;
-    gap: 8px;
-  }
-  .fields select {
-    font-size: 13px;
-  }
-  .fields select:first-child {
-    flex: 1;
+    font-size: 13.5px;
   }
   .check {
     display: flex;
     align-items: flex-start;
     gap: 9px;
-    margin-top: 12px;
     font-size: 13px;
+    line-height: 1.4;
     cursor: pointer;
   }
   .check input {
+    flex: none;
     margin: 2px 0 0;
   }
-  .check small,
-  .note {
+  .check small {
     display: block;
     margin-top: 3px;
-    color: var(--muted);
-    font-size: 11.5px;
-    line-height: 1.45;
   }
-  .note {
-    margin-top: 10px;
-  }
-  .total {
-    margin-bottom: 10px;
-    color: var(--muted);
-  }
-  .total strong {
-    color: var(--ink);
-  }
-  .space {
+
+  .middle {
     display: flex;
-    height: 10px;
-    overflow: hidden;
-    border-radius: 999px;
-    background: var(--panel);
+    flex-direction: column;
+    align-items: center;
   }
-  .space i {
+  .body {
+    display: flex;
     flex: none;
-    transition: width 0.25s;
+    flex-direction: column;
+    align-items: center;
+    width: 284px;
+    height: var(--tall);
+    padding: 18px 0 22px;
+    border: 1.5px solid var(--edge);
+    border-radius: 46px;
+    background: color-mix(in srgb, var(--field) 55%, var(--canvas));
+  }
+  .body.away {
+    --edge: color-mix(in srgb, var(--muted) 45%, var(--canvas));
+    border-style: dashed;
+  }
+  .ear {
+    flex: none;
+    width: 44px;
+    height: 4px;
+    border-radius: 2px;
+    background: var(--line);
+  }
+  .screen-of {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: clamp(10px, calc(100cqh - 500px), 20px);
+    min-height: 0;
+  }
+  .ring {
+    position: relative;
+    flex: none;
+    width: var(--ring);
+    height: var(--ring);
+  }
+  svg {
+    display: block;
+    width: 100%;
+    height: 100%;
+    transform: rotate(-90deg);
+  }
+  circle {
+    fill: none;
+    stroke: var(--line);
+    stroke-width: 2;
+  }
+  .arc {
+    stroke-width: 5;
+    transition:
+      stroke-dasharray 0.3s,
+      stroke-dashoffset 0.3s;
   }
   .other {
-    --part: color-mix(in srgb, var(--muted) 55%, transparent);
+    stroke: color-mix(in srgb, var(--muted) 50%, var(--canvas));
+    stroke-width: 2.5;
   }
   .kept {
-    --part: var(--accent);
+    stroke: var(--accent);
   }
   .added {
-    --part: color-mix(in srgb, var(--accent) 45%, transparent);
+    stroke: color-mix(in srgb, var(--accent) 50%, var(--canvas));
   }
-  .added.over {
-    --part: var(--error);
+  .over {
+    stroke: var(--error);
   }
-  .space i {
-    background: var(--part);
-  }
-  .legend {
+  .number {
+    position: absolute;
+    inset: 0;
     display: flex;
-    flex-wrap: wrap;
-    gap: 4px 14px;
-    margin: 8px 0 14px;
-    color: var(--muted);
-    font-size: 11.5px;
-  }
-  .legend span:not(.after)::before {
-    content: '';
-    display: inline-block;
-    width: 8px;
-    height: 8px;
-    margin-right: 5px;
-    border-radius: 2px;
-    background: var(--part);
-  }
-  .after {
-    margin-left: auto;
-  }
-  .folder {
-    display: flex;
+    flex-direction: column;
     align-items: center;
-    gap: 8px;
-    margin-bottom: 14px;
-    font-size: 13px;
-  }
-  .folder :global(svg) {
-    flex: none;
+    justify-content: center;
+    gap: 4px;
     color: var(--muted);
-  }
-  .folder span {
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-  .folder button {
-    margin-left: auto;
-    flex: none;
-    padding: 5px 10px;
-  }
-  .counts {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 8px;
-  }
-  .counts button {
-    padding: 7px 12px;
-    font-size: 12px;
-    color: var(--muted);
-  }
-  .counts strong {
-    color: var(--ink);
     font-size: 14px;
   }
-  .counts button[aria-expanded='true'] {
-    box-shadow: inset 0 0 0 1px var(--accent);
+  .number strong {
+    color: var(--ink);
+    font-size: calc(var(--ring) * 0.27);
+    font-weight: 300;
+    font-variant-numeric: tabular-nums;
+    letter-spacing: -2px;
+    line-height: 1;
   }
-  ul {
-    margin: 10px 0 0;
-    padding: 0;
-    list-style: none;
-  }
-  .rows {
-    max-height: 220px;
-    overflow: auto;
-    border-radius: 8px;
-    background: var(--panel);
-  }
-  li {
-    display: grid;
-    padding: 6px 12px;
-    font-size: 12px;
-  }
-  li > * {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-  li small {
-    color: var(--muted);
-    font-size: 11px;
-  }
-  .uptodate {
+  /* Three lines, so the circle stays where it is whatever is said. */
+  .told {
+    flex: none;
     display: flex;
+    flex-direction: column;
     align-items: center;
-    gap: 7px;
+    width: 236px;
+    height: 64px;
+    font-size: 13.5px;
+    line-height: 1.5;
+    text-align: center;
   }
-  .uptodate :global(svg) {
-    color: var(--accent);
+  .told p {
+    text-wrap: balance;
   }
-  .problem {
-    margin-top: 10px;
+  .told .bad {
     color: var(--error);
   }
-  .sync {
-    display: block;
-    width: 100%;
-    margin-top: 14px;
-    padding: 11px;
-    font-size: 13px;
+  .links {
+    display: flex;
+    gap: 4px;
+  }
+  .links button {
+    padding: 2px 8px;
+    background: transparent;
+    color: var(--muted);
+    font-size: 12.5px;
+  }
+  .links button:hover {
+    color: var(--ink);
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
+  .action {
+    display: grid;
+    flex: none;
+    place-items: center;
+    height: 54px;
+  }
+  .wide {
+    width: 236px;
+    height: 54px;
+    padding: 0 16px;
+    border-radius: 27px;
+    font-size: 17px;
+    font-weight: 600;
+  }
+  .go {
+    background: var(--accent);
     color: var(--on-accent);
   }
-  .running progress {
-    display: block;
-    width: 100%;
-    height: 8px;
-    margin: 4px 0 10px;
-    accent-color: var(--accent);
+  .stop {
+    border: 1px solid var(--line);
+    background: transparent;
+    font-weight: 400;
   }
-  .last {
-    min-height: 1.5em;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    font-size: 12px;
+  .whole {
+    display: grid;
+    color: var(--accent);
   }
-  .running button {
-    margin-top: 12px;
-  }
-  .result {
+
+  .cable {
     display: flex;
+    flex: 1;
+    flex-direction: column;
     align-items: center;
-    justify-content: space-between;
-    gap: 8px;
-    margin-bottom: 12px;
-    padding: 10px 8px 10px 12px;
-    border-radius: 8px;
-    background: color-mix(in srgb, var(--accent) 12%, transparent);
+    min-height: 50px;
   }
-  .result.bad {
-    background: color-mix(in srgb, var(--error) 14%, transparent);
+  .cable i {
+    background: var(--edge);
   }
-  .result > div {
-    min-width: 0;
+  .plug {
+    flex: none;
+    width: 14px;
+    height: 9px;
+    border-radius: 0 0 4px 4px;
   }
-  .result summary {
-    margin-top: 4px;
-    color: var(--muted);
-    font-size: 12px;
-    cursor: pointer;
+  .wire {
+    flex: 1;
+    width: 2px;
   }
-  .result li {
-    padding: 4px 0;
+  .cable.out {
+    --edge: color-mix(in srgb, var(--muted) 45%, var(--canvas));
+    padding-top: 22px;
   }
-  @media (max-width: 1000px) {
-    .columns {
-      grid-template-columns: minmax(0, 1fr);
+  .out .plug {
+    position: relative;
+    height: 13px;
+    border-radius: 4px;
+    margin-top: 7px;
+  }
+  .out .plug::before {
+    content: '';
+    position: absolute;
+    bottom: 100%;
+    left: 4px;
+    width: 6px;
+    height: 7px;
+    border-radius: 2px 2px 0 0;
+    background: inherit;
+  }
+  .flows .plug {
+    background: var(--accent);
+  }
+  .flows .wire {
+    background: repeating-linear-gradient(
+      to top,
+      var(--accent) 0 10px,
+      color-mix(in srgb, var(--accent) 25%, var(--canvas)) 10px 24px
+    );
+    background-size: 100% 24px;
+    animation: flow 1.2s linear infinite;
+  }
+  @keyframes flow {
+    to {
+      background-position-y: -24px;
     }
-    .columns > :global(.phone-music) {
-      height: 420px;
-      min-height: 0;
+  }
+
+  .choice {
+    display: flex;
+    flex-direction: column;
+    max-width: 382px;
+    height: var(--tall);
+    margin: 0 -12px;
+    padding-top: calc(var(--tall) * 0.17);
+  }
+  .choice > :global(.music) {
+    min-height: 0;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .arc {
+      transition: none;
+    }
+    .flows .wire {
+      animation: none;
     }
   }
 </style>

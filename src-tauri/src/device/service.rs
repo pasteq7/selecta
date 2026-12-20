@@ -7,7 +7,10 @@ use super::{
     sync::{self, Music, Prepared, Progress},
     *,
 };
-use crate::{library::Library, push::Push};
+use crate::{
+    library::{choices, Library},
+    push::Push,
+};
 use std::{
     collections::{HashMap, HashSet},
     path::PathBuf,
@@ -128,6 +131,13 @@ pub enum Change {
 pub struct Row {
     pub title: String,
     pub detail: String,
+}
+
+/// Music to choose from, and how many songs it has.
+#[derive(Debug, PartialEq, Serialize)]
+pub struct Found {
+    pub source: Source,
+    pub count: i64,
 }
 
 /// What a storage held when it was last listed, so a changed choice needs no new listing.
@@ -346,6 +356,32 @@ impl Service {
         answered
             .recv_timeout(Duration::from_secs(90))
             .unwrap_or_else(|_| Err("The phone is busy. Try again in a moment.".into()))
+    }
+
+    /// A page of the genres, artists and albums found by typed text, with how many songs each has.
+    pub fn choices(
+        &self,
+        of: Option<choices::Kind>,
+        text: &str,
+        offset: usize,
+    ) -> Result<Vec<Found>> {
+        let found = choices::find(&self.lib, of, text, offset)?;
+        let found = found.into_iter().map(|c| Found {
+            count: c.tracks,
+            source: match c.kind {
+                choices::Kind::Genre => Source::Genre { name: c.name },
+                choices::Kind::Artist => Source::Artist { name: c.name },
+                choices::Kind::Album => Source::Album {
+                    key: c.key,
+                    name: c.name,
+                    artist: c.artist,
+                },
+            },
+        });
+        Ok(found.collect())
+    }
+    pub fn count(&self, sources: &[Source]) -> Result<Vec<i64>> {
+        select::count(&*self.lib.connect()?, sources)
     }
 
     /// Stops after the file being copied. A phone that is deleting cannot be interrupted.
