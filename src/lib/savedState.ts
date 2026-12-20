@@ -1,5 +1,5 @@
 // Collection state remembered between launches (localStorage `selecta.collection`), validated on read.
-import type { Sort, View } from './types';
+import type { PlaylistOrder, Sort, View } from './types';
 
 function readSaved(): Record<string, unknown> {
   try {
@@ -81,6 +81,8 @@ export const savedPlaylistGrid =
 export const savedLastPlaylist =
   'last' in playlistsSaved ? (typeof playlistsSaved.last === 'number' ? playlistsSaved.last : null) : savedPlaylist;
 export const savedPlaylistsScroll = count(playlistsSaved.gridScroll);
+export const savedPlaylistOrder: PlaylistOrder =
+  (['name', 'newest', 'tracks'] as const).find((o) => o === playlistsSaved.order) ?? 'name';
 export const savedPlaylistPlaces = new Map<number, PlaylistPlace>();
 for (const entry of Array.isArray(playlistsSaved.places) ? playlistsSaved.places : []) {
   if (!Array.isArray(entry) || typeof entry[0] !== 'number' || !entry[1] || typeof entry[1] !== 'object') continue;

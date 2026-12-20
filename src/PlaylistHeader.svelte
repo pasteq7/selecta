@@ -19,7 +19,7 @@
     smart = false,
     onedit,
     onrefresh,
-    onfreeze,
+    onplain,
     onplay,
     onshuffle,
     onexport,
@@ -42,33 +42,35 @@
     smart?: boolean;
     onedit?: () => void;
     onrefresh?: () => void;
-    onfreeze?: () => void;
+    /** Turns a smart playlist into an ordinary one. */
+    onplain?: () => void;
     onplay: () => void;
     onshuffle: () => void;
     onexport: () => void;
     onrename: () => void;
     oncover: () => void;
     ondelete: () => void;
-    onmenu: (actions: MenuItem[], origin: HTMLElement) => void;
+    onmenu: (actions: MenuItem[], origin: HTMLElement, edge: 'left' | 'right') => void;
     onback: () => void;
     tools?: Snippet;
   } = $props();
 
   function more(origin: HTMLElement) {
     const actions: MenuItem[] = [];
-    const living = mix || smart;
-    if (living && onedit) actions.push({ label: 'Edit filters…', run: onedit });
-    if (living) {
-      if (!blocked && onrefresh) actions.push({ label: 'Refresh tracks now', run: onrefresh });
-      if (onfreeze) actions.push({ label: 'Keep these tracks', run: onfreeze });
-    }
-    if (!empty) actions.push({ label: 'Export…', run: onexport, separated: living });
-    actions.push({ label: 'Rename…', run: onrename, separated: living && empty });
+    if (!empty) actions.push({ label: 'Export…', run: onexport });
+    actions.push({ label: 'Rename…', run: onrename });
     actions.push({ label: 'Change cover…', run: oncover });
     actions.push({ label: 'Delete…', run: ondelete, danger: true, separated: true });
-    onmenu(actions, origin);
+    onmenu(actions, origin, 'right');
   }
-  const kind = $derived(mix || smart ? 'Smart playlist' : 'Playlist');
+  /** What only a smart playlist can do. */
+  function smartMenu(origin: HTMLElement) {
+    const actions: MenuItem[] = [];
+    if (onedit) actions.push({ label: 'Edit filters…', run: onedit });
+    if (!blocked && onrefresh) actions.push({ label: 'Refresh tracks now', run: onrefresh });
+    if (onplain) actions.push({ label: 'Turn into a playlist', run: onplain, separated: true });
+    onmenu(actions, origin, 'left');
+  }
   const kindTitle = $derived(
     mix
       ? 'It picks fresh tracks for its mood every day'
@@ -85,7 +87,15 @@
       <PlaylistCover {name} {covers} {motif} {look} smart={mix || smart} />
     </button>
     <div class="name">
-      <span class="kind" class:living={mix || smart} title={kindTitle}>{kind}</span>
+      {#if mix || smart}<button
+          class="kind living"
+          title={kindTitle}
+          aria-haspopup="menu"
+          onclick={(e) => smartMenu(e.currentTarget)}
+        >
+          Smart playlist
+          <svg width="10" height="10" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg>
+        </button>{:else}<span class="kind">Playlist</span>{/if}
       <h2 title={name}>{name}</h2>
       <small>
         {total.toLocaleString()}
@@ -153,18 +163,30 @@
     background: transparent;
   }
   .kind {
-    display: inline-block;
-    font-size: 10px;
-    font-weight: 600;
-    letter-spacing: 0.8px;
-    text-transform: uppercase;
+    font-size: 12px;
     color: var(--muted);
   }
   .kind.living {
-    padding: 1px 8px;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    /* The words line up with the title; the pill shows on hover. */
+    margin-left: -10px;
+    padding: 4px 9px 4px 10px;
     border-radius: 999px;
     color: var(--accent);
-    background: color-mix(in srgb, var(--accent) 15%, transparent);
+    background: transparent;
+  }
+  .kind.living:hover,
+  .kind.living:focus-visible {
+    background: var(--panel);
+  }
+  .kind svg {
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 2.4;
+    stroke-linecap: round;
+    stroke-linejoin: round;
   }
   h2 {
     margin: 4px 0 0;

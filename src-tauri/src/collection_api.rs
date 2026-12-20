@@ -1,4 +1,9 @@
-use crate::{caller, library, library_api::Runtime, Fault};
+use crate::{
+    caller,
+    library::{self, playlist_files::Existing},
+    library_api::Runtime,
+    Fault,
+};
 use serde::Deserialize;
 use serde_json::{json, Value};
 
@@ -239,8 +244,17 @@ pub enum Action {
         id: i64,
         name: String,
     },
-    /// Picks an M3U/M3U8 file and creates a playlist from its tracks found in the library.
-    PlaylistImport {},
+    /// Picks a folder and writes one M3U8 per playlist into it.
+    PlaylistsExport {
+        ids: Vec<i64>,
+    },
+    /// Picks M3U/M3U8 files and matches them to the library, for a review.
+    PlaylistsChoose {},
+    /// Creates the playlists picked in review `id`.
+    PlaylistsImport {
+        id: u64,
+        picks: Vec<library::playlist_files::Pick>,
+    },
     /// Listening summary since `from` (Unix seconds, 0 = all time) in the viewer's UTC `offset` seconds.
     Stats {
         from: i64,
@@ -318,6 +332,11 @@ pub enum Action {
     MixFreeze {
         id: i64,
     },
+    /// Undoes `MixFreeze`.
+    MixThaw {
+        id: i64,
+        request: library::mixes::Request,
+    },
     /// What unsaved smart playlist rules match; `seed` shuffles a Random order.
     SmartPreview {
         rules: library::smart::Rules,
@@ -341,9 +360,15 @@ pub enum Action {
         id: i64,
         reseed: bool,
     },
-    /// Keeps a smart playlist's current tracks as a normal playlist.
+    /// Keeps a smart playlist's current tracks as a normal playlist. Returns its seed.
     SmartFreeze {
         id: i64,
+    },
+    /// Undoes `SmartFreeze`.
+    SmartThaw {
+        id: i64,
+        rules: library::smart::Rules,
+        seed: i64,
     },
     /// Progress of the background mood analysis.
     Analysis {},
@@ -368,6 +393,7 @@ pub async fn collection_action(
     let lib = state.lib.clone();
     let session = state.session.clone();
     let plans = state.like_plans.clone();
+    let reviews = state.playlist_reviews.clone();
     let target = state.artwork_target.clone();
     let dropped = state.artwork_drop.clone();
     // Actions that wait on the network are awaited here, not from a blocking thread.
@@ -473,18 +499,52 @@ pub async fn collection_action(
                     None => Ok(Value::Null),
                 }
             }
-            Action::PlaylistImport {} => {
-                let file = rfd::FileDialog::new()
+            Action::PlaylistsExport { ids } => {
+                let Some(folder) = rfd::FileDialog::new()
                     .set_parent(&window)
-                    .set_title("Import a playlist from an M3U or M3U8 file")
-                    .add_filter("Playlists", &["m3u8", "m3u"])
-                    .pick_file();
-                match file {
-                    Some(path) => {
-                        crate::sqlite::retry_busy(|| library::playlists::import(&lib, &path))
+                    .set_title("Choose a folder for the playlists")
+                    .pick_folder()
+                else {
+                    return Ok(Value::Null);
+                };
+                let there = library::playlist_files::existing(&lib, &ids, &folder)?;
+                let existing = if there == 0 {
+                    Existing::KeepBoth
+                } else {
+                    match rfd::MessageDialog::new()
+                        .set_parent(&window)
+                        .set_title("Export playlists")
+                        .set_description(format!(
+                            "This folder already has {there} of these playlists. Replace {}?\n\nNo keeps the old files and adds numbered ones.",
+                            if there == 1 { "it" } else { "them" }
+                        ))
+                        .set_buttons(rfd::MessageButtons::YesNoCancel)
+                        .show()
+                    {
+                        rfd::MessageDialogResult::Yes => Existing::Replace,
+                        rfd::MessageDialogResult::No => Existing::KeepBoth,
+                        _ => return Ok(Value::Null),
                     }
+                };
+                library::playlist_files::export(&lib, &ids, &folder, existing)
+            }
+            Action::PlaylistsChoose {} => {
+                let files = rfd::FileDialog::new()
+                    .set_parent(&window)
+                    .set_title("Import playlists from M3U or M3U8 files")
+                    .add_filter("Playlists", &["m3u8", "m3u"])
+                    .pick_files();
+                match files {
+                    Some(paths) => reviews
+                        .lock()
+                        .map_err(|_| "Playlist review unavailable")?
+                        .prepare(&lib, &paths),
                     None => Ok(Value::Null),
                 }
+            }
+            Action::PlaylistsImport { id, picks } => {
+                let mut reviews = reviews.lock().map_err(|_| "Playlist review unavailable")?;
+                crate::sqlite::retry_busy(|| reviews.apply(&lib, id, &picks))
             }
             Action::Playlists {} => library::playlists::list(&lib),
             Action::TrackPlaylists { id } => library::playlists::holding(&lib, id),
@@ -548,8 +608,15 @@ pub async fn collection_action(
             Action::SmartRefresh { id, reseed } => {
                 crate::sqlite::retry_busy(|| library::smart::refresh(&lib, id, reseed))
             }
-            Action::SmartFreeze { id } => crate::sqlite::retry_busy(|| {
-                library::smart::freeze(&lib, id)?;
+            Action::MixThaw { id, request } => crate::sqlite::retry_busy(|| {
+                library::mixes::thaw(&lib, id, &request)?;
+                Ok(Value::Null)
+            }),
+            Action::SmartFreeze { id } => {
+                crate::sqlite::retry_busy(|| Ok(json!(library::smart::freeze(&lib, id)?)))
+            }
+            Action::SmartThaw { id, rules, seed } => crate::sqlite::retry_busy(|| {
+                library::smart::thaw(&lib, id, &rules, seed)?;
                 Ok(Value::Null)
             }),
             Action::Analysis {} => library::features::status(&lib),
@@ -749,6 +816,36 @@ pub async fn collection_action(
     .await
     .map_err(|e| Fault::from(e.to_string()))?
     .map_err(Into::into)
+}
+/// Playlist files dropped on the main window are read for a review, which the page then shows
+/// (`push::PLAYLISTS_DROPPED`). False when anything else was dropped with them.
+pub fn playlists_drop(runtime: &Runtime, paths: &[std::path::PathBuf]) -> bool {
+    if !playlist_paths(paths) {
+        return false;
+    }
+    let (lib, reviews, push) = (
+        runtime.lib.clone(),
+        runtime.playlist_reviews.clone(),
+        runtime.push.clone(),
+    );
+    let paths = paths.to_vec();
+    std::thread::spawn(move || {
+        let review = match reviews.lock() {
+            Ok(mut reviews) => reviews.prepare(&lib, &paths),
+            Err(_) => Err("Playlist review unavailable".into()),
+        };
+        push.emit(
+            crate::push::PLAYLISTS_DROPPED,
+            review.unwrap_or_else(|e| json!({"error":e.to_string()})),
+        );
+    });
+    true
+}
+pub fn playlist_paths(paths: &[std::path::PathBuf]) -> bool {
+    !paths.is_empty()
+        && paths
+            .iter()
+            .all(|path| library::playlist_files::is_playlist(path))
 }
 /// Handles a native file drop while the artwork picker is open. Returns false
 /// when no picker wants it, so the drop continues to music import.

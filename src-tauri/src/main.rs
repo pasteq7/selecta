@@ -308,11 +308,18 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                     .url()
                     .is_ok_and(|url| trusted_origin(&url, cfg!(debug_assertions)))
             {
-                if let tauri::WebviewEvent::DragDrop(tauri::DragDropEvent::Drop { paths, .. }) =
-                    event
-                {
-                    let runtime = webview.state::<library_api::Runtime>();
-                    if collection_api::artwork_drop(&runtime, paths) {
+                let tauri::WebviewEvent::DragDrop(drag) = event else {
+                    return;
+                };
+                let runtime = webview.state::<library_api::Runtime>();
+                let held = matches!(drag, tauri::DragDropEvent::Enter { paths, .. } if collection_api::playlist_paths(paths));
+                if held || !matches!(drag, tauri::DragDropEvent::Over { .. }) {
+                    runtime.push.emit(push::PLAYLISTS_HELD, held);
+                }
+                if let tauri::DragDropEvent::Drop { paths, .. } = drag {
+                    if collection_api::artwork_drop(&runtime, paths)
+                        || collection_api::playlists_drop(&runtime, paths)
+                    {
                         return;
                     }
                     let service = webview.state::<Arc<transfer::Service>>().inner().clone();

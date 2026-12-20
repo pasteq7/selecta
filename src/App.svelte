@@ -40,7 +40,7 @@
   import SidebarResizer from './SidebarResizer.svelte';
   import NowPill from './NowPill.svelte';
   import { message, type Filter, type Playlist } from './lib/types';
-  import { lib } from './lib/library/store.svelte';
+  import { lib, type MenuItem } from './lib/library/store.svelte';
   import {
     changeDirection,
     changeSort,
@@ -96,19 +96,16 @@
   import { enqueue, like, play, playFilter, playRecent, revealFolder } from './lib/library/playback';
   import { otherFilters, searchEverywhere, setSearch } from './lib/library/searchHelp';
   import { highlightSearch } from './lib/searchHighlight';
-  import { LIBRARY_CHANGED, onPush, watchVisibility } from './lib/push';
+  import { LIBRARY_CHANGED, onPush, PLAYLISTS_DROPPED, PLAYLISTS_HELD, watchVisibility } from './lib/push';
   import { shareLook } from './lib/look';
   import { followThemeIcon } from './lib/taskbarIcon';
   import {
     addToPlaylist,
-    exportPlaylist,
     saveLook,
-    freezeMix,
-    freezeSmart,
+    makePlain,
     refreshSmart,
     movePlaylistTrack,
     openPlaylist,
-    importPlaylist,
     allPlaylists,
     showPlaylists,
     resumePlaylist,
@@ -117,6 +114,7 @@
     saveQueue,
     submitPlaylist,
   } from './lib/library/playlists';
+  import { droppedPlaylists, exportPlaylist } from './lib/library/playlistFiles';
   import { openContext, shortcut } from './lib/library/menus';
   import {
     addRoot,
@@ -213,6 +211,8 @@
     const unicon = followThemeIcon();
     const unupdates = announceUpdates();
     const unpush = onPush(LIBRARY_CHANGED, () => void poll());
+    const unheld = onPush<boolean>(PLAYLISTS_HELD, (held) => (lib.playlistsHeld = held));
+    const undropped = onPush(PLAYLISTS_DROPPED, droppedPlaylists);
     const unphone = watchPhone();
     const shown = () => !document.hidden && void poll();
     document.addEventListener('visibilitychange', shown);
@@ -236,6 +236,8 @@
       unicon();
       unupdates();
       unpush();
+      unheld();
+      undropped();
       unphone();
       document.removeEventListener('visibilitychange', shown);
       window.removeEventListener('pagehide', leaving);
@@ -256,6 +258,11 @@
     recapPlace = place;
     untrack(() => (recap = null));
   });
+  /** Opens a menu under a button, from its left or right edge. */
+  function buttonMenu(title: string, actions: MenuItem[], origin: HTMLElement, edge: 'left' | 'right') {
+    const box = origin.getBoundingClientRect();
+    lib.context = { x: box[edge], y: box.bottom + 4, title, actions, origin };
+  }
   // The playing album's open cover opens Theater, its cover growing from the one clicked.
   function openTheater(from: HTMLElement | null) {
     lib.queueOpen = false;
@@ -540,7 +547,7 @@
             smart={!!lib.openPlaylistRecord?.smart}
             onedit={() => (lib.maker = { playlist: lib.openPlaylistRecord })}
             onrefresh={() => void (lib.openPlaylistRecord?.smart ? refreshSmart : refreshMix)(lib.playlistId as number)}
-            onfreeze={() => void (lib.openPlaylistRecord?.smart ? freezeSmart : freezeMix)(lib.playlistId as number)}
+            onplain={() => lib.openPlaylistRecord && void makePlain(lib.openPlaylistRecord)}
             onplay={() => void playFilter({ playlistId: lib.playlistId }, lib.openPlaylistRecord?.name ?? 'Playlist')}
             onshuffle={() =>
               void playFilter({ playlistId: lib.playlistId }, lib.openPlaylistRecord?.name ?? 'Playlist', {
@@ -551,16 +558,8 @@
             oncover={() => (lib.coverPlaylist = lib.openPlaylistRecord ?? null)}
             onback={allPlaylists}
             ondelete={() => (lib.playlistDialog = { mode: 'delete', playlist: lib.openPlaylistRecord })}
-            onmenu={(actions, origin) => {
-              const box = origin.getBoundingClientRect();
-              lib.context = {
-                x: box.right,
-                y: box.bottom + 4,
-                title: lib.openPlaylistRecord?.name ?? 'Playlist',
-                actions,
-                origin,
-              };
-            }}
+            onmenu={(actions, origin, edge) =>
+              buttonMenu(lib.openPlaylistRecord?.name ?? 'Playlist', actions, origin, edge)}
           />{/if}
         <section class="collection" aria-busy={lib.loading}>
           <div
@@ -715,7 +714,7 @@
             void playFilter({ playlistId: id }, lib.playlists.find((p) => p.id === id)?.name ?? 'Playlist')}
           onnew={() => (lib.playlistDialog = { mode: 'create' })}
           onmake={() => (lib.maker = {})}
-          onimport={() => void importPlaylist()}
+          onmenu={(actions, origin) => buttonMenu('Playlists', actions, origin, 'right')}
         />
       </div>
     {:else if lib.screen === 'recent'}
@@ -857,9 +856,21 @@
   onerror={(value) => (lib.error = value)}
 />
 
+{#if lib.playlistsHeld}<div class="held">Drop to import</div>{/if}
 <Toasts />
 
 <style>
+  .held {
+    position: fixed;
+    inset: 0;
+    z-index: 70;
+    display: grid;
+    place-items: center;
+    background: color-mix(in srgb, var(--canvas) 88%, transparent);
+    font-size: 22px;
+    font-weight: 600;
+    pointer-events: none;
+  }
   .discovery-host {
     display: flex;
     min-height: 0;

@@ -23,6 +23,7 @@ pub mod metadata_match;
 pub mod mixes;
 mod naming;
 pub mod personal;
+pub mod playlist_files;
 pub mod playlists;
 pub mod popularity;
 pub mod quality;

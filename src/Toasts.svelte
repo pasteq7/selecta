@@ -7,6 +7,15 @@
     <div class="toast {t.kind}" role={t.kind === 'error' ? 'alert' : 'status'}>
       <span class="dot" aria-hidden="true"></span>
       <span class="text">{t.text}</span>
+      {#if t.action}{@const action = t.action}<button
+          class="action"
+          onclick={() => {
+            dismissToast(t.id);
+            action.run();
+          }}
+        >
+          {action.label}
+        </button>{/if}
       <button aria-label="Dismiss" onclick={() => dismissToast(t.id)}>×</button>
     </div>
   {/each}
@@ -71,6 +80,11 @@
     color: var(--muted);
     padding: 0 6px;
     line-height: 1.2;
+  }
+  .action {
+    color: var(--accent);
+    font-weight: 600;
+    line-height: inherit;
   }
   @keyframes toast-in {
     from {

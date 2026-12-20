@@ -6,6 +6,8 @@ export const PLAYER_STATUS = 'player-status';
 export const LIBRARY_CHANGED = 'library-changed';
 export const TRANSFERS_CHANGED = 'transfers-changed';
 export const DEVICES_CHANGED = 'devices-changed';
+export const PLAYLISTS_HELD = 'playlists-held';
+export const PLAYLISTS_DROPPED = 'playlists-dropped';
 
 /** Tells Rust whether this window is visible, now and on every change; Rust pushes nothing while hidden. */
 export function watchVisibility(): () => void {

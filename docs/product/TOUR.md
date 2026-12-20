@@ -43,7 +43,8 @@ Ready-made ideas: Recently added, Forgotten favourites, On repeat, Never played,
 - **Moods** such as Calm, Focus or Upbeat pick tracks by how they sound. The analysis runs on your PC.
 - **Make a mix like this…** builds a playlist around a song you like. Right-click any track.
 - **Covers** come in five styles: a stack, a colour sleeve, a grid, a colour strip or a single cover. You can also use your own image.
-- **Import and export** M3U and M3U8 files.
+- **Turn into a playlist** keeps a smart playlist's tracks as they are now, so you can edit them. Right-click it.
+- **Import and export** one playlist or all of them as M3U and M3U8 files. The ⋯ menu has both, and files can be dropped on the window.
 
 ## Discover
 

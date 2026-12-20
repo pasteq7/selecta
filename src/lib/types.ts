@@ -367,6 +367,25 @@ export type Playlist = {
   seconds?: number;
 };
 
+/** A playlist file read for an import, matched to the library. */
+export type ReviewedFile = {
+  name: string;
+  /** Tracks found in the library, and entries that were not. */
+  found: number;
+  missing: number;
+  /** The first of the missing ones. */
+  examples: { file: string | null; label: string | null; status: 'unmatched' | 'ambiguous' | 'remote' }[];
+  /** What already has its name. */
+  taken: 'playlist' | 'smart' | null;
+  error?: string;
+};
+export type PlaylistReview = { id: number; files: ReviewedFile[] };
+/** The Playlists page while it exports (`off`: what is left out) or reviews an import. */
+export type PlaylistTask =
+  | { kind: 'export'; off: number[] }
+  | { kind: 'import'; id: number; files: (ReviewedFile & { on: boolean; replace: boolean })[] };
+export type PlaylistOrder = 'name' | 'newest' | 'tracks';
+
 export type ViewMode = 'full' | 'theater';
 export type Screen = 'library' | 'playlists' | 'recent' | 'stats' | 'discovery' | 'phone';
 export type DiscoveryTab = 'discover' | 'wishlist';

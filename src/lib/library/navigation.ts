@@ -237,6 +237,7 @@ export function savePlaylists() {
         grid: lib.playlistGrid,
         last: lib.lastPlaylistId,
         gridScroll: lib.playlistsScroll,
+        order: lib.playlistOrder,
         // `spans`: the scroll counts from the top of the whole collection (see PlaylistPlace.relative).
         places: [...playlistPlaces].map(([id, { relative, ...place }]) => [
           id,

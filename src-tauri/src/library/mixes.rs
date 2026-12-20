@@ -491,6 +491,23 @@ pub fn freeze(lib: &Library, playlist: i64) -> Result<()> {
         .map_err(err)
 }
 
+/// Undoes `freeze`: the playlist is a mix again. Its tracks stay until the next day's pick.
+pub fn thaw(lib: &Library, playlist: i64, r: &Request) -> Result<()> {
+    let rules = serde_json::to_string(r).map_err(err)?;
+    let mut db = lib.connect()?;
+    let tx = db
+        .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
+        .map_err(err)?;
+    playlists::plain(&tx, playlist)?;
+    smart::check_source(&tx, Some(playlist), &r.filter)?;
+    tx.execute(
+        "INSERT INTO mix_playlists VALUES(?1,?2,?3)",
+        params![playlist, rules, now().parse::<i64>().unwrap_or(0)],
+    )
+    .map_err(err)?;
+    tx.commit().map_err(err)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -754,6 +771,9 @@ mod tests {
         freeze(&lib, id).unwrap();
         assert!(refresh(&lib, id, None).is_err());
         assert_eq!(playlists::list(&lib).unwrap()[0]["mix"], false);
+        thaw(&lib, id, &rules).unwrap();
+        assert_eq!(kind(&lib), (true, false, 4));
+        assert!(thaw(&lib, id, &rules).is_err());
         playlists::delete(&lib, id).unwrap();
         assert!(build(
             &lib,

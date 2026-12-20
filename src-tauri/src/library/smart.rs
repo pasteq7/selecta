@@ -498,15 +498,34 @@ pub fn refresh_stale(lib: &Library) -> Result<()> {
     tx.commit().map_err(err)
 }
 
-/// Keeps the current tracks; the playlist becomes an ordinary one.
-pub fn freeze(lib: &Library, playlist: i64) -> Result<()> {
+/// Keeps the current tracks; the playlist becomes an ordinary one. Returns the seed of its
+/// Random order, for `thaw`.
+pub fn freeze(lib: &Library, playlist: i64) -> Result<Option<i64>> {
     lib.connect()?
-        .execute(
-            "DELETE FROM smart_playlists WHERE playlist_id=?1",
+        .query_row(
+            "DELETE FROM smart_playlists WHERE playlist_id=?1 RETURNING seed",
             [playlist],
+            |r| r.get(0),
         )
-        .map(|_| ())
+        .optional()
         .map_err(err)
+}
+
+/// Undoes `freeze`: the playlist fills itself from `rules` again.
+pub fn thaw(lib: &Library, playlist: i64, rules: &Rules, seed: i64) -> Result<()> {
+    let mut db = lib.connect()?;
+    let tx = immediate(&mut db)?;
+    playlists::plain(&tx, playlist)?;
+    check_source(&tx, Some(playlist), &rules.filter)?;
+    let json_rules = serde_json::to_string(rules).map_err(err)?;
+    tx.execute(
+        "INSERT INTO smart_playlists VALUES(?1,?2,0,0,?3)",
+        params![playlist, json_rules, seed],
+    )
+    .map_err(err)?;
+    fill(&tx, playlist, false)?;
+    finish(&tx, &[playlist], true)?;
+    tx.commit().map_err(err)
 }
 
 #[cfg(test)]
@@ -831,9 +850,19 @@ mod tests {
         assert!(update(&lib, id, &without(vec![inner])).is_err());
         playlists::delete(&lib, inner).unwrap();
 
-        freeze(&lib, id).unwrap();
-        playlists::add(&lib, id, &[1]).unwrap();
+        // Turned into an ordinary playlist it can be edited; undone, its filters fill it again.
+        let filled = tracks(&lib, id);
+        let before = rules(&lib, id).unwrap();
+        let seed = freeze(&lib, id).unwrap().unwrap();
+        assert_eq!(tracks(&lib, id), filled);
+        playlists::add(&lib, id, &[2]).unwrap();
         assert_eq!(playlists::list(&lib).unwrap()[0]["smart"], false);
+        let saved: Rules = serde_json::from_value(before.clone()).unwrap();
+        thaw(&lib, id, &saved, seed).unwrap();
+        assert_eq!(rules(&lib, id).unwrap(), before);
+        assert_eq!(tracks(&lib, id), filled);
+        assert!(thaw(&lib, id, &saved, seed).is_err());
+        assert!(thaw(&lib, 999, &saved, seed).is_err());
         playlists::delete(&lib, id).unwrap();
         let _ = std::fs::remove_dir_all(dir);
     }

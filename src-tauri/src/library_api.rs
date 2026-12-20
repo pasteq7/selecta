@@ -10,6 +10,7 @@ use std::{
 
 pub struct Runtime {
     pub like_plans: Arc<Mutex<library::collection::LikePlans>>,
+    pub playlist_reviews: Arc<Mutex<library::playlist_files::Reviews>>,
     pub lib: Arc<library::Library>,
     pub session: Arc<Mutex<session::Session>>,
     pub stop: Arc<AtomicBool>,
@@ -222,6 +223,7 @@ impl Runtime {
             status,
             push,
             like_plans: Arc::new(Mutex::new(library::collection::LikePlans::default())),
+            playlist_reviews: Arc::default(),
             lib,
             session,
             stop,

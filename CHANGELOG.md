@@ -16,13 +16,20 @@ Leave out empty groups. One user-visible change per line, written for users; the
 ### Added
 
 - Keep the entire library on a phone: tick it on the Phone page under Genre, artist or album.
+- Export all your playlists at once, or the ones you choose: Export… in the ⋯ menu of the Playlists page.
+- Import several playlist files at once, or drop them on the window. You see missing tracks and names in use first.
+- Right-click a smart playlist to turn it into an ordinary playlist, with Undo. This replaces Keep these tracks.
+- Sort the Playlists page by name, newest or most tracks.
 
 ### Changed
 
+- Simpler Playlists page: Smart playlist and + are one click away, the rest is in the ⋯ menu.
+- Click Smart playlist above an open one's title to edit its filters, refresh it or turn it into a playlist.
 - The Phone page shows how much space is free, what Selecta and other files take, and the average size of a song.
 
 ### Fixed
 
+- Importing a playlist finds tracks from CUE sheets, which were skipped because they share one file.
 - Tooltips no longer keep showing old text, such as the last copied song on the Phone page after a sync is done.
 
 ## [0.6.0] - 2026-12-20

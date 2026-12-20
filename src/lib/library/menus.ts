@@ -18,7 +18,8 @@ import {
   useReference,
 } from './navigation';
 import { followItems, isArtistName } from '../follow.svelte';
-import { exportPlaylist, moveItems, playlistMenu, removeFromPlaylist } from './playlists';
+import { exportPlaylist } from './playlistFiles';
+import { makePlain, moveItems, playlistMenu, removeFromPlaylist } from './playlists';
 import { likeTrack, type Draft } from './recipe';
 import { expand, libRequest, request, reveal, scope } from './browse';
 import {
@@ -140,6 +141,21 @@ export function shortcut(e: KeyboardEvent) {
     const origin = lib.context.origin;
     lib.context = null;
     origin.focus();
+    return;
+  }
+  // Escape leaves the export or import view of the Playlists page, unless something above it is open.
+  if (
+    e.key === 'Escape' &&
+    !e.defaultPrevented &&
+    lib.playlistTask &&
+    lib.screen === 'playlists' &&
+    lib.viewMode === 'full' &&
+    !lib.queueOpen &&
+    !(e.target instanceof Element && e.target.closest('input,textarea,select')) &&
+    !document.querySelector('dialog[open],.context-menu')
+  ) {
+    e.preventDefault();
+    lib.playlistTask = null;
     return;
   }
   if (e.key === 'ContextMenu' || (e.shiftKey && e.key === 'F10')) {
@@ -359,9 +375,12 @@ export function sideActions(origin: HTMLElement): MenuItem[] {
       { label: 'Shuffle', run: () => void playFilter({ playlistId: id }, label, { shuffle: true }) },
       { label: 'Add to queue', run: () => void enqueueFilter({ playlistId: id }) },
       { label: 'Make a mix…', run: () => openMix({ playlistIds: [id] }) },
-      { label: 'Export as M3U8…', run: () => void exportPlaylist(id, label) },
+      { label: 'Export…', run: () => void exportPlaylist(id, label) },
       ...(target?.smart || target?.mix
-        ? [{ label: 'Edit filters…', run: () => (lib.maker = { playlist: target }) }]
+        ? [
+            { label: 'Edit filters…', separated: true, run: () => (lib.maker = { playlist: target }) },
+            { label: 'Turn into a playlist', run: () => void makePlain(target) },
+          ]
         : []),
       { label: 'Rename…', separated: true, run: () => (lib.playlistDialog = { mode: 'rename', playlist: target }) },
       { label: 'Change cover…', run: () => (lib.coverPlaylist = target ?? null) },

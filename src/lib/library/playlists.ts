@@ -15,6 +15,7 @@ import { load } from './browse';
 import type { Recipe } from './recipe';
 import type { Look } from '../playlistCover.svelte';
 import { placedScroll } from '../collectionSpace';
+import { showToast } from '../toast.svelte';
 
 export async function refreshPlaylists() {
   try {
@@ -157,6 +158,7 @@ export function showPlaylists() {
 export function allPlaylists() {
   if (lib.screen === 'library') rememberPlaylist();
   lib.playlistGrid = true;
+  lib.playlistTask = null;
   savePlaylists();
   lib.screen = 'playlists';
   void refreshPlaylists();
@@ -258,16 +260,6 @@ export async function refreshMix(id: number) {
   }
 }
 
-export async function freezeMix(id: number) {
-  try {
-    await invoke('collection_action', { action: { kind: 'mixFreeze', id } });
-    await refreshPlaylists();
-    lib.notice = 'Kept these tracks. This playlist no longer refreshes.';
-  } catch (e) {
-    lib.error = message(e);
-  }
-}
-
 /** Refills a smart playlist now; a Random order is reshuffled. */
 export async function refreshSmart(id: number) {
   try {
@@ -280,11 +272,33 @@ export async function refreshSmart(id: number) {
   }
 }
 
-export async function freezeSmart(id: number) {
+/** Turns a smart playlist into an ordinary one that keeps the tracks it has now. Undo gives its filters back. */
+export async function makePlain(p: Playlist) {
+  const { id, name } = p;
   try {
-    await invoke('collection_action', { action: { kind: 'smartFreeze', id } });
+    const recipe = p.recipe ?? (await savedRecipe(p));
+    const seed = await invoke<number | null>('collection_action', {
+      action: { kind: recipe.kind === 'mix' ? 'mixFreeze' : 'smartFreeze', id },
+    });
     await refreshPlaylists();
-    lib.notice = 'Kept these tracks. This is now an ordinary playlist you can edit.';
+    const undo = async () => {
+      try {
+        await invoke('collection_action', {
+          action:
+            recipe.kind === 'mix'
+              ? { kind: 'mixThaw', id, request: recipe.request }
+              : { kind: 'smartThaw', id, rules: recipe.rules, seed: seed ?? 0 },
+        });
+        await refreshPlaylists();
+        if (lib.playlistId === id) await load(true, 'playlist');
+      } catch (e) {
+        lib.error = message(e);
+      }
+    };
+    showToast(`“${name}” is now a playlist. It keeps the tracks it has.`, 'info', {
+      label: 'Undo',
+      run: () => void undo(),
+    });
   } catch (e) {
     lib.error = message(e);
   }
@@ -367,41 +381,6 @@ export async function saveLook(id: number, look: Look) {
   try {
     await invoke('collection_action', { action: { kind: 'playlistLook', id, look } });
     await refreshPlaylists();
-  } catch (e) {
-    lib.error = message(e);
-  }
-}
-
-export async function exportPlaylist(id: number, name: string) {
-  try {
-    const result = await invoke<{ count: number; name: string } | null>('collection_action', {
-      action: { kind: 'playlistExport', id, name: name.replace(/[\/:*?"<>|]/g, '_') },
-    });
-    if (result) lib.notice = `Exported ${result.count.toLocaleString()} tracks to ${result.name}.`;
-  } catch (e) {
-    lib.error = message(e);
-  }
-}
-
-export async function importPlaylist() {
-  try {
-    const r = await invoke<{
-      playlist: number;
-      name: string;
-      added: number;
-      unmatched: number;
-      ambiguous: number;
-      remote: number;
-    } | null>('collection_action', { action: { kind: 'playlistImport' } });
-    if (!r) return;
-    await refreshPlaylists();
-    openPlaylist(r.playlist);
-    const n = (v: number, one: string, many: string) => `${v.toLocaleString()} ${v === 1 ? one : many}`;
-    const skipped = [
-      r.unmatched + r.remote && `${n(r.unmatched + r.remote, 'entry', 'entries')} not in your library`,
-      r.ambiguous && `${n(r.ambiguous, 'entry', 'entries')} matching more than one file`,
-    ].filter(Boolean);
-    lib.notice = `Imported “${r.name}” with ${n(r.added, 'track', 'tracks')}${skipped.length ? `. Skipped ${skipped.join(' and ')}` : ''}.`;
   } catch (e) {
     lib.error = message(e);
   }

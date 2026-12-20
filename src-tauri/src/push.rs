@@ -23,6 +23,10 @@ pub const LIBRARY_CHANGED: &str = "library-changed";
 pub const TRANSFERS_CHANGED: &str = "transfers-changed";
 /// Sent by `device::service` itself.
 pub const DEVICES_CHANGED: &str = "devices-changed";
+/// Playlist files are held over the main window (true) or left it (false).
+pub const PLAYLISTS_HELD: &str = "playlists-held";
+/// Playlist files were dropped on it: their review, or an error.
+pub const PLAYLISTS_DROPPED: &str = "playlists-dropped";
 /// How often the worker compares the watched state while a window is visible.
 const TICK: Duration = Duration::from_millis(250);
 

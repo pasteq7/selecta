@@ -274,6 +274,15 @@ fn path_text(raw: &str) -> Option<String> {
     };
     Some(path_key(path.trim_start_matches("\\\\?\\")).replace('\\', "/"))
 }
+/// What an M3U calls a track.
+fn m3u_label(artist: &str, title: &str) -> String {
+    let label = if artist.trim().is_empty() {
+        title.to_owned()
+    } else {
+        format!("{artist} - {title}")
+    };
+    label.replace(['\r', '\n'], " ").trim().to_owned()
+}
 fn add_index(index: &mut HashMap<String, Option<i64>>, key: String, id: i64) {
     index
         .entry(key)
@@ -346,12 +355,7 @@ pub fn export_m3u(
         let root = root.strip_prefix(r"\\?\").unwrap_or(&root);
         let full =
             format!("{}\\{}", root.trim_end_matches(['\\', '/']), relative).replace('/', "\\");
-        let label = if artist.trim().is_empty() {
-            title.clone()
-        } else {
-            format!("{artist} - {title}")
-        };
-        let label = label.replace(['\r', '\n'], " ");
+        let label = m3u_label(&artist, &title);
         out.push_str(&format!(
             "#EXTINF:{},{}\n{}\n",
             duration.round() as i64,
@@ -382,125 +386,175 @@ pub(super) struct M3uMatch {
 /// last folders of the path, then by file name. A key that fits more than one track is ambiguous
 /// and skipped; web addresses are counted as remote.
 pub(super) fn read_m3u(lib: &Library, path: &Path) -> Result<M3uMatch> {
-    if !path
-        .extension()
-        .is_some_and(|v| v.eq_ignore_ascii_case("m3u") || v.eq_ignore_ascii_case("m3u8"))
-    {
-        return Err("Choose an M3U or M3U8 playlist".into());
-    }
-    crate::profile::reject_reparse(path)?;
-    let file = std::fs::File::open(path).map_err(err)?;
-    if file.metadata().map_err(err)?.len() > 8 * 1024 * 1024 {
-        return Err("Playlist exceeds 8 MiB".into());
-    }
-    let mut bytes = Vec::new();
-    file.take(8 * 1024 * 1024 + 1)
-        .read_to_end(&mut bytes)
-        .map_err(err)?;
-    if bytes.len() > 8 * 1024 * 1024 {
-        return Err("Playlist exceeds 8 MiB".into());
-    }
-    let content = decode(bytes)?;
-    let db = lib.connect()?;
-    // One read snapshot for the revision and the index; rolled back when dropped.
-    let tx = db.unchecked_transaction().map_err(err)?;
-    let rev = revision(&tx)?;
-    let mut exact = HashMap::new();
-    let mut suffix = HashMap::new();
-    let mut names = HashMap::new();
-    let mut stmt = tx
-        .prepare("SELECT t.id,r.path,t.relative FROM library_tracks t JOIN roots r ON r.id=t.root_id WHERE t.removed=0")
-        .map_err(err)?;
-    let rows = stmt
-        .query_map([], |r| {
-            Ok((
-                r.get::<_, i64>(0)?,
-                r.get::<_, String>(1)?,
-                r.get::<_, String>(2)?,
-            ))
-        })
-        .map_err(err)?;
-    for row in rows {
-        let (id, root, relative) = row.map_err(err)?;
-        let full = path_text(&format!("{root}/{relative}")).ok_or("Invalid indexed path")?;
-        add_index(&mut exact, full, id);
-        let relative = path_text(&relative).ok_or("Invalid relative path")?;
-        let parts: Vec<_> = relative.split('/').filter(|p| !p.is_empty()).collect();
-        for start in parts.len().saturating_sub(5)..parts.len().saturating_sub(1) {
-            add_index(&mut suffix, parts[start..].join("/"), id);
-        }
-        if let Some(name) = parts.last() {
-            add_index(&mut names, (*name).into(), id);
-        }
-    }
-    drop(stmt);
-    drop(tx);
-    let mut ids = Vec::new();
-    let mut seen = HashSet::new();
-    let (mut entries, mut unmatched, mut ambiguous, mut duplicates, mut remote) = (0, 0, 0, 0, 0);
-    let mut examples = Vec::new();
-    for raw in content.lines() {
-        let raw = raw.trim();
-        if raw.is_empty() || raw.starts_with('#') {
-            continue;
-        }
-        entries += 1;
-        if entries > 100_000 || raw.len() > 32768 {
-            return Err("Playlist exceeds 100,000 entries or a path is too long".into());
-        }
-        let Some(key) = path_text(raw) else {
-            remote += 1;
-            continue;
-        };
-        let based = path.parent().unwrap_or(Path::new("")).join(raw);
-        let absolute = path_text(&based.to_string_lossy());
-        let mut found = exact
-            .get(&key)
-            .copied()
-            .or_else(|| absolute.as_ref().and_then(|s| exact.get(s).copied()));
-        let parts: Vec<_> = key
-            .split('/')
-            .filter(|p| !p.is_empty() && *p != ".")
-            .collect();
-        if found.is_none() {
+    M3uIndex::read(lib)?.find(path)
+}
+/// Where every indexed track can be found by a playlist entry. Reading several playlists needs it once.
+pub(super) struct M3uIndex {
+    revision: i64,
+    exact: HashMap<String, Option<i64>>,
+    suffix: HashMap<String, Option<i64>>,
+    names: HashMap<String, Option<i64>>,
+    /// By file name and "Artist - Title": the tracks of a CUE sheet share one file.
+    labels: HashMap<(String, String), Option<i64>>,
+}
+impl M3uIndex {
+    pub fn read(lib: &Library) -> Result<Self> {
+        let db = lib.connect()?;
+        // One read snapshot for the revision and the index; rolled back when dropped.
+        let tx = db.unchecked_transaction().map_err(err)?;
+        let revision = revision(&tx)?;
+        let mut exact = HashMap::new();
+        let mut suffix = HashMap::new();
+        let mut names = HashMap::new();
+        let mut labels = HashMap::new();
+        let mut stmt = tx
+            .prepare("SELECT t.id,r.path,t.relative,t.artist,t.title FROM library_tracks t JOIN roots r ON r.id=t.root_id WHERE t.removed=0")
+            .map_err(err)?;
+        let rows = stmt
+            .query_map([], |r| {
+                Ok((
+                    r.get::<_, i64>(0)?,
+                    r.get::<_, String>(1)?,
+                    r.get::<_, String>(2)?,
+                    m3u_label(&r.get::<_, String>(3)?, &r.get::<_, String>(4)?),
+                ))
+            })
+            .map_err(err)?;
+        for row in rows {
+            let (id, root, relative, label) = row.map_err(err)?;
+            let full = path_text(&format!("{root}/{relative}")).ok_or("Invalid indexed path")?;
+            add_index(&mut exact, full, id);
+            let relative = path_text(&relative).ok_or("Invalid relative path")?;
+            let parts: Vec<_> = relative.split('/').filter(|p| !p.is_empty()).collect();
             for start in parts.len().saturating_sub(5)..parts.len().saturating_sub(1) {
-                if let Some(value) = suffix.get(&parts[start..].join("/")) {
-                    found = Some(*value);
-                    break;
-                }
+                add_index(&mut suffix, parts[start..].join("/"), id);
+            }
+            if let Some(name) = parts.last() {
+                add_index(&mut names, (*name).into(), id);
+                labels
+                    .entry(((*name).to_owned(), label.to_lowercase()))
+                    .and_modify(|value| *value = None)
+                    .or_insert(Some(id));
             }
         }
-        if found.is_none() {
-            found = parts.last().and_then(|name| names.get(*name).copied());
-        }
-        match found {
-            Some(Some(id)) => {
-                if seen.insert(id) {
-                    ids.push(id);
-                } else {
-                    duplicates += 1;
-                }
-            }
-            Some(None) => {
-                ambiguous += 1;
-                if examples.len() < 20 {
-                    examples.push(json!({"file":parts.last(),"status":"ambiguous"}));
-                }
-            }
-            None => {
-                unmatched += 1;
-                if examples.len() < 20 {
-                    examples.push(json!({"file":parts.last(),"status":"unmatched"}));
-                }
-            }
-        }
+        drop(stmt);
+        drop(tx);
+        Ok(Self {
+            revision,
+            exact,
+            suffix,
+            names,
+            labels,
+        })
     }
-    let summary = json!({"name":path.file_name().unwrap_or_default().to_string_lossy(),"entries":entries,"matched":ids.len(),"unmatched":unmatched,"ambiguous":ambiguous,"duplicates":duplicates,"remote":remote,"examples":examples});
-    Ok(M3uMatch {
-        revision: rev,
-        ids,
-        summary,
-    })
+    pub fn find(&self, path: &Path) -> Result<M3uMatch> {
+        if !path
+            .extension()
+            .is_some_and(|v| v.eq_ignore_ascii_case("m3u") || v.eq_ignore_ascii_case("m3u8"))
+        {
+            return Err("Choose an M3U or M3U8 playlist".into());
+        }
+        crate::profile::reject_reparse(path)?;
+        let file = std::fs::File::open(path).map_err(err)?;
+        if file.metadata().map_err(err)?.len() > 8 * 1024 * 1024 {
+            return Err("Playlist exceeds 8 MiB".into());
+        }
+        let mut bytes = Vec::new();
+        file.take(8 * 1024 * 1024 + 1)
+            .read_to_end(&mut bytes)
+            .map_err(err)?;
+        if bytes.len() > 8 * 1024 * 1024 {
+            return Err("Playlist exceeds 8 MiB".into());
+        }
+        let content = decode(bytes)?;
+        let mut ids = Vec::new();
+        let mut seen = HashSet::new();
+        let (mut entries, mut unmatched, mut ambiguous, mut duplicates, mut remote) =
+            (0, 0, 0, 0, 0);
+        let mut examples = Vec::new();
+        let mut label = None;
+        for raw in content.lines() {
+            let raw = raw.trim();
+            if let Some(info) = raw.strip_prefix("#EXTINF:") {
+                label = info.split_once(',').map(|(_, text)| text.trim());
+            }
+            if raw.is_empty() || raw.starts_with('#') {
+                continue;
+            }
+            // The label belongs to this entry alone.
+            let label = label.take().filter(|l| !l.is_empty());
+            entries += 1;
+            if entries > 100_000 || raw.len() > 32768 {
+                return Err("Playlist exceeds 100,000 entries or a path is too long".into());
+            }
+            let Some(key) = path_text(raw) else {
+                remote += 1;
+                if examples.len() < 20 {
+                    examples.push(json!({"file":raw,"label":label,"status":"remote"}));
+                }
+                continue;
+            };
+            let based = path.parent().unwrap_or(Path::new("")).join(raw);
+            let absolute = path_text(&based.to_string_lossy());
+            let mut found = self
+                .exact
+                .get(&key)
+                .copied()
+                .or_else(|| absolute.as_ref().and_then(|s| self.exact.get(s).copied()));
+            let parts: Vec<_> = key
+                .split('/')
+                .filter(|p| !p.is_empty() && *p != ".")
+                .collect();
+            if found.is_none() {
+                for start in parts.len().saturating_sub(5)..parts.len().saturating_sub(1) {
+                    if let Some(value) = self.suffix.get(&parts[start..].join("/")) {
+                        found = Some(*value);
+                        break;
+                    }
+                }
+            }
+            if found.is_none() {
+                found = parts.last().and_then(|name| self.names.get(*name).copied());
+            }
+            // Several tracks fit: the label says which.
+            if let (Some(None), Some(name), Some(label)) = (found, parts.last(), label) {
+                found = self
+                    .labels
+                    .get(&((*name).to_owned(), label.to_lowercase()))
+                    .copied()
+                    .or(found);
+            }
+            match found {
+                Some(Some(id)) => {
+                    if seen.insert(id) {
+                        ids.push(id);
+                    } else {
+                        duplicates += 1;
+                    }
+                }
+                Some(None) => {
+                    ambiguous += 1;
+                    if examples.len() < 20 {
+                        examples
+                            .push(json!({"file":parts.last(),"label":label,"status":"ambiguous"}));
+                    }
+                }
+                None => {
+                    unmatched += 1;
+                    if examples.len() < 20 {
+                        examples
+                            .push(json!({"file":parts.last(),"label":label,"status":"unmatched"}));
+                    }
+                }
+            }
+        }
+        let summary = json!({"name":path.file_name().unwrap_or_default().to_string_lossy(),"entries":entries,"matched":ids.len(),"unmatched":unmatched,"ambiguous":ambiguous,"duplicates":duplicates,"remote":remote,"examples":examples});
+        Ok(M3uMatch {
+            revision: self.revision,
+            ids,
+            summary,
+        })
+    }
 }
 impl LikePlans {
     pub fn prepare(&mut self, lib: &Library, path: &Path) -> Result<Value> {

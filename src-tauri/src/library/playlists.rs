@@ -35,6 +35,22 @@ fn exists(db: &Connection, id: i64) -> Result<()> {
         Err("That playlist no longer exists".into())
     }
 }
+/// Refuses a playlist that is gone or fills itself.
+pub(super) fn plain(db: &Connection, id: i64) -> Result<()> {
+    exists(db, id)?;
+    let living: bool = db
+        .query_row(
+            "SELECT EXISTS(SELECT 1 FROM mix_playlists WHERE playlist_id=?1) OR EXISTS(SELECT 1 FROM smart_playlists WHERE playlist_id=?1)",
+            [id],
+            |r| r.get(0),
+        )
+        .map_err(err)?;
+    if living {
+        Err("This playlist already fills itself".into())
+    } else {
+        Ok(())
+    }
+}
 fn unused(db: &Connection, name: &str, except: i64) -> Result<()> {
     let taken: bool = db
         .query_row(
@@ -229,7 +245,7 @@ pub fn add(lib: &Library, playlist: i64, ids: &[i64]) -> Result<(usize, usize)> 
 }
 /// Appends the live tracks among `ids` after the last position, skipping ones already
 /// present. Returns (added, already present).
-fn append(tx: &Connection, playlist: i64, ids: &[i64]) -> Result<(usize, usize)> {
+pub(super) fn append(tx: &Connection, playlist: i64, ids: &[i64]) -> Result<(usize, usize)> {
     let mut next: i64 = tx
         .query_row(
             "SELECT coalesce(max(position),0) FROM playlist_tracks WHERE playlist_id=?",
@@ -265,65 +281,13 @@ fn append(tx: &Connection, playlist: i64, ids: &[i64]) -> Result<(usize, usize)>
 }
 /// A playlist name from an imported file's name: control characters dropped, trimmed and
 /// shortened so a " (999)" suffix still fits; "Imported playlist" when nothing is left.
-fn file_name(stem: &str) -> String {
+pub(super) fn file_name(stem: &str) -> String {
     let name: String = stem.chars().filter(|c| !c.is_control()).collect();
     let name: String = name.trim().chars().take(MAX_NAME - 6).collect();
     match name.trim() {
         "" => "Imported playlist".into(),
         name => name.into(),
     }
-}
-/// Creates a playlist from an M3U/M3U8 file, in the file's order, named after the file
-/// ("Name (2)" and so on when taken). Entries that match no library track, or more than one,
-/// are skipped and counted in the result. Music files and the playlist file stay untouched.
-pub fn import(lib: &Library, path: &Path) -> Result<Value> {
-    let found = collection::read_m3u(lib, path)?;
-    if found.ids.is_empty() {
-        return Err("None of this playlist's tracks were found in your library".into());
-    }
-    let base = file_name(&path.file_stem().unwrap_or_default().to_string_lossy());
-    let mut db = lib.connect()?;
-    let tx = db
-        .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
-        .map_err(err)?;
-    let mut name = None;
-    for n in 1..1000 {
-        let candidate = if n == 1 {
-            base.clone()
-        } else {
-            format!("{base} ({n})")
-        };
-        let taken: bool = tx
-            .query_row(
-                "SELECT EXISTS(SELECT 1 FROM playlists WHERE name=? COLLATE NOCASE)",
-                [&candidate],
-                |r| r.get(0),
-            )
-            .map_err(err)?;
-        if !taken {
-            name = Some(candidate);
-            break;
-        }
-    }
-    let name = name.ok_or("Too many playlists already have this name")?;
-    tx.execute(
-        "INSERT INTO playlists(name,created) VALUES(?1,strftime('%s','now'))",
-        [&name],
-    )
-    .map_err(err)?;
-    let playlist = tx.last_insert_rowid();
-    let (added, _) = append(&tx, playlist, &found.ids)?;
-    if added == 0 {
-        // Every match left the library since it was read; keep nothing.
-        return Err("None of this playlist's tracks were found in your library".into());
-    }
-    bump(&tx)?;
-    tx.commit().map_err(err)?;
-    let mut result = found.summary;
-    result["playlist"] = json!(playlist);
-    result["name"] = json!(name);
-    result["added"] = json!(added);
-    Ok(result)
 }
 /// Moves one track so it sits just before `before`, or last when `before` is None.
 pub fn move_track(lib: &Library, playlist: i64, id: i64, before: Option<i64>) -> Result<()> {
@@ -548,62 +512,5 @@ mod tests {
         assert_eq!(file_name("  Road\ttrip  "), "Roadtrip");
         assert_eq!(file_name(" \u{7} "), "Imported playlist");
         assert_eq!(file_name(&"x".repeat(200)).chars().count(), MAX_NAME - 6);
-    }
-    #[test]
-    fn import_keeps_file_order_and_counts_what_it_skips() {
-        let dir =
-            std::env::temp_dir().join(format!("selecta-playlist-import-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        let lib = Library::new(&dir).unwrap();
-        let root = dir.join("music");
-        let root_text = root.to_string_lossy().into_owned();
-        let db = lib.connect().unwrap();
-        db.execute(
-            "INSERT INTO roots(id,path,path_key,label,status) VALUES(1,?1,?1,'m','ok')",
-            [&root_text],
-        )
-        .unwrap();
-        db.execute(
-            "INSERT INTO folders(id,root_id,relative,path_key,name) VALUES(1,1,'','','f')",
-            [],
-        )
-        .unwrap();
-        // 1.wav exists in two folders, so a bare "1.wav" is ambiguous.
-        for (id, relative) in [(1, "a/1.wav"), (2, "a/2.wav"), (3, "b/1.wav")] {
-            db.execute("INSERT INTO library_tracks(id,root_id,folder_id,relative,path_key,folder_key,size,mtime,created,title,artist,album,album_artist,genre,format,metadata_status,album_key,edition,title_sort,artist_sort,album_sort,genre_sort,search_text,seen,removed) VALUES(?1,1,1,?2,?2,'',0,'','','t','a','b','a','g','wav','ok','k','','t','a','b','g','t',1,0)", params![id, relative]).unwrap();
-        }
-        let file = dir.join("Road trip.m3u8");
-        std::fs::write(
-            &file,
-            format!(
-                "\u{feff}#EXTM3U\n#EXTINF:60,a - two\n{root_text}\\a\\2.wav\n..\\elsewhere\\a\\1.wav\n{root_text}\\a\\2.wav\nhttps://example.com/x.mp3\nother\\1.wav\nmissing.flac\n"
-            ),
-        )
-        .unwrap();
-        create(&lib, "road trip").unwrap();
-        let result = import(&lib, &file).unwrap();
-        assert_eq!(result["name"], "Road trip (2)");
-        assert_eq!(result["added"], 2);
-        assert_eq!(result["entries"], 6);
-        assert_eq!(result["duplicates"], 1);
-        assert_eq!(result["remote"], 1);
-        assert_eq!(result["ambiguous"], 1);
-        assert_eq!(result["unmatched"], 1);
-        let id = result["playlist"].as_i64().unwrap();
-        let ordered: Vec<i64> = db
-            .prepare("SELECT track_id FROM playlist_tracks WHERE playlist_id=? ORDER BY position")
-            .unwrap()
-            .query_map([id], |r| r.get(0))
-            .unwrap()
-            .collect::<std::result::Result<_, _>>()
-            .unwrap();
-        assert_eq!(ordered, vec![2, 1]);
-        // A file with nothing in the library creates no playlist.
-        let empty = dir.join("Nothing here.m3u");
-        std::fs::write(&empty, "missing.flac\n").unwrap();
-        assert!(import(&lib, &empty).is_err());
-        assert_eq!(list(&lib).unwrap().as_array().unwrap().len(), 2);
-        drop(db);
-        let _ = std::fs::remove_dir_all(&dir);
     }
 }

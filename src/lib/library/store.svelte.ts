@@ -5,6 +5,7 @@ import {
   savedLastPlaylist,
   savedPlaylist,
   savedPlaylistGrid,
+  savedPlaylistOrder,
   savedPlaylistsScroll,
   savedSort,
   savedText,
@@ -14,6 +15,7 @@ import {
 } from '../savedState';
 import {
   type Playlist,
+  type PlaylistTask,
   type SideKind,
   type Root,
   type View,
@@ -40,6 +42,10 @@ export type MenuItem = {
   separated?: boolean;
   /** Shows a tick; read as the menu draws, so it can change while the menu is open. */
   checked?: () => boolean;
+  /** One of several choices, of which one is checked. */
+  radio?: boolean;
+  /** Small title above this item, where a new group starts. */
+  heading?: string;
 };
 
 export type Source = { ids?: number[]; request?: Request };
@@ -71,6 +77,10 @@ class LibraryStore {
   lastPlaylistId: number | null = savedLastPlaylist;
   // Scroll position of the Playlists grid, kept while another tab replaces it and between launches.
   playlistsScroll = savedPlaylistsScroll;
+  playlistOrder = $state(savedPlaylistOrder);
+  playlistTask = $state<PlaylistTask | null>(null);
+  /** Playlist files are being dragged over the window. */
+  playlistsHeld = $state(false);
   albumKey = $state('');
   // What the playlist maker last played without saving it. The queue shows its title and a Save button while the
   // playing track belongs to it.
