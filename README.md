@@ -54,7 +54,7 @@ Pick a genre, playlist or folder you own and get albums in the same spirit, from
 Plug in an Android phone and tick what you want on it: liked tracks, playlists, or any genre, artist or album. One click copies it, and the next sync only adds what's new and removes what you no longer want.
 
 <div align="center">
-<img src="docs/images/phone.jpg" alt="The Phone page: a connected phone with 47 songs chosen, 4 of them to add, and the liked tracks and playlists to tick beside it" width="860">
+<img src="docs/images/phone.jpg" alt="The Phone page: a connected phone with 2,206 songs chosen, 75 of them to add, and the liked tracks and playlists to tick beside it" width="860">
 </div>
 
 Lossless files can be converted on the way to take less space, and your playlists show up in music apps that read M3U8 files. Selecta only ever changes or removes files it copied itself. [More about phone sync](docs/product/TOUR.md#your-phone)
