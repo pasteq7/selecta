@@ -13,6 +13,8 @@ Leave out empty groups. One user-visible change per line, written for users; the
 
 ## [Unreleased]
 
+## [0.6.2] - 2026-12-21
+
 ### Changed
 
 - The Phone page says what a sync changes as soon as you plug the phone in, and Sync no longer waits for the phone to be read.
@@ -55,6 +57,7 @@ Leave out empty groups. One user-visible change per line, written for users; the
 - Playlists synced to the phone show up in music apps that read M3U8 files.
 - Right-click the title bar to choose which tabs show, and whether they are text, icons or both (also in Settings > Appearance).
 
-[Unreleased]: https://github.com/pasteq7/selecta/compare/v0.6.1...HEAD
+[Unreleased]: https://github.com/pasteq7/selecta/compare/v0.6.2...HEAD
+[0.6.2]: https://github.com/pasteq7/selecta/compare/v0.6.1...v0.6.2
 [0.6.1]: https://github.com/pasteq7/selecta/compare/v0.6.0...v0.6.1
 [0.6.0]: https://github.com/pasteq7/selecta/compare/v0.5.5...v0.6.0
