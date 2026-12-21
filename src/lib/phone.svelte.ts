@@ -51,6 +51,7 @@ export type Changes = {
 /** The counts of `Changes` that have a list of songs behind them. */
 export type Change = 'add' | 'move' | 'replace' | 'remove' | 'lists';
 export type Review = {
+  /** Not final yet. Until the phone was read, `changes` come from what was copied before. */
   checking: boolean;
   error: string | null;
   tracks: number;
@@ -74,7 +75,10 @@ export type SyncJob = {
   state: 'running' | 'stopping' | 'done' | 'cancelled' | 'failed';
   started: number;
   error: string | null;
-  phase: 'comparing' | 'copying' | 'lists' | 'removing';
+  phase: 'comparing' | 'waiting' | 'copying' | 'lists' | 'removing';
+  /** Folders read, and to read, while comparing. */
+  read: number;
+  toRead: number;
   last: string;
   copied: number;
   toCopy: number;

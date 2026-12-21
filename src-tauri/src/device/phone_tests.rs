@@ -9,7 +9,7 @@ use super::{
 };
 use std::{
     path::PathBuf,
-    sync::{atomic::AtomicBool, mpsc},
+    sync::{atomic::AtomicBool, mpsc, Arc},
     time::{Duration, Instant},
 };
 
@@ -27,14 +27,28 @@ fn set_folder(setup: &Setup, folder: &str) {
 /// The phone and storage to test with.
 fn chosen() -> Option<(String, String)> {
     let name = std::env::var("SELECTA_PHONE_STORAGE").unwrap();
-    connected().unwrap().into_iter().find_map(|p| {
+    connected().unwrap().0.into_iter().find_map(|p| {
         let storage = p.storages.into_iter().find(|s| s.name == name)?;
         Some((p.id, storage.id))
     })
 }
+fn open(phone: &str, storage: &str) -> Card {
+    Card::new(phone, storage, Arc::default())
+}
+fn prepare(setup: &Setup, card: &Card) -> Result<sync::Prepared> {
+    let prepared = sync::prepare(
+        &setup.lib,
+        setup.target,
+        card,
+        &mut sync::Listing::default(),
+        &AtomicBool::new(false),
+        &|_, _| {},
+    );
+    Ok(prepared?.expect("nobody stops it"))
+}
 fn run(setup: &Setup, card: &Card) -> Result<sync::Progress> {
     let start = Instant::now();
-    let prepared = sync::prepare(&setup.lib, setup.target, card)?;
+    let prepared = prepare(setup, card)?;
     println!(
         "  {:.1}s to compare: {} to copy, {} to remove",
         start.elapsed().as_secs_f32(),
@@ -51,7 +65,8 @@ fn run(setup: &Setup, card: &Card) -> Result<sync::Progress> {
         &prepared,
         &AtomicBool::new(false),
         &|_| {},
-    );
+    )
+    .map(|done| done.progress);
     match &done {
         Ok(p) => println!(
             "  {:.1}s in all: copied {} ({} bytes), removed {}, failed {:?}",
@@ -83,14 +98,14 @@ fn matches(setup: &Setup, card: &Card, others: &[&str]) {
 }
 /// Removes the test folder, which must be empty.
 fn clean(phone: &str, storage: &str) {
-    Card::new(phone, storage).remove(&[TEST]).unwrap();
+    open(phone, storage).remove(&[TEST]).unwrap();
 }
 
 #[test]
 #[ignore = "Needs a phone: lists what is connected"]
 fn what_is_connected() {
     let start = Instant::now();
-    for p in connected().unwrap() {
+    for p in connected().unwrap().0 {
         println!("{} (id of {} characters)", p.name, p.id.len());
         for s in p.storages {
             println!("  {:?}: {} free of {}", s.name, s.free, s.capacity);
@@ -105,7 +120,7 @@ fn a_phone_follows_the_library() {
     let (phone, storage) = chosen().expect("the phone is connected and unlocked");
     let setup = Setup::new("phone", |music| (1..=40).for_each(|n| song(music, n)));
     set_folder(&setup, TEST);
-    let card = || Card::new(&phone, &storage);
+    let card = || open(&phone, &storage);
     let other = setup.lib.profile.join("other.txt");
     std::fs::write(&other, "not Selecta's").unwrap();
     assert!(
@@ -216,7 +231,7 @@ fn an_unplugged_phone_is_continued() {
     println!("ready: unplug the phone and plug it in again");
     let (phone, storage) = plugged();
     println!("copying: unplug now");
-    let card = || Card::new(&phone, &storage);
+    let card = || open(&phone, &storage);
     let error = run(&setup, &card()).expect_err("the phone was unplugged");
     println!("said: {error}");
     let before = store::recorded(&setup.lib.connect().unwrap(), setup.target).unwrap();

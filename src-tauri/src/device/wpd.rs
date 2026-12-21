@@ -375,10 +375,9 @@ impl Files<'_> {
         Ok(items)
     }
 
-    /// Every file in these folders and below, read again.
+    /// Every file in these folders and below, read again. The folders on the way to them are read
+    /// once per connection.
     pub fn list(&mut self, folders: &[String]) -> Result<Vec<Entry>> {
-        self.ids.clear();
-        self.read.clear();
         let mut files = Vec::new();
         for folder in folders {
             let Some(object) = self.find(folder)? else {

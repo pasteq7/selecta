@@ -14,11 +14,15 @@ use std::{
         atomic::{AtomicBool, AtomicUsize, Ordering},
         mpsc,
     },
+    time::Instant,
 };
 
 /// Space left alone on the device, which needs some itself.
 const MARGIN: u64 = 64 * 1024 * 1024;
 const MAX_WORKERS: usize = 6;
+/// Folders read per call, so that reading can be stopped, shows how far it is, and stays within
+/// the phone's time limit however much music there is.
+const FOLDERS: usize = 8;
 
 /// What a sync would do, for the summary shown before it runs.
 pub struct Prepared {
@@ -42,6 +46,10 @@ pub struct Prepared {
     pub used: u64,
 }
 impl Prepared {
+    #[cfg(test)]
+    pub fn folders(&self) -> &[String] {
+        &self.folders
+    }
     /// Bytes missing on the device, or 0 when everything fits.
     pub fn short(&self) -> u64 {
         if self.plan.copy.is_empty() {
@@ -51,10 +59,93 @@ impl Prepared {
     }
 }
 
-pub fn prepare(lib: &Library, target: i64, device: &dyn Target) -> Result<Prepared> {
-    let music = Music::read(lib, target)?;
-    let files = device.list(&music.folders())?;
-    Ok(music.compare(&files, device.free()?))
+/// What a device held when it was read. Folders are added as they are needed.
+pub struct Listing {
+    folders: HashSet<String>,
+    files: Vec<Entry>,
+    /// When the oldest of it was read.
+    pub at: Instant,
+}
+impl Default for Listing {
+    fn default() -> Self {
+        Self {
+            folders: HashSet::new(),
+            files: Vec::new(),
+            at: Instant::now(),
+        }
+    }
+}
+impl Listing {
+    /// What a sync left on the device.
+    pub fn after(prepared: &Prepared, present: HashMap<String, u64>) -> Self {
+        let files = present.into_iter();
+        Self {
+            folders: prepared.folders.iter().cloned().collect(),
+            files: files.map(|(path, size)| Entry { path, size }).collect(),
+            at: Instant::now(),
+        }
+    }
+    /// The folders that hold, or are to hold, this music and were not read yet.
+    pub fn unread(&self, music: &Music) -> Vec<String> {
+        let mut folders = music.folders();
+        folders.retain(|f| !self.folders.contains(f));
+        folders
+    }
+    pub fn compare(&self, music: Music, free: u64) -> Prepared {
+        music.compare(&self.files, free)
+    }
+    /// The comparison to show until everything is read. Where the device was not read yet, it is
+    /// taken to have what was copied there.
+    pub fn assume(&self, music: Music, free: u64) -> Prepared {
+        let unread: HashSet<_> = self.unread(&music).iter().map(|f| key(f)).collect();
+        let inside = |path: &str| {
+            let path = key(path);
+            let mut folders = path.match_indices('/').map(|(end, _)| &path[..end]);
+            folders.any(|f| unread.contains(f))
+        };
+        let recorded = music.recorded.iter().chain(&music.recorded_lists);
+        let recorded = recorded.filter(|r| r.size > 0 && inside(&r.path));
+        let mut files = self.files.clone();
+        files.extend(recorded.map(|r| Entry {
+            path: r.path.clone(),
+            size: r.size,
+        }));
+        music.compare(&files, free)
+    }
+}
+
+/// Reads what is missing from `listing` and compares it with the library. None once `stop` is
+/// set; what was read until then stays in `listing`. `report` gets the folders read, and all.
+pub fn prepare(
+    lib: &Library,
+    target: i64,
+    device: &dyn Target,
+    listing: &mut Listing,
+    stop: &AtomicBool,
+    report: &dyn Fn(usize, usize),
+) -> Result<Option<Prepared>> {
+    let stopped = || stop.load(Ordering::Relaxed);
+    loop {
+        // Read again after the device, which can take long enough for the library to change.
+        let music = Music::read(lib, target)?;
+        let unread = listing.unread(&music);
+        if unread.is_empty() {
+            return match device.free() {
+                Err(_) if stopped() => Ok(None),
+                free => Ok(Some(listing.compare(music, free?))),
+            };
+        }
+        for (n, folders) in unread.chunks(FOLDERS).enumerate() {
+            if n > 0 {
+                report(n * FOLDERS, unread.len());
+            }
+            match device.list(folders) {
+                _ if stopped() => return Ok(None),
+                files => listing.files.extend(files?),
+            }
+            listing.folders.extend(folders.iter().cloned());
+        }
+    }
 }
 
 /// What should be on a device, and what was copied there.
@@ -158,6 +249,8 @@ fn compare_lists(files: &[lists::File], recorded: &[Recorded], present: &[Entry]
 pub enum Phase {
     #[default]
     Comparing,
+    /// The phone still works on something an earlier sync did not wait for.
+    Waiting,
     Copying,
     /// Writing the playlist files.
     Lists,
@@ -168,6 +261,9 @@ pub enum Phase {
 #[serde(rename_all = "camelCase")]
 pub struct Progress {
     pub phase: Phase,
+    /// Folders read, and to read, while comparing.
+    pub read: usize,
+    pub to_read: usize,
     /// The track copied last.
     pub last: String,
     pub copied: usize,
@@ -186,6 +282,14 @@ pub struct Progress {
     pub cancelled: bool,
 }
 
+/// A sync that ended without an error.
+pub struct Done {
+    pub progress: Progress,
+    /// Sizes of the files on the device now, by [`key`]. None when it was left in the middle of
+    /// something, and has to be read again.
+    pub present: Option<HashMap<String, u64>>,
+}
+
 /// Brings the device up to date. An error means the device itself failed or is full; what was
 /// done until then is recorded, and the next sync continues from there.
 pub fn run(
@@ -196,7 +300,7 @@ pub fn run(
     prepared: &Prepared,
     cancel: &AtomicBool,
     report: &dyn Fn(&Progress),
-) -> Result<Progress> {
+) -> Result<Done> {
     let short = prepared.short();
     if short > 0 {
         let mb = short.div_ceil(1_000_000);
@@ -212,6 +316,7 @@ pub fn run(
         device,
         prepared,
         free: prepared.free,
+        present: prepared.present.clone(),
         progress: Progress {
             to_copy: prepared.plan.copy.len(),
             to_remove: prepared.plan.remove.len(),
@@ -222,24 +327,23 @@ pub fn run(
         unmade: HashSet::new(),
         report,
     };
-    // Deleting can take a phone minutes, so new music goes first whenever there is room for it.
-    let remove_first = prepared.free < prepared.needed + MARGIN;
-    if remove_first {
-        sync.remove(cancel)?;
-    }
-    sync.copy(mpv, &staging.0, cancel)?;
-    if !cancel.load(Ordering::Relaxed) {
-        sync.write_lists(&staging.0)?;
-    }
-    if !remove_first {
-        sync.remove(cancel)?;
-    }
+    let done = sync.all(mpv, &staging.0, cancel);
     sync.progress.cancelled = cancel.load(Ordering::Relaxed);
     if !sync.progress.cancelled {
+        done?;
         store::finished(&*lib.connect()?, target)?;
+    } else if done.is_err() {
+        // Nobody waited for the device to answer. What it did shows when it is read again.
+        return Ok(Done {
+            progress: sync.progress,
+            present: None,
+        });
     }
     report(&sync.progress);
-    Ok(sync.progress)
+    Ok(Done {
+        progress: sync.progress,
+        present: Some(sync.present),
+    })
 }
 
 /// A folder for files on their way to the device, emptied before and after.
@@ -267,12 +371,29 @@ struct Sync<'a> {
     device: &'a dyn Target,
     prepared: &'a Prepared,
     free: u64,
+    /// Sizes of the files on the device now, by [`key`].
+    present: HashMap<String, u64>,
     progress: Progress,
     /// Tracks that could not be made: what the device has of them stays.
     unmade: HashSet<i64>,
     report: &'a dyn Fn(&Progress),
 }
 impl Sync<'_> {
+    fn all(&mut self, mpv: &Path, staging: &Path, cancel: &AtomicBool) -> Result<()> {
+        let prepared = self.prepared;
+        // Deleting can take a phone minutes, so new music goes first whenever there is room.
+        let remove_first = prepared.free < prepared.needed + MARGIN;
+        if remove_first {
+            self.remove(cancel)?;
+        }
+        self.copy(mpv, staging, cancel)?;
+        self.write_lists(staging, cancel)?;
+        if !remove_first {
+            self.remove(cancel)?;
+        }
+        Ok(())
+    }
+
     fn enter(&mut self, phase: Phase) {
         self.progress.phase = phase;
         (self.report)(&self.progress);
@@ -341,9 +462,8 @@ impl Sync<'_> {
     fn put(&mut self, w: &Wanted, path: &str, file: &Path) -> Result<u64> {
         let size = std::fs::metadata(file).map_err(err)?.len();
         let db = self.lib.connect()?;
-        if let Some(old) = self.prepared.present.get(&key(path)) {
+        if self.present.contains_key(&key(path)) {
             self.delete(&[path])?;
-            self.free += old;
         }
         if self.free < size + MARGIN / 2 {
             return Err("The device is full. Free up some space, then sync again.".into());
@@ -356,6 +476,7 @@ impl Sync<'_> {
         };
         store::record(&db, self.target, &record)?;
         let stored = self.device.put(path, file)?;
+        self.present.insert(key(path), stored);
         if stored != size {
             return Err("The device did not store a whole file. Sync again to finish.".into());
         }
@@ -367,14 +488,17 @@ impl Sync<'_> {
 
     /// Brings the playlist files in line with the music that is really there now. Comes before
     /// removing music, which can take minutes.
-    fn write_lists(&mut self, staging: &Path) -> Result<()> {
+    fn write_lists(&mut self, staging: &Path, cancel: &AtomicBool) -> Result<()> {
+        if cancel.load(Ordering::Relaxed) {
+            return Ok(());
+        }
         let prepared = self.prepared;
         let db = self.lib.connect()?;
         let (recorded_lists, recorded) = split(&db, self.target)?;
         let mut paths = prepared.plan.paths.clone();
         // A track that could not be made has its old file, or none.
         for id in &self.unmade {
-            let there = |r: &&Recorded| prepared.present.get(&key(&r.path)) == Some(&r.size);
+            let there = |r: &&Recorded| self.present.get(&key(&r.path)) == Some(&r.size);
             let old = recorded.iter().find(|r| r.track == *id && there(r));
             match old {
                 Some(r) => paths.insert(*id, r.path.clone()),
@@ -382,7 +506,7 @@ impl Sync<'_> {
             };
         }
         let files = lists::files(&prepared.lists, &prepared.folder, &prepared.wanted, &paths);
-        let present: Vec<_> = prepared
+        let present: Vec<_> = self
             .present
             .iter()
             .map(|(path, size)| Entry {
@@ -390,13 +514,19 @@ impl Sync<'_> {
                 size: *size,
             })
             .collect();
-        let plan = compare_lists(&files, &recorded_lists, &present);
+        let mut plan = compare_lists(&files, &recorded_lists, &present);
+        // Replacing a file deletes the old one, so those that are new go first.
+        plan.copy
+            .sort_by_key(|c| self.present.contains_key(&key(&c.path)));
         if plan.copy.is_empty() && plan.remove.is_empty() {
             return Ok(());
         }
         self.enter(Phase::Lists);
         let made = staging.join("playlist");
         for copy in &plan.copy {
+            if cancel.load(Ordering::Relaxed) {
+                return Ok(());
+            }
             let file = &files[copy.index];
             std::fs::write(&made, &file.content).map_err(err)?;
             self.put(&file.wanted, &copy.path, &made)?;
@@ -406,7 +536,7 @@ impl Sync<'_> {
         let there: Vec<_> = gone
             .iter()
             .copied()
-            .filter(|p| prepared.present.contains_key(&key(p)))
+            .filter(|p| self.present.contains_key(&key(p)))
             .collect();
         if !there.is_empty() {
             self.delete(&there)?;
@@ -437,17 +567,13 @@ impl Sync<'_> {
             let on_device: Vec<_> = album
                 .iter()
                 .map(|r| r.path.as_str())
-                .filter(|p| self.prepared.present.contains_key(&key(p)))
+                .filter(|p| self.present.contains_key(&key(p)))
                 .collect();
             if !on_device.is_empty() {
                 self.delete(&on_device)?;
             }
             let paths: Vec<_> = album.iter().map(|r| r.path.as_str()).collect();
             store::forget(&*self.lib.connect()?, self.target, &paths)?;
-            self.free += on_device
-                .iter()
-                .map(|p| self.prepared.present[&key(p)])
-                .sum::<u64>();
             self.progress.removed += album.len();
             (self.report)(&self.progress);
         }
@@ -456,18 +582,19 @@ impl Sync<'_> {
 
     /// Deletes files. When the device reports an error, what it really still has decides: phones
     /// have been seen to delete everything and then not answer.
-    fn delete(&self, paths: &[&str]) -> Result<()> {
-        let Err(error) = self.device.remove(paths) else {
-            return Ok(());
-        };
-        let left: HashSet<_> = self
-            .device
-            .list(&self.prepared.folders)?
-            .iter()
-            .map(|e| key(&e.path))
-            .collect();
-        if paths.iter().any(|p| left.contains(&key(p))) {
-            return Err(error);
+    fn delete(&mut self, paths: &[&str]) -> Result<()> {
+        if let Err(error) = self.device.remove(paths) {
+            // Only the folders these files are in: reading all of them can take minutes.
+            let folders = paths.iter().filter_map(|p| Some(p.rsplit_once('/')?.0));
+            let folders: HashSet<_> = folders.map(str::to_owned).collect();
+            let left = self.device.list(&Vec::from_iter(folders))?;
+            let left: HashSet<_> = left.iter().map(|e| key(&e.path)).collect();
+            if paths.iter().any(|p| left.contains(&key(p))) {
+                return Err(error);
+            }
+        }
+        for path in paths {
+            self.free += self.present.remove(&key(path)).unwrap_or(0);
         }
         Ok(())
     }

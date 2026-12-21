@@ -55,9 +55,9 @@ Settings › Storage (`storage.rs`) measures the profile, keeps the rebuildable 
 
 ## Phone sync (`device/`)
 
-- `service` owns one worker that does everything touching a phone, so looking, comparing and syncing never overlap. The commands (`device_status`, `device_action`) only read or change its state; it emits `devices-changed` itself.
+- `service` owns one worker that does everything touching a phone, so looking, comparing and syncing never overlap. The commands (`device_status`, `device_action`) only read or change its state; it emits `devices-changed` itself. A check gives way to anything more urgent between two groups of folders and continues afterwards; its review starts from `device_files` (`Listing::assume`) and is corrected by what is read.
 - `select` turns the sources into one track list, `compare` plans without side effects, `convert` makes files in `<profile>/device-staging`, `sync` copies from several conversions at once through one device thread. `device_files` records each file before its copy starts, so a half-written file is known to be Selecta's. Its paths start at the storage, so files stay known after another folder is chosen. `lists` makes the playlist files, recorded in the same table under an id of 0 (liked tracks) or minus the playlist's.
-- `wpd` holds the Windows portable device calls; `phone` runs them on their own thread with time limits and reconnects after any error. `watch` uses `CM_Register_Notification`.
+- `wpd` holds the Windows portable device calls; `phone` runs them on their own thread with time limits and reconnects after any error. A call that was given up on keeps the phone busy, so new connections wait until it ends (`idle`). `watch` uses `CM_Register_Notification`.
 - `Target` and `Ports` are the seams for tests, which sync to a plain folder. Checks with a real phone are the ignored tests in `phone_tests.rs`.
 
 ## Discover and privacy (`discovery/`)

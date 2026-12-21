@@ -13,6 +13,18 @@ Leave out empty groups. One user-visible change per line, written for users; the
 
 ## [Unreleased]
 
+### Changed
+
+- The Phone page says what a sync changes as soon as you plug the phone in, and Sync no longer waits for the phone to be read.
+- After a sync, the phone's files are not read again.
+- While it reads the phone, a sync shows how far it is. It says so when the phone needs minutes to update playlists.
+
+### Fixed
+
+- Stop no longer waits minutes for a phone that is being read or is deleting files.
+- After a lost connection, the Phone page finds the phone again by itself. If that fails, Try again replaces the missing Sync button.
+- An entire library with many thousands of songs no longer runs into the time limit for reading the phone.
+
 ## [0.6.1] - 2026-12-20
 
 ### Added

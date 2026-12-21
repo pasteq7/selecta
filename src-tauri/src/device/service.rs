@@ -4,7 +4,7 @@ use super::{
     compare::Reason,
     phone::{self, Card, Phone},
     store::{self, Known},
-    sync::{self, Music, Prepared, Progress},
+    sync::{self, Listing, Music, Prepared, Progress},
     *,
 };
 use crate::{
@@ -12,7 +12,7 @@ use crate::{
     push::Push,
 };
 use std::{
-    collections::{HashMap, HashSet},
+    collections::HashMap,
     path::PathBuf,
     sync::{
         atomic::{AtomicBool, Ordering},
@@ -25,22 +25,35 @@ use std::{
 const SETTLE: Duration = Duration::from_millis(700);
 /// Leaves the app its first moments for showing the library.
 const START: Duration = Duration::from_secs(2);
-const AGAIN: Duration = Duration::from_secs(3);
+const AGAIN: Duration = Duration::from_millis(if cfg!(test) { 20 } else { 3000 });
+/// How often a phone that is there but fails to answer is asked again by itself.
+const RETRIES: u32 = 5;
+/// A sync that starts this soon after the phone was read does not read it again.
+const FRESH: Duration = Duration::from_secs(120);
 /// Rows per request for the lists of what will change.
 const PAGE: usize = 200;
 
 /// Finds phones and opens a folder on one. Tests put a plain folder here.
 pub trait Ports: Send + Sync {
-    fn connected(&self) -> Result<Vec<Phone>>;
-    fn open(&self, phone: &str, storage: &str) -> Box<dyn Target>;
+    /// The phones, and whether something else was there that did not answer.
+    fn connected(&self) -> Result<(Vec<Phone>, bool)>;
+    /// Whether a phone still works on something that was not waited for.
+    fn working(&self) -> bool {
+        false
+    }
+    /// Once `stop` is set, the target gives up on what it can.
+    fn open(&self, phone: &str, storage: &str, stop: Arc<AtomicBool>) -> Box<dyn Target>;
 }
 pub struct Usb;
 impl Ports for Usb {
-    fn connected(&self) -> Result<Vec<Phone>> {
+    fn connected(&self) -> Result<(Vec<Phone>, bool)> {
         phone::connected()
     }
-    fn open(&self, phone: &str, storage: &str) -> Box<dyn Target> {
-        Box::new(Card::new(phone, storage))
+    fn working(&self) -> bool {
+        phone::working()
+    }
+    fn open(&self, phone: &str, storage: &str, stop: Arc<AtomicBool>) -> Box<dyn Target> {
+        Box::new(Card::new(phone, storage, stop))
     }
 }
 
@@ -67,10 +80,16 @@ pub struct Changes {
     pub used: u64,
     pub free: u64,
 }
+impl Changes {
+    fn none(&self) -> bool {
+        self.add + self.moved + self.replace + self.remove + self.lists == 0
+    }
+}
 /// The chosen music, and what it means for the phone when that is connected.
 #[derive(Clone, Debug, Default, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Review {
+    /// Not final yet. Until the phone was read, `changes` come from what was copied before.
     pub checking: bool,
     pub error: Option<String>,
     pub tracks: usize,
@@ -140,22 +159,20 @@ pub struct Found {
     pub count: i64,
 }
 
-/// What a storage held when it was last listed, so a changed choice needs no new listing.
-struct Listing {
-    /// The folders that were read. More are added when the choice needs them.
-    folders: HashSet<String>,
-    files: Vec<Entry>,
-    free: u64,
-}
 #[derive(Default)]
 struct Data {
     phones: Vec<Phone>,
     reviews: HashMap<i64, Review>,
     /// The lists behind each review's counts.
     prepared: HashMap<i64, Arc<Prepared>>,
+    /// What each storage held when it was last read, so a changed choice needs no new reading.
     listings: HashMap<i64, Listing>,
     job: Option<Job>,
     cancel: Arc<AtomicBool>,
+    /// Interrupts the check in progress for something more urgent. It continues afterwards.
+    pause: Arc<AtomicBool>,
+    /// Tries left for a phone that fails to answer.
+    retries: u32,
     looking: bool,
     /// When to look for phones next.
     look: Option<Instant>,
@@ -176,11 +193,23 @@ impl Data {
         let phone = self.phones.iter().find(|p| p.id == known.device)?;
         phone.storages.iter().find(|s| s.id == known.storage_id)
     }
+    fn pause(&self) {
+        self.pause.store(true, Ordering::Relaxed);
+    }
     fn check(&mut self, target: i64) {
         if !self.checks.contains(&target) {
             self.checks.push(target);
         }
         self.reviews.entry(target).or_default().checking = true;
+    }
+    /// Looks for phones again in a moment, unless that was tried often enough.
+    fn retry(&mut self) -> bool {
+        let left = self.retries > 0;
+        if left {
+            self.retries -= 1;
+            self.look.get_or_insert(Instant::now() + AGAIN);
+        }
+        left
     }
     fn busy(&self) -> bool {
         self.sync.is_some()
@@ -194,7 +223,7 @@ impl Data {
 enum Task {
     Look,
     Sync(i64),
-    Check(i64),
+    Check(i64, Arc<AtomicBool>),
     Answer(Ask),
 }
 
@@ -283,6 +312,8 @@ impl Service {
         let mut data = self.data();
         data.look = Some(Instant::now() + wait);
         data.stale = true;
+        data.retries = RETRIES;
+        data.pause();
         self.wake.notify_all();
     }
 
@@ -292,8 +323,12 @@ impl Service {
             return Err("Wait for the sync to finish, or stop it first".into());
         }
         store::save_settings(&*self.lib.connect()?, target, &settings)?;
-        // What the last sync did says nothing about the new choice.
-        self.data().job = None;
+        {
+            let mut data = self.data();
+            // What the last sync did says nothing about the new choice.
+            data.job = None;
+            data.pause();
+        }
         self.check(target);
         Ok(())
     }
@@ -316,6 +351,7 @@ impl Service {
         }
         data.cancel = Arc::default();
         data.sync = Some(target);
+        data.pause();
         data.job = Some(Job {
             target,
             state: State::Running,
@@ -351,6 +387,7 @@ impl Service {
                 folder,
                 answer,
             });
+            data.pause();
         }
         self.wake.notify_all();
         answered
@@ -384,12 +421,18 @@ impl Service {
         select::count(&*self.lib.connect()?, sources)
     }
 
-    /// Stops after the file being copied. A phone that is deleting cannot be interrupted.
+    /// Stops after the file being copied. A phone that is deleting is left to finish that alone.
     pub fn cancel(&self) {
         let mut data = self.data();
         data.cancel.store(true, Ordering::Relaxed);
+        // One that still waits for its turn has nothing to stop.
+        let waiting = data.sync.take().is_some();
         if let Some(job) = data.job.as_mut().filter(|j| j.state == State::Running) {
-            job.state = State::Stopping;
+            job.state = if waiting {
+                State::Cancelled
+            } else {
+                State::Stopping
+            };
         }
         drop(data);
         self.changed();
@@ -464,7 +507,11 @@ impl Service {
 
     pub fn shutdown(&self) {
         self.stop.store(true, Ordering::Relaxed);
-        self.data().cancel.store(true, Ordering::Relaxed);
+        {
+            let data = self.data();
+            data.cancel.store(true, Ordering::Relaxed);
+            data.pause();
+        }
         self.wake.notify_all();
         if let Ok(mut watch) = self.watch.lock() {
             watch.take();
@@ -505,7 +552,8 @@ impl Service {
                 return Some(Task::Sync(target));
             }
             if !data.checks.is_empty() {
-                return Some(Task::Check(data.checks.remove(0)));
+                data.pause = Arc::default();
+                return Some(Task::Check(data.checks.remove(0), data.pause.clone()));
             }
             let wait = data.look.map_or(Duration::from_secs(60), |at| {
                 at.saturating_duration_since(Instant::now())
@@ -534,14 +582,20 @@ impl Service {
             self.step();
         }
     }
+    /// As if what was read of the phones were too old to use.
+    #[cfg(test)]
+    pub(super) fn forget(&self) {
+        self.data().listings.clear();
+    }
     fn perform(&self, task: Task) {
         match task {
             Task::Look => self.find(),
             Task::Sync(target) => self.run(target),
-            Task::Check(target) => self.review(target),
+            Task::Check(target, pause) => self.review(target, &pause),
             Task::Answer(ask) => {
                 let answer = self.known(ask.target).and_then(|known| {
-                    let device = self.ports.open(&known.device, &known.storage_id);
+                    let stop = Arc::default();
+                    let device = self.ports.open(&known.device, &known.storage_id, stop);
                     device.folders(&ask.folder)
                 });
                 let _ = ask.answer.send(answer);
@@ -555,14 +609,19 @@ impl Service {
             let mut data = self.data();
             data.look = None;
             data.looking = true;
+            // Now, because a phone that comes or goes from here on makes them stale again.
+            if std::mem::take(&mut data.stale) {
+                data.listings.clear();
+            }
         }
-        let found = self.ports.connected().unwrap_or_default();
+        self.changed();
+        let (found, silent) = self.ports.connected().unwrap_or((Vec::new(), true));
         let known = self.remember(&found).unwrap_or_default();
         let mut data = self.data();
         data.looking = false;
         let new = data.phones != found;
-        if std::mem::take(&mut data.stale) {
-            data.listings.clear();
+        if silent {
+            data.retry();
         }
         // A locked phone says nothing when it is unlocked.
         if found.iter().any(|p| p.storages.is_empty()) && data.look.is_none() {
@@ -570,6 +629,13 @@ impl Service {
         }
         data.phones = found;
         for k in &known {
+            let here = data.storage(k).is_some();
+            if let Some(job) = data.job.as_mut().filter(|j| here && j.target == k.id) {
+                // It asks for the phone, which is there.
+                if job.state == State::Failed && job.error.as_deref().is_some_and(phone::lost) {
+                    job.error = Some(phone::BACK.into());
+                }
+            }
             if data.storage(k).is_none() {
                 data.listings.remove(&k.id);
                 let gone = data.reviews.get(&k.id).is_some_and(|r| r.changes.is_some());
@@ -592,26 +658,40 @@ impl Service {
         store::all(&db)
     }
 
-    fn review(&self, target: i64) {
-        let review = self.prepare(target);
+    fn review(&self, target: i64, pause: &Arc<AtomicBool>) {
+        let review = self.prepare(target, pause);
         let mut data = self.data();
-        let checking = data.checks.contains(&target);
         let review = match review {
-            Ok((prepared, changes)) => {
+            // Something else goes first, then it continues with what was read until now.
+            Ok(None) => return data.check(target),
+            Ok(Some((prepared, connected))) => {
                 let review = Review {
-                    checking,
-                    error: None,
-                    tracks: prepared.wanted.len(),
-                    bytes: prepared.wanted.iter().map(|w| w.estimate).sum(),
-                    changes,
+                    checking: data.checks.contains(&target),
+                    ..summary(&prepared, connected)
                 };
                 data.prepared.insert(target, Arc::new(prepared));
+                if connected {
+                    data.retries = RETRIES;
+                    // All of an interrupted sync turned out to be done.
+                    let nothing = review.changes.as_ref().is_some_and(Changes::none);
+                    let back = |j: &Job| j.error.as_deref() == Some(phone::BACK);
+                    if nothing && data.job.as_ref().is_some_and(back) {
+                        data.job = None;
+                    }
+                }
                 review
             }
             Err(e) => {
+                let known = self.known(target);
+                let here = known.is_ok_and(|k| data.storage(&k).is_some());
+                if here && data.retry() {
+                    // `find` checks it again, since there is no listing.
+                    data.reviews.entry(target).or_default().checking = true;
+                    return;
+                }
                 data.prepared.remove(&target);
                 Review {
-                    checking,
+                    checking: data.checks.contains(&target),
                     error: Some(e.to_string()),
                     ..Review::default()
                 }
@@ -619,42 +699,136 @@ impl Service {
         };
         data.reviews.insert(target, review);
     }
-    fn prepare(&self, target: i64) -> Result<(Prepared, Option<Changes>)> {
+    /// The comparison, and whether the phone was there for it. None when it was interrupted.
+    fn prepare(&self, target: i64, pause: &Arc<AtomicBool>) -> Result<Option<(Prepared, bool)>> {
         let known = self.known(target)?;
         let music = Music::read(&self.lib, target)?;
-        let connected = self.data().storage(&known).is_some();
-        if !connected {
-            return Ok((music.compare(&[], 0), None));
-        }
-        let listing = self.data().listings.remove(&target);
-        let mut unread = music.folders();
-        if let Some(listing) = &listing {
-            unread.retain(|f| !listing.folders.contains(f));
-        }
-        let listing = match listing {
-            Some(listing) if unread.is_empty() => listing,
-            listing => {
-                let device = self.ports.open(&known.device, &known.storage_id);
-                let files = device.list(&unread)?;
-                let mut listing = match listing {
-                    Some(listing) => listing,
-                    None => Listing {
-                        folders: HashSet::new(),
-                        files: Vec::new(),
-                        free: device.free()?,
-                    },
+        let Some(free) = self.data().storage(&known).map(|s| s.free) else {
+            return Ok(Some((music.compare(&[], 0), false)));
+        };
+        let mut listing = self.data().listings.remove(&target).unwrap_or_default();
+        let prepared = if listing.unread(&music).is_empty() {
+            Some(listing.compare(music, free))
+        } else {
+            // Reading a phone can take a minute: what was copied before says enough to begin with.
+            let assumed = listing.assume(music, free);
+            {
+                let mut data = self.data();
+                let review = Review {
+                    checking: true,
+                    ..summary(&assumed, true)
                 };
-                listing.files.extend(files);
-                listing.folders.extend(unread);
-                listing
+                data.reviews.insert(target, review);
+                data.prepared.insert(target, Arc::new(assumed));
+            }
+            self.changed();
+            let device = self
+                .ports
+                .open(&known.device, &known.storage_id, pause.clone());
+            sync::prepare(&self.lib, target, &*device, &mut listing, pause, &|_, _| {})?
+        };
+        self.data().listings.insert(target, listing);
+        Ok(prepared.map(|p| (p, true)))
+    }
+
+    fn run(&self, target: i64) {
+        let (cancel, listing) = {
+            let mut data = self.data();
+            let listing = data.listings.remove(&target);
+            (data.cancel.clone(), listing)
+        };
+        let mut listing = listing
+            .filter(|l| l.at.elapsed() < FRESH)
+            .unwrap_or_default();
+        let _awake = Awake::new();
+        let done = self.known(target).and_then(|known| {
+            let device = self
+                .ports
+                .open(&known.device, &known.storage_id, cancel.clone());
+            let report = |progress: &Progress| {
+                if let Some(job) = &mut self.data().job {
+                    job.progress = progress.clone();
+                }
+                self.changed();
+            };
+            if self.ports.working() {
+                report(&Progress {
+                    phase: sync::Phase::Waiting,
+                    ..Progress::default()
+                });
+            }
+            let reading = |read, to_read| {
+                report(&Progress {
+                    read,
+                    to_read,
+                    ..Progress::default()
+                });
+            };
+            let prepared =
+                sync::prepare(&self.lib, target, &*device, &mut listing, &cancel, &reading);
+            let prepared = match prepared {
+                Ok(Some(prepared)) => prepared,
+                Err(e) if !cancel.load(Ordering::Relaxed) => return Err(e),
+                // Nothing was changed.
+                _ => {
+                    let progress = Progress {
+                        cancelled: true,
+                        ..Progress::default()
+                    };
+                    return Ok((progress, Some(listing)));
+                }
+            };
+            let done = sync::run(
+                &self.lib, &self.mpv, target, &*device, &prepared, &cancel, &report,
+            )?;
+            let left = done.present.map(|p| Listing::after(&prepared, p));
+            Ok((done.progress, left))
+        });
+        let mut data = self.data();
+        let (state, error) = match done {
+            Ok((progress, left)) => {
+                let state = if progress.cancelled {
+                    State::Cancelled
+                } else {
+                    State::Done
+                };
+                if let Some(job) = &mut data.job {
+                    job.progress = progress;
+                }
+                if let Some(listing) = left {
+                    data.listings.insert(target, listing);
+                    // For the free space; what is on the phone is known.
+                    data.look = Some(Instant::now());
+                }
+                data.check(target);
+                (state, None)
+            }
+            Err(e) => {
+                // Reads what the phone really has now.
+                data.look = Some(Instant::now());
+                data.stale = true;
+                data.retries = RETRIES;
+                (State::Failed, Some(e.to_string()))
             }
         };
-        let prepared = music.compare(&listing.files, listing.free);
-        let count = |change| {
-            let copies = prepared.plan.copy.iter();
-            copies.filter(|c| belongs(c.reason, change)).count()
-        };
-        let changes = Changes {
+        if let Some(job) = &mut data.job {
+            (job.state, job.error) = (state, error);
+        }
+    }
+}
+
+/// What the page shows of a comparison. Without the phone there is nothing to change.
+fn summary(prepared: &Prepared, connected: bool) -> Review {
+    let count = |change| {
+        let copies = prepared.plan.copy.iter();
+        copies.filter(|c| belongs(c.reason, change)).count()
+    };
+    Review {
+        checking: false,
+        error: None,
+        tracks: prepared.wanted.len(),
+        bytes: prepared.wanted.iter().map(|w| w.estimate).sum(),
+        changes: connected.then(|| Changes {
             add: count(Change::Add),
             moved: count(Change::Move),
             replace: count(Change::Replace),
@@ -667,47 +841,7 @@ impl Service {
             short: prepared.short(),
             used: prepared.used,
             free: prepared.free,
-        };
-        self.data().listings.insert(target, listing);
-        Ok((prepared, Some(changes)))
-    }
-
-    fn run(&self, target: i64) {
-        let cancel = self.data().cancel.clone();
-        let _awake = Awake::new();
-        let done = self.known(target).and_then(|known| {
-            let device = self.ports.open(&known.device, &known.storage_id);
-            let prepared = sync::prepare(&self.lib, target, &*device)?;
-            let report = |progress: &Progress| {
-                if let Some(job) = &mut self.data().job {
-                    job.progress = progress.clone();
-                }
-                self.changed();
-            };
-            sync::run(
-                &self.lib, &self.mpv, target, &*device, &prepared, &cancel, &report,
-            )
-        });
-        let mut data = self.data();
-        if let Some(job) = &mut data.job {
-            match done {
-                Ok(progress) => {
-                    job.state = if progress.cancelled {
-                        State::Cancelled
-                    } else {
-                        State::Done
-                    };
-                    job.progress = progress;
-                }
-                Err(e) => {
-                    job.state = State::Failed;
-                    job.error = Some(e.to_string());
-                }
-            }
-        }
-        // Reads what the phone really has now, and its free space.
-        data.look = Some(Instant::now());
-        data.stale = true;
+        }),
     }
 }
 

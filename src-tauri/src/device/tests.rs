@@ -24,6 +24,8 @@ pub(super) struct Folder {
     pub(super) puts: Cell<usize>,
     /// Deletions report an error: after doing the work, or instead of it.
     pub(super) remove_fails: Cell<Option<bool>>,
+    /// Set by a deletion, like someone who stops a sync while the phone does not answer one.
+    pub(super) stopped: Option<Arc<AtomicBool>>,
 }
 impl Folder {
     /// The songs, or all that is not a playlist.
@@ -53,6 +55,10 @@ impl Folder {
 }
 impl Target for Folder {
     fn list(&self, folders: &[String]) -> Result<Vec<Entry>> {
+        let stopped = |stop: &Arc<AtomicBool>| stop.load(Ordering::Relaxed);
+        if self.stopped.as_ref().is_some_and(stopped) {
+            return Err("still deleting".into());
+        }
         fn walk(root: &Path, folder: &Path, out: &mut Vec<Entry>) {
             for entry in fs::read_dir(folder).unwrap().map(|e| e.unwrap().path()) {
                 if entry.is_dir() {
@@ -93,7 +99,7 @@ impl Target for Folder {
         let n = self.puts.replace(self.puts.get() + 1);
         if self.unplug_at.get() == Some(n) {
             fs::write(to, &bytes[..bytes.len() / 2]).unwrap();
-            return Err("unplugged".into());
+            return Err(phone::GONE.into());
         }
         fs::write(to, &bytes).unwrap();
         Ok(bytes.len() as u64)
@@ -108,6 +114,10 @@ impl Target for Folder {
                     let _ = fs::remove_dir(folder); // Only works when empty.
                 }
             }
+        }
+        if let Some(stop) = &self.stopped {
+            stop.store(true, Ordering::Relaxed);
+            return Err("not waited for".into());
         }
         match fails {
             Some(_) => Err("no answer".into()),
@@ -157,6 +167,7 @@ impl Setup {
                 unplug_at: Cell::new(None),
                 puts: Cell::new(0),
                 remove_fails: Cell::new(None),
+                stopped: None,
             },
             target,
         };
@@ -175,7 +186,15 @@ impl Setup {
         self.lib.connect().unwrap().execute(sql, []).unwrap();
     }
     fn prepare(&self) -> sync::Prepared {
-        sync::prepare(&self.lib, self.target, &self.phone).unwrap()
+        let prepared = sync::prepare(
+            &self.lib,
+            self.target,
+            &self.phone,
+            &mut sync::Listing::default(),
+            &AtomicBool::new(false),
+            &|_, _| {},
+        );
+        prepared.unwrap().expect("nobody stops it")
     }
     fn sync(&self) -> Result<sync::Progress> {
         self.sync_until(&AtomicBool::new(false), &|_| {})
@@ -199,7 +218,20 @@ impl Setup {
         );
         let staging = self.lib.profile.join("device-staging/1");
         assert!(!staging.exists(), "staging is emptied");
-        done
+        let done = done?;
+        if let Some(present) = done.present {
+            // What the sync says is there now is what a new look finds.
+            let there = self.phone.list(prepared.folders()).unwrap().into_iter();
+            let there: std::collections::HashMap<_, _> =
+                there.map(|e| (key(&e.path), e.size)).collect();
+            for (path, size) in there {
+                assert_eq!(present.get(&path), Some(&size), "{path}");
+            }
+            for path in present.keys() {
+                assert!(self.phone.root.join(path).exists(), "{path}");
+            }
+        }
+        Ok(done.progress)
     }
     /// Nothing left to do, and every record matches a file.
     fn settled(&self) {
@@ -507,7 +539,7 @@ fn folders_are_checked() {
 fn an_interrupted_sync_continues_without_copying_twice() {
     let setup = Setup::new("unplug", songs);
     setup.phone.unplug_at.set(Some(2));
-    assert_eq!(setup.sync().unwrap_err().to_string(), "unplugged");
+    assert_eq!(setup.sync().unwrap_err().to_string(), phone::GONE);
     assert_eq!(setup.phone.files().len(), 3, "two whole files and a half");
     setup.phone.unplug_at.set(None);
     let done = setup.sync().unwrap();
@@ -591,6 +623,24 @@ fn cancelling_keeps_what_was_copied() {
     assert!(done.cancelled);
     assert_eq!((done.copied, setup.phone.files().len()), (1, 1));
     assert_eq!(setup.sync().unwrap().copied, 3);
+    setup.settled();
+}
+
+#[test]
+fn stopping_does_not_wait_for_a_deletion() {
+    let mut setup = Setup::new("cancel-delete", songs);
+    setup.sync().unwrap();
+    // The liked tracks' playlist is replaced, which deletes the old file.
+    setup.sql("UPDATE library_tracks SET favorite=0 WHERE title='Song 1'");
+    let cancel = Arc::new(AtomicBool::new(false));
+    setup.phone.stopped = Some(cancel.clone());
+    let done = setup.sync_until(&cancel, &|_| {}).unwrap();
+    assert!(done.cancelled);
+    assert_eq!((done.lists, done.removed), (0, 0));
+    setup.phone.stopped = None;
+    assert!(setup.phone.lists().is_empty(), "deleted all the same");
+    let done = setup.sync().unwrap();
+    assert_eq!((done.copied, done.lists, done.removed), (0, 1, 1));
     setup.settled();
 }
 

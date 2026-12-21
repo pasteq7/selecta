@@ -12,7 +12,7 @@ Keeps chosen music on an Android phone (or another MTP device) connected by USB.
 ## The page
 
 - The phone is drawn in the middle, with a cable to the player. Its ring shows how full the storage will be after the sync: other files, Selecta's music, and what is added. Below it are the sizes of the other files and Selecta's music, and the space left free. During a sync it shows how far it is, and the cable moves. Without a phone its outline is dashed and the cable is out.
-- The button at the bottom of the phone syncs, stops a sync, or is a check mark when everything is up to date. It is hidden when the music does not fit.
+- The button at the bottom of the phone syncs, stops a sync, or is a check mark when everything is up to date. It is hidden when the music does not fit, and offers to try again when the phone could not be read.
 - On the left are the storage (with when it was last synced, and Refresh), the format (with the average size of a song) and the folder. Each opens when clicked.
 - On the right is the music: liked tracks and playlists to tick, the ones already ticked first. Genre, artist or album opens a search over all three, or lists one of them, liked and most played first. Entire library is there too, above them. What is ticked there joins the list. Unticked again, it stays there until the page is opened anew.
 - See changes lists the songs a sync adds, moves, updates and removes. After a sync, See which songs lists the ones that could not be copied, and why.
@@ -42,9 +42,12 @@ Keeps chosen music on an Android phone (or another MTP device) connected by USB.
 ## Syncing
 
 - The page says what will be added, updated and removed before anything happens. When the music does not fit, the sync does not start and the page says how much is missing.
+- Reading a phone takes about 10 ms per file after plugging it in. Until that is done, the page goes by what Selecta copied before, and Sync works already: it finishes the reading first. What a sync leaves on the phone is known, so nothing is read again after it.
 - New music is copied first and deletions come last, unless the space is needed. Songs that cannot be converted are listed and the rest goes on.
 - Stop, unplugging or closing Selecta loses only the file being copied; the next sync continues from there. The PC does not go to sleep during a sync.
 - A song deleted on the phone comes back with the next sync while a source has it.
 - Only files Selecta copied are ever replaced or removed. A name already used by another file gets a number.
 - While a music folder is unavailable on the PC, what the phone has of it stays.
-- Some phones take minutes to answer the first deletion after being plugged in. Every call has a time limit, and after an error the phone's real contents decide what is left to do.
+- Some phones take minutes to answer the first deletion after being plugged in. Replacing a playlist file needs one, so that comes after the songs and the new playlists. Every call has a time limit, and after an error the phone's real contents decide what is left to do.
+- Stop does not wait for a deletion. The phone finishes it alone, and the next sync waits for that.
+- A phone that is there but does not answer is asked again a few times, 3 seconds apart, before the page shows the error.

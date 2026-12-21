@@ -122,6 +122,8 @@
   const result = $derived(
     !busy && job && job.target === place?.id && (job.state !== 'done' || job.failed.length) ? job : null
   );
+  // Reading the phone failed, or its connection broke with nothing known to be left: there is no Sync button then.
+  const stuck = $derived(here && !busy && !checking && !waiting && (!!review?.error || result?.state === 'failed'));
   const left = $derived.by(() => {
     if (!job || job.phase !== 'copying' || job.copied < 5 || !job.bytes) return '';
     const spent = Date.now() - job.started;
@@ -131,9 +133,12 @@
   });
   function doing(job: SyncJob): string {
     const of = (n: number, all: number) => `${Math.min(n + 1, all).toLocaleString()} of ${all.toLocaleString()}`;
-    if (job.state === 'stopping') return 'Stopping…';
-    if (job.phase === 'comparing') return 'Reading the phone…';
-    if (job.phase === 'lists') return 'Updating playlists…';
+    if (job.state === 'stopping') return job.phase === 'copying' ? 'Stopping after this song…' : 'Stopping…';
+    if (job.phase === 'comparing')
+      return job.toRead ? `Reading the phone, ${Math.floor((job.read / job.toRead) * 100)}%` : 'Reading the phone…';
+    if (job.phase === 'waiting') return 'Waiting for the phone to finish deleting. This can take two minutes.';
+    if (job.phase === 'lists')
+      return 'The songs are on the phone. Updating playlists, which can take two minutes after plugging in.';
     if (job.phase === 'removing')
       return `Removing ${of(job.removed, job.toRemove)}. Some phones take a few minutes for this.`;
     return `Copying ${of(job.copied + job.failed.length, job.toCopy)}${left}`;
@@ -159,8 +164,8 @@
     if (!here)
       return { text: 'Plug the phone in, unlock it and choose File transfer. You can choose music meanwhile.' };
     if (result) return { text: outcome(result), bad: result.state === 'failed' };
-    if (review?.error) return { text: review.error, bad: true };
-    if (!changes || !review) return { text: 'Working out what changes…' };
+    if (review?.error && !checking) return { text: review.error, bad: true };
+    if (!changes || !review) return { text: 'Checking the phone…' };
     if (changes.short)
       return { text: `${size(changes.short)} too much. Choose less music or a lower quality.`, bad: true };
     if (!settings?.sources.length)
@@ -168,6 +173,7 @@
         ? { text: 'No music is ticked, so a sync removes everything Selecta copied here.', bad: true }
         : { text: 'Tick the music you want on the phone.' };
     if (waiting) return { text: `${plan(changes)}.` };
+    if (checking) return { text: 'Checking the phone…' };
     if (changes.unavailable)
       return {
         text: `${plural(changes.unavailable, 'song')} can't be copied now: the music folder is not available on this PC.`,
@@ -375,10 +381,20 @@
             </button>
           {:else if place && waiting && !changes?.short}<button
               class="wide go"
-              disabled={checking}
+              disabled={!!phone.unsaved}
               onclick={() => void attempt('sync', { target: place.id })}
             >
               {onlyRemoves ? `Remove ${plural(changes!.remove, 'song')}` : 'Sync'}
+            </button>
+          {:else if stuck}<button
+              class="wide stop"
+              disabled={status?.looking}
+              onclick={() => {
+                void attempt('dismiss');
+                void attempt('look');
+              }}
+            >
+              {status?.looking ? 'Looking…' : 'Try again'}
             </button>
           {:else if upToDate}<span class="whole"><Icon name="check" size={30} /></span>{/if}
         </div>
